@@ -13,6 +13,8 @@ final class Allowlist_Repository {
 	public const PLATFORMS   = [ 'any', 'windows', 'windowsMobile', 'windowsHolographic', 'macOS', 'iOS', 'iPadOS', 'androidOSP',
 		'androidDeviceAdministrator', 'androidWorkProfile', 'androidDedicatedAndFullyManaged', 'chromeOS', 'linux', 'other', 'unknown', 'unknownFutureValue' ];
 	public const MATCH_TYPES = [ 'exact', 'contains', 'prefix', 'regex' ];
+	/** Every rule is tried against every app of the inventory. */
+	public const MAX_RULES = 500;
 
 	public static function all( string $tenant_id ): array {
 		global $wpdb;
@@ -41,8 +43,12 @@ final class Allowlist_Repository {
 		if ( '' === $row['app_name'] ) {
 			throw new \InvalidArgumentException( 'Nome do aplicativo é obrigatório.' );
 		}
-		if ( 'regex' === $row['match_type'] && ( mb_strlen( $row['app_name'] ) > 200 || false === @preg_match( '/' . str_replace( '/', '\/', $row['app_name'] ) . '/iu', '' ) ) ) {
+		if ( 'regex' === $row['match_type'] && ( mb_strlen( $row['app_name'] ) > 200 || false === @preg_match( self::pattern( $row['app_name'] ), '' ) ) ) {
 			throw new \InvalidArgumentException( 'Expressão regular inválida.' );
+		}
+		$table = Installer::table( 'app_allowlist' );
+		if ( (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$table} WHERE tenant_id = %s", $row['tenant_id'] ) ) >= self::MAX_RULES ) {
+			throw new \InvalidArgumentException( 'Este tenant chegou ao limite de 500 regras. Remova regras antigas para criar outras.' );
 		}
 		if ( false === $wpdb->insert( Installer::table( 'app_allowlist' ), $row ) ) {
 			throw new \RuntimeException( 'Não foi possível salvar a regra de homologação.' );
@@ -63,6 +69,11 @@ final class Allowlist_Repository {
 		return (bool) $deleted;
 	}
 
+	/** The match limit stops expressions such as (a+)+$ from holding the server for seconds per app. */
+	private static function pattern( string $rule ): string {
+		return '/(*LIMIT_MATCH=20000)' . str_replace( '/', '\/', $rule ) . '/iu';
+	}
+
 	/**
 	 * @return string|null matching rule description, or null when not approved.
 	 */
@@ -77,7 +88,7 @@ final class Allowlist_Repository {
 			$ok = match ( $rule['match_type'] ) {
 				'contains' => '' !== $rn && str_contains( $n, $rn ),
 				'prefix'   => '' !== $rn && str_starts_with( $n, $rn ),
-				'regex'    => (bool) @preg_match( '/' . str_replace( '/', '\/', (string) $rule['app_name'] ) . '/iu', $name ),
+				'regex'    => (bool) @preg_match( self::pattern( (string) $rule['app_name'] ), $name ),
 				default    => $n === $rn,
 			};
 			if ( ! $ok ) {

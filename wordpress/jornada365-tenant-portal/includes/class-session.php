@@ -123,7 +123,7 @@ final class Session {
 			self::destroy();
 			return null;
 		}
-		if ( ! Settings::tenant_allowed( (string) $data['tid'] ) ) {
+		if ( ! Settings::tenant_allowed( (string) $data['tid'] ) || false !== get_transient( self::ended_key( (string) $data['sid'] ) ) ) {
 			self::destroy();
 			return null;
 		}
@@ -205,6 +205,11 @@ final class Session {
 		}
 		if ( $cur && ! empty( $cur['sid'] ) ) {
 			Action_Token::forget( $cur );
+			// The session lives in the cookie: remember that it ended, so a copy of it stops working too.
+			$left = (int) strtotime( (string) ( $cur['expires_at'] ?? '' ) ) - time();
+			if ( $left > 0 ) {
+				set_transient( self::ended_key( (string) $cur['sid'] ), 1, $left );
+			}
 		}
 		if ( ! headers_sent() ) {
 			setcookie( self::COOKIE, '', [ 'expires' => time() - YEAR_IN_SECONDS, 'path' => '/', 'secure' => true, 'httponly' => true, 'samesite' => 'Lax' ] );
@@ -213,6 +218,10 @@ final class Session {
 		self::clear_legacy();
 		self::$current  = null;
 		self::$resolved = true;
+	}
+
+	private static function ended_key( string $sid ): string {
+		return 'j365tp_end_' . substr( hash_hmac( 'sha256', $sid, Crypto::subkey( 'session-end' ) ), 0, 32 );
 	}
 
 	/** Stateless sessions: revocation is enforced by the tenant status check in current(). */

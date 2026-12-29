@@ -199,6 +199,11 @@ final class Spa_Auth {
 
 	/** Microsoft answered the redirect with an error: explain it on the portal's problem page. */
 	public static function rest_fail( WP_REST_Request $request ): WP_REST_Response {
+		// Anyone can call this address, so nothing is written past the limit. Without a problem page
+		// the browser goes back to the sign-in screen.
+		if ( ! Rate_Limiter::allow( 'spa-fail', 20, 300 ) ) {
+			return self::reply( [ 'ok' => false, 'code' => 'rate', 'message' => 'Muitas tentativas. Aguarde alguns minutos.' ], 429 );
+		}
 		$error = sanitize_text_field( (string) $request->get_param( 'error' ) );
 		$desc  = sanitize_text_field( (string) $request->get_param( 'error_description' ) );
 		$tid   = strtolower( sanitize_text_field( (string) $request->get_param( 'tenant' ) ) );
@@ -207,10 +212,10 @@ final class Spa_Auth {
 		if ( 'AADSTS700016' === $ms['ms_code'] ) {
 			$code = 'app_missing'; // the tenant's app was deleted in Entra ID (or is still replicating)
 		}
-		if ( Rate_Limiter::allow( 'spa-fail-log', 20, 300 ) ) {
-			Audit::log( 'login_error', preg_match( self::GUID, $tid ) ? $tid : '', '', [ 'problem' => $code, 'ms' => $ms['ms_code'], 'trace' => $ms['trace'] ] );
-		}
-		return self::problem( $code, $ms + [ 'tenant_id' => preg_match( self::GUID, $tid ) ? $tid : '' ], 'cancelled' === $code ? 200 : 403 );
+		// The tenant is only what the browser says. It helps to build the page, but it is not recorded:
+		// otherwise a visitor could write events in the audit of someone else's tenant.
+		Audit::log( 'login_error', '', '', [ 'problem' => $code, 'ms' => $ms['ms_code'], 'trace' => $ms['trace'] ] );
+		return self::problem( $code, $ms + [ 'tenant_id' => preg_match( self::GUID, $tid ) ? $tid : '', '_unverified' => true ], 'cancelled' === $code ? 200 : 403 );
 	}
 
 	/**
@@ -346,14 +351,15 @@ final class Spa_Auth {
 	public static function problem( string $code, array $ctx = [], int $status = 403 ): WP_REST_Response {
 		$id = Crypto::random_token( 18 );
 		unset( $ctx['consent']['granted'] ); // the page needs only the counts and the missing list
-		set_transient( 'j365tp_prob_' . $id, [ 'code' => $code, 'ctx' => $ctx, 'status' => $status ], self::PROBLEM_TTL );
+		// Encrypted: the page greets the person, so this record carries their name and address.
+		set_transient( 'j365tp_prob_' . $id, Crypto::encrypt( (string) wp_json_encode( [ 'code' => $code, 'ctx' => $ctx, 'status' => $status ], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE ) ), self::PROBLEM_TTL );
 		return self::reply( [ 'ok' => false, 'problem' => $code, 'url' => add_query_arg( 'id', $id, Request::route_url( 'auth/problem' ) ) ] );
 	}
 
 	/** GET /j365/auth/problem/?id=… */
 	public static function render_problem(): void {
 		$id   = preg_replace( '/[^A-Za-z0-9_-]/', '', (string) wp_unslash( $_GET['id'] ?? '' ) ); // phpcs:ignore WordPress.Security.NonceVerification
-		$data = '' !== $id ? get_transient( 'j365tp_prob_' . $id ) : false;
+		$data = '' !== $id ? json_decode( Crypto::decrypt( (string) get_transient( 'j365tp_prob_' . $id ) ), true ) : null;
 		if ( ! is_array( $data ) ) {
 			Router::render_problem( 'state_expired', [], 400 );
 		}
@@ -371,6 +377,9 @@ final class Spa_Auth {
 		$css   = add_query_arg( 'ver', $ver, J365TP_URL . 'assets/css/portal.css' );
 		$theme = isset( $_COOKIE['j365_theme'] ) && 'dark' === $_COOKIE['j365_theme'] ? 'dark' : 'light';
 		$js    = static fn( string $f ) => '<script src="' . esc_url( add_query_arg( 'ver', $ver, J365TP_URL . 'assets/js/' . $f . '.js' ) ) . '" defer></script>';
+		// Diagnóstico: only a page built for this very request can repeat the value it was sent.
+		$probe = (string) wp_unslash( $_SERVER['HTTP_X_J365_PROBE'] ?? '' ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- strict format below
+		$probe = preg_match( '/^[a-f0-9]{16}$/D', $probe ) ? $probe : '';
 		if ( ! headers_sent() ) {
 			status_header( 200 );
 			Shortcode::security_headers();
@@ -384,7 +393,7 @@ final class Spa_Auth {
 			. '<link rel="stylesheet" href="' . esc_url( $css ) . '">'
 			. '<script nonce="' . esc_attr( $nonce ) . '">window.J365TP = ' . Shortcode::config_json() . ';</script>' // phpcs:ignore WordPress.Security.EscapeOutput -- JSON with HEX flags
 			. $js( 'core' ) . $js( 'auth' )
-			. '</head><body class="j365-body" data-j365-page="spa"><div class="j365tp">'
+			. '</head><body class="j365-body" data-j365-page="spa"' . ( '' !== $probe ? ' data-probe="' . esc_attr( $probe ) . '"' : '' ) . '><div class="j365tp">'
 			. '<div class="lx-bg" aria-hidden="true"><i class="blob b1"></i><i class="blob b2"></i><i class="blob b3"></i><div class="gridlines"></div><div class="grain"></div></div>'
 			. '<main class="sp"><article class="sp-card tone-info" id="j365-spa"><div class="sp-top">' . Router::brand_html() . '</div>'
 			. '<div class="spa-wait" role="status" aria-live="polite"><span class="spinner" aria-hidden="true"></span><span id="j365-spa-msg">' . esc_html( I18n::t( 'Concluindo a entrada na Microsoft…' ) ) . '</span></div>'

@@ -182,8 +182,10 @@ final class Router {
 	 */
 	public static function render_problem( string $code, array $ctx = [], int $status = 403 ): void {
 		$ctx['incident'] = (string) ( $ctx['incident'] ?? Access_Problem::incident() );
-		if ( empty( $ctx['_nolog'] ) ) {
-			Audit::log( 'access_problem', strtolower( (string) ( $ctx['tenant_id'] ?? '' ) ), (string) ( $ctx['upn'] ?? '' ), [ 'code' => $code, 'incident' => $ctx['incident'], 'ms' => mb_substr( (string) ( $ctx['ms_code'] ?? '' ), 0, 60 ) ] );
+		// These pages are public: the limit keeps repeated visits from filling the audit.
+		if ( empty( $ctx['_nolog'] ) && Rate_Limiter::allow( 'problem-log', 30, 300 ) ) {
+			$tenant = empty( $ctx['_unverified'] ) ? strtolower( (string) ( $ctx['tenant_id'] ?? '' ) ) : '';
+			Audit::log( 'access_problem', $tenant, (string) ( $ctx['upn'] ?? '' ), [ 'code' => $code, 'incident' => $ctx['incident'], 'ms' => mb_substr( (string) ( $ctx['ms_code'] ?? '' ), 0, 60 ) ] );
 		}
 		self::send( self::problem_html( Access_Problem::build( $code, $ctx ) ), $status );
 	}
