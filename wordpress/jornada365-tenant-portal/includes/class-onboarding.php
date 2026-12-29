@@ -195,6 +195,9 @@ final class Onboarding {
 
 	/** Device code: one poll of the token endpoint per call (the browser paces the calls). */
 	public static function rest_poll(): WP_REST_Response {
+		if ( ! Rate_Limiter::allow( 'onb-poll', 400, 900 ) ) {
+			return self::fail( 'Muitas tentativas. Aguarde alguns minutos.', 429, [ 'code' => 'rate' ] );
+		}
 		$s = self::state();
 		if ( ! empty( $s['token'] ) ) {
 			if ( ! Settings::tenant_allowed( (string) ( $s['tid'] ?? '' ) ) ) {
@@ -389,6 +392,9 @@ final class Onboarding {
 		}
 		$s['graph_sp'] = (string) $r['body']['id'];
 		$s['scopes']   = $want;
+		// Names the app of this connection. It is saved before the app is created, so a lost answer
+		// can be recovered without trusting the public tag.
+		$s['mark'] = self::new_mark();
 
 		$s['ex_sp']     = '';
 		$s['ex_scopes'] = [];
@@ -411,8 +417,12 @@ final class Onboarding {
 		return [ 'detail' => sprintf( '%d permissões delegadas', count( $want ) + count( $s['ex_scopes'] ) ), 'warning' => $warning ];
 	}
 
+	private static function new_mark(): string {
+		return 'j365-' . Crypto::random_token( 15 );
+	}
+
 	/** App registration created in the customer's tenant (also used by tests). */
-	public static function definition( array $scope_ids, array $exchange_ids = [] ): array {
+	public static function definition( array $scope_ids, array $exchange_ids = [], string $mark = '' ): array {
 		$portal = trailingslashit( Request::portal_url() );
 		$info   = [ 'marketingUrl' => $portal, 'supportUrl' => $portal ];
 		foreach ( [ 'privacyStatementUrl' => 'privacy_url', 'termsOfServiceUrl' => 'terms_url' ] as $field => $opt ) {
@@ -426,9 +436,12 @@ final class Onboarding {
 			'displayName'            => Settings::APP_NAME,
 			'signInAudience'         => 'AzureADMyOrg',
 			'groupMembershipClaims'  => 'DirectoryRole',
-			'tags'                   => [ self::TAG, 'Jornada365' ],
+			'tags'                   => array_values( array_filter( [ self::TAG, 'Jornada365', $mark ] ) ),
 			'notes'                  => 'Aplicativo do portal ' . untrailingslashit( $portal ) . ' neste tenant: login dos administradores com permissões delegadas (somente leitura + ações executadas com a conta de quem clica). Sem segredo e sem certificado. Excluir este aplicativo desconecta o tenant do portal.',
 			'spa'                    => [ 'redirectUris' => [ Spa_Auth::redirect_uri() ] ],
+			// No other way in: an app updated here loses every address and public-client flow it had.
+			'publicClient'           => [ 'redirectUris' => [] ],
+			'isFallbackPublicClient' => false,
 			'web'                    => [
 				'redirectUris'          => [],
 				'homePageUrl'           => $portal,
@@ -448,26 +461,21 @@ final class Onboarding {
 		];
 	}
 
+	/**
+	 * Only two apps are ever changed here: the one already registered for this tenant and one created
+	 * by this same connection. The portal's tag is public, so it proves nothing: any member of the
+	 * directory can register an app with it, keep a secret and wait for an administrator to approve it.
+	 */
 	private static function step_app( array &$s ): array {
-		$def = self::definition( (array) $s['scopes'], (array) ( $s['ex_scopes'] ?? [] ) );
-		// Reconnecting updates the app the portal already uses for this tenant; only when it no longer
-		// exists (deleted in Entra ID) is another app looked up or created. So whoever reconnects must be
-		// able to change THAT app (Microsoft Graph enforces it) to move the tenant to a different one.
-		$app        = null;
-		$registered = Tenant_Repository::client_id( Tenant_Repository::get( (string) $s['tid'] ) );
-		if ( '' !== $registered ) {
-			$r0  = self::graph( $s, 'GET', "/v1.0/applications(appId='" . rawurlencode( $registered ) . "')?\$select=id,appId,displayName" );
-			$app = 200 === $r0['status'] && ! empty( $r0['body']['id'] ) ? $r0['body'] : null;
-		}
-		if ( ! $app ) {
-			$r   = self::graph( $s, 'GET', '/v1.0/applications?$filter=' . rawurlencode( "tags/any(t:t eq '" . self::TAG . "')" ) . '&$select=id,appId,displayName' );
-			$app = 200 === $r['status'] && ! empty( $r['body']['value'][0]['id'] ) ? $r['body']['value'][0] : null;
-		}
+		$s['mark'] = (string) ( $s['mark'] ?? self::new_mark() );
+		$def       = self::definition( (array) $s['scopes'], (array) ( $s['ex_scopes'] ?? [] ), $s['mark'] );
+		$app       = self::registered_app( $s ) ?? self::app_with_tag( $s, $s['mark'] );
 		if ( $app ) {
 			$rr = self::graph( $s, 'PATCH', '/v1.0/applications/' . rawurlencode( (string) $app['id'] ), $def );
 			if ( ! in_array( $rr['status'], [ 200, 204 ], true ) ) {
 				throw new \RuntimeException( self::graph_error( $rr, 'Falha ao atualizar o aplicativo' ) );
 			}
+			self::drop_credentials( $s, $app );
 			$detail = 'Aplicativo atualizado';
 		} else {
 			$rr = self::graph( $s, 'POST', '/v1.0/applications', $def );
@@ -478,7 +486,67 @@ final class Onboarding {
 			$detail = 'Aplicativo criado';
 		}
 		$s['app'] = [ 'id' => (string) $app['id'], 'appId' => strtolower( (string) $app['appId'] ) ];
-		return [ 'detail' => $detail . ': ' . $s['app']['appId'] ];
+		return [ 'detail' => $detail . ': ' . $s['app']['appId'], 'warning' => self::other_apps_warning( $s ) ];
+	}
+
+	private const APP_FIELDS = 'id,appId,displayName,passwordCredentials';
+
+	/**
+	 * The app this portal already uses for the tenant, or null when it was deleted in Entra ID (404).
+	 * Any other answer stops the step: a passing failure must never move the tenant to another app.
+	 */
+	private static function registered_app( array $s ): ?array {
+		$client = Tenant_Repository::client_id( Tenant_Repository::get( (string) $s['tid'] ) );
+		if ( '' === $client ) {
+			return null;
+		}
+		$r = self::graph( $s, 'GET', "/v1.0/applications(appId='" . rawurlencode( $client ) . "')?\$select=" . self::APP_FIELDS );
+		if ( 200 === $r['status'] && ! empty( $r['body']['id'] ) ) {
+			return $r['body'];
+		}
+		if ( 404 === $r['status'] ) {
+			return null;
+		}
+		throw new \RuntimeException( self::graph_error( $r, 'Não foi possível ler o aplicativo já conectado' ) );
+	}
+
+	private static function app_with_tag( array $s, string $tag ): ?array {
+		$r = self::graph( $s, 'GET', '/v1.0/applications?$filter=' . rawurlencode( "tags/any(t:t eq '" . $tag . "')" ) . '&$select=' . self::APP_FIELDS );
+		return 200 === $r['status'] && ! empty( $r['body']['value'][0]['id'] ) ? $r['body']['value'][0] : null;
+	}
+
+	/** The app has no secret, certificate or federated credential: whoever held one could act as the app. */
+	private static function drop_credentials( array $s, array $app ): void {
+		$base = '/v1.0/applications/' . rawurlencode( (string) $app['id'] );
+		foreach ( (array) ( $app['passwordCredentials'] ?? [] ) as $c ) {
+			$r = self::graph( $s, 'POST', $base . '/removePassword', [ 'keyId' => (string) ( $c['keyId'] ?? '' ) ] );
+			if ( ! in_array( $r['status'], [ 200, 204, 404 ], true ) ) {
+				throw new \RuntimeException( self::graph_error( $r, 'Falha ao remover um segredo do aplicativo' ) );
+			}
+		}
+		$r = self::graph( $s, 'GET', $base . '/federatedIdentityCredentials?$select=id' );
+		foreach ( 200 === $r['status'] ? (array) ( $r['body']['value'] ?? [] ) : [] as $c ) {
+			$d = self::graph( $s, 'DELETE', $base . '/federatedIdentityCredentials/' . rawurlencode( (string) ( $c['id'] ?? '' ) ) );
+			if ( ! in_array( $d['status'], [ 200, 204, 404 ], true ) ) {
+				throw new \RuntimeException( self::graph_error( $d, 'Falha ao remover um segredo do aplicativo' ) );
+			}
+		}
+	}
+
+	/** Another app carrying the portal's tag is not used, but the administrator should know about it. */
+	private static function other_apps_warning( array $s ): string {
+		$r     = self::graph( $s, 'GET', '/v1.0/applications?$filter=' . rawurlencode( "tags/any(t:t eq '" . self::TAG . "')" ) . '&$select=id,appId' );
+		$other = [];
+		foreach ( 200 === $r['status'] ? (array) ( $r['body']['value'] ?? [] ) : [] as $a ) {
+			if ( strtolower( (string) ( $a['appId'] ?? '' ) ) !== $s['app']['appId'] ) {
+				$other[] = strtolower( (string) $a['appId'] );
+			}
+		}
+		if ( ! $other ) {
+			return '';
+		}
+		Audit::log( 'onboard_other_app', (string) $s['tid'], (string) $s['upn'], [ 'count' => count( $other ) ] );
+		return 'Há outro aplicativo com a etiqueta do portal neste tenant. Ele não foi usado. Se a sua equipe não o reconhecer, exclua-o no Entra ID: ' . implode( ', ', array_slice( $other, 0, 3 ) );
 	}
 
 	private static function step_logo( array &$s ): array {
