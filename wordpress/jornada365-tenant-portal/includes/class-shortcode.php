@@ -149,6 +149,7 @@ final class Shortcode {
 				'auditDays'      => Audit::retention_days(),
 				'roleCheckMinutes' => (int) ( Session::ROLE_RECHECK / MINUTE_IN_SECONDS ),
 			],
+			'telemetry'        => $session && Telemetry::active(), // someone on this site collects script errors
 			'version'          => J365TP_VERSION,
 			'assetVersion'     => J365TP_ASSET_VERSION,
 		];
@@ -160,6 +161,7 @@ final class Shortcode {
 
 	/** Embedded fallback (shortcode used inside a themed page). */
 	public function render( $atts = [] ): string {
+		Page_Cache::bypass(); // posts and archives do not pass through no_cache_for_portal()
 		$session = Session::current();
 		wp_enqueue_style( 'j365tp-portal' );
 		wp_enqueue_script( 'j365tp-portal' );

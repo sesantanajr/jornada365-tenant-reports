@@ -35,7 +35,21 @@ final class Installer {
 	public static function deactivate(): void {
 		wp_clear_scheduled_hook( 'j365tp_hourly_maintenance' );
 		wp_clear_scheduled_hook( 'j365tp_identity_score_work' );
+		wp_clear_scheduled_hook( 'j365tp_brand_refresh' );
 		flush_rewrite_rules();
+	}
+
+	/** Tables of this plugin that are missing from the database (Diagnóstico). */
+	public static function missing_tables(): array {
+		global $wpdb;
+		$missing = [];
+		foreach ( [ 'tenants', 'jobs', 'app_allowlist', 'audit', 'identity_history' ] as $name ) {
+			$table = self::table( $name );
+			if ( $table !== $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) ) ) ) {
+				$missing[] = $table;
+			}
+		}
+		return $missing;
 	}
 
 	public static function maybe_upgrade(): void {
@@ -73,6 +87,10 @@ final class Installer {
 			}
 			if ( $rev < 10 ) {
 				// 1.2.0: per-tenant model (each customer's own app, sign-in in the browser) — new landing/assets.
+				Page_Cache::schedule_purge();
+			}
+			if ( $rev < 11 ) {
+				// 2.1.0: new assets and result delivery.
 				Page_Cache::schedule_purge();
 			}
 			update_option( 'j365tp_settings_rev', Settings::REVISION, false );
@@ -140,7 +158,8 @@ final class Installer {
 				// Surfaced on the setup screen.
 			}
 		}
-		if ( ! Brand::rebuild_local() && '' !== $s['logo_source_url'] && ! wp_next_scheduled( 'j365tp_brand_refresh' ) ) {
+		// Image work stays out of this request: it runs on every page until the upgrade is recorded.
+		if ( ( '' !== $s['logo_source_url'] || Brand::meta() ) && ! wp_next_scheduled( 'j365tp_brand_refresh' ) ) {
 			wp_schedule_single_event( time() + 5, 'j365tp_brand_refresh' );
 		}
 	}

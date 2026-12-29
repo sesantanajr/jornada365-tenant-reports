@@ -19,6 +19,8 @@ final class Brand {
 	public const ICON_SIZE = 215;
 	public const ICON_MAX  = 102400;
 	private const SOURCE_MAX_BYTES = 8 * 1024 * 1024;
+	/** GD needs about 5 bytes of memory per pixel, so a small file can still be too big to open. */
+	private const SOURCE_MAX_PIXELS = 12000000;
 
 	/** Crop of the "365" badge inside the logo (fractions of width/height), measured on the official artwork. */
 	public const BADGE_CROP = [ 'x0' => 0.675, 'y0' => 0.39, 'x1' => 0.975, 'y1' => 0.785 ];
@@ -123,21 +125,27 @@ final class Brand {
 		if ( ! $info || ! in_array( $info['mime'] ?? '', [ 'image/png', 'image/jpeg', 'image/webp', 'image/gif' ], true ) ) {
 			return self::fail( 'O arquivo não é uma imagem PNG/JPG/WebP/GIF válida.' );
 		}
+		if ( self::too_large( $info ) ) {
+			return self::fail( 'A imagem é grande demais. Use um arquivo de até 12 megapixels.' );
+		}
 		$p = self::paths();
 		if ( ! wp_mkdir_p( $p['dir'] ) ) {
 			return self::fail( 'Não foi possível criar a pasta de marca em uploads.' );
 		}
 		$files = [];
-		file_put_contents( $p['dir'] . 'logo-source.png', $bytes ); // phpcs:ignore WordPress.WP.AlternativeFunctions
-		$files['logo-source.png'] = true;
-
-		$note = '';
+		$note  = '';
 		if ( self::gd_available() ) {
-			$built = self::build( $bytes, $p['dir'], (string) Settings::get( 'icon_style', 'badge' ) );
-			$files = array_merge( $files, $built );
+			try {
+				$files = self::build( $bytes, $p['dir'], (string) Settings::get( 'icon_style', 'badge' ) );
+			} catch ( \Throwable $e ) {
+				return self::fail( 'A imagem está danificada ou incompleta. Envie outro arquivo.' );
+			}
 		} else {
 			$note = ' (GD indisponível: o ícone quadrado será gerado pelo script de configuração)';
 		}
+		// Only a file that opened is kept: later versions read this copy again.
+		file_put_contents( $p['dir'] . 'logo-source.png', $bytes ); // phpcs:ignore WordPress.WP.AlternativeFunctions
+		$files['logo-source.png'] = true;
 		update_option(
 			'j365tp_brand',
 			[
@@ -151,6 +159,24 @@ final class Brand {
 			false
 		);
 		return [ 'ok' => true, 'message' => 'Logo atualizado' . $note . '.' ];
+	}
+
+	private static function too_large( array $info ): bool {
+		return (int) $info[0] * (int) $info[1] > self::SOURCE_MAX_PIXELS;
+	}
+
+	/**
+	 * Background task: rebuilds the assets, or downloads the logo again when there is no usable copy.
+	 * It never runs in a visitor's request, so a bad image cannot take the site down.
+	 */
+	public static function refresh(): void {
+		try {
+			if ( ! self::rebuild_local() && '' !== (string) Settings::get( 'logo_source_url', '' ) ) {
+				self::refresh_from_url();
+			}
+		} catch ( \Throwable $e ) {
+			self::fail( 'Não foi possível preparar o logo. Envie outro arquivo no Assistente.' );
+		}
 	}
 
 	/** Rebuilds the derived assets from the logo already stored on this server (no download). */
@@ -175,10 +201,16 @@ final class Brand {
 		if ( ! $info || ! in_array( $info['mime'] ?? '', [ 'image/png', 'image/jpeg' ], true ) ) {
 			return self::fail( 'O ícone deve ser PNG ou JPG.' );
 		}
+		if ( self::too_large( $info ) ) {
+			return self::fail( 'A imagem é grande demais. Use um arquivo de até 12 megapixels.' );
+		}
 		$p = self::paths();
 		wp_mkdir_p( $p['dir'] );
 		if ( self::gd_available() ) {
-			$src = imagecreatefromstring( $bytes );
+			$src = @imagecreatefromstring( $bytes ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
+			if ( ! $src ) {
+				return self::fail( 'A imagem está danificada ou incompleta. Envie outro arquivo.' );
+			}
 			$out = self::fit_square( $src, 0, 0, imagesx( $src ), imagesy( $src ), self::ICON_SIZE, 0.06 );
 			self::save_png_under( $out, $p['dir'] . 'app-icon.png', self::ICON_MAX );
 			$fav = self::fit_square( $src, 0, 0, imagesx( $src ), imagesy( $src ), 64, 0.04 );
@@ -210,7 +242,7 @@ final class Brand {
 	 * @return array<string,bool> files written
 	 */
 	public static function build( string $bytes, string $dir, string $style = 'badge' ): array {
-		$src = imagecreatefromstring( $bytes );
+		$src = @imagecreatefromstring( $bytes ); // phpcs:ignore WordPress.PHP.NoSilencedErrors -- a damaged file is reported below
 		if ( ! $src ) {
 			throw new \RuntimeException( 'Imagem de logo ilegível.' );
 		}

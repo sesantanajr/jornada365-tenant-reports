@@ -32,6 +32,7 @@ final class Plugin {
 		Admin_Setup_Page::register();
 		( new Settings() )->register();
 		( new Maintenance() )->register();
+		Updater::register();
 
 		add_filter( 'allowed_redirect_hosts', [ $this, 'allowed_redirect_hosts' ] );
 	}

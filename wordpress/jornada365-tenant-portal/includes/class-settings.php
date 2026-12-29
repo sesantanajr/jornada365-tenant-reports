@@ -19,7 +19,7 @@ final class Settings {
 	public const LOGO_SOURCE = '';
 
 	/** Settings revision for one-off migrations. */
-	public const REVISION = 10;
+	public const REVISION = 11;
 	private const GUID = '/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/';
 
 	/**
@@ -369,6 +369,14 @@ final class Settings {
 
 	public function register(): void {
 		add_action( 'admin_init', [ $this, 'register_settings' ] );
+		add_action( 'update_option_' . self::OPTION, [ self::class, 'changed' ], 10, 2 );
+	}
+
+	/** A page that starts to hold the portal may already be stored by a page cache. */
+	public static function changed( $old, $new ): void {
+		if ( (int) ( $old['portal_page_id'] ?? 0 ) !== (int) ( $new['portal_page_id'] ?? 0 ) ) {
+			Page_Cache::schedule_purge();
+		}
 	}
 
 	public function register_settings(): void {
@@ -416,9 +424,14 @@ final class Settings {
 		$out['logo_source_url']      = esc_url_raw( $input['logo_source_url'] ?? ( $current['logo_source_url'] ?? self::LOGO_SOURCE ), [ 'https' ] );
 		$out['icon_style']           = in_array( $input['icon_style'] ?? '', [ 'badge', 'full' ], true ) ? $input['icon_style'] : ( $current['icon_style'] ?? 'badge' );
 
-		$tenants                = (string) ( $input['allowed_tenants'] ?? '' );
-		$valid                  = array_filter( preg_split( '/[\s,;]+/', $tenants ), fn( $t ) => '' !== $this->sanitize_guid( $t ) );
-		$out['allowed_tenants'] = implode( "\n", array_map( 'strtolower', array_map( 'trim', $valid ) ) );
+		$typed = preg_split( '/[\s,;]+/', (string) ( $input['allowed_tenants'] ?? '' ), -1, PREG_SPLIT_NO_EMPTY );
+		$valid = array_filter( array_map( [ $this, 'sanitize_guid' ], $typed ) );
+		if ( count( $valid ) === count( $typed ) ) {
+			$out['allowed_tenants'] = implode( "\n", array_unique( $valid ) );
+		} else {
+			// An empty list accepts any tenant, so a typing mistake must never empty it.
+			add_settings_error( 'j365tp', 'allowed_tenants', 'Restringir a tenants aceita só IDs de diretório (GUID), um por linha. O valor anterior foi mantido.' );
+		}
 
 		if ( array_key_exists( 'company_tenant_id', $input ) ) {
 			$company_raw = $input['company_tenant_id'];

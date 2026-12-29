@@ -60,6 +60,7 @@ final class Admin_Ui {
 		?>
 		<div class="wrap">
 			<h1><?php echo esc_html( Settings::brand_name() ); ?> — Configurações</h1>
+			<?php settings_errors(); ?>
 			<?php if ( Settings::per_tenant() ) : ?>
 			<p>Modelo por tenant: cada cliente conecta o próprio tenant pelo portal e o aplicativo é criado no tenant dele (veja o <a href="<?php echo esc_url( admin_url( 'admin.php?page=j365tp' ) ); ?>">Assistente</a>). Aqui ficam as opções do portal.</p>
 			<h2 class="title">Referência do aplicativo criado em cada tenant</h2>
@@ -281,6 +282,23 @@ final class Admin_Ui {
 		<?php
 	}
 
+	/** A scheduled task proves nothing when nobody runs it: what counts is when it last ran. */
+	private static function cron_check(): array {
+		$next = (int) wp_next_scheduled( 'j365tp_hourly_maintenance' );
+		$last = (int) ( Maintenance::last()['cron'] ?? 0 );
+		$late = $next && $next < time() - HOUR_IN_SECONDS;
+		$ran  = $last ? 'última execução: ' . wp_date( 'd/m/Y H:i', $last ) : 'ainda não executou';
+		if ( ! $next ) {
+			return [ 'Tarefas automáticas (WP-Cron)', false, 'sem agendamento: desative e ative o plugin · ' . $ran ];
+		}
+		return [ 'Tarefas automáticas (WP-Cron)', ! $late, $ran . ( $late ? ' · atrasada: o WP-Cron deste site não está rodando' : '' ) ];
+	}
+
+	private static function tables_check(): array {
+		$missing = Installer::missing_tables();
+		return [ 'Tabelas do portal no banco de dados', ! $missing, $missing ? 'ausentes: ' . implode( ', ', $missing ) . ' · desative e ative o plugin para recriar' : '' ];
+	}
+
 	public function page_diag(): void {
 		if ( ! current_user_can( self::CAP ) ) {
 			return;
@@ -297,7 +315,8 @@ final class Admin_Ui {
 			[ 'Permalinks ativos', '' !== get_option( 'permalink_structure' ), get_option( 'permalink_structure' ) ?: 'plain (rotas /j365/… exigem permalinks)' ],
 			[ 'max_execution_time ≥ 60', (int) ini_get( 'max_execution_time' ) === 0 || (int) ini_get( 'max_execution_time' ) >= 60, ini_get( 'max_execution_time' ) ],
 			[ 'memory_limit ≥ 256M', wp_convert_hr_to_bytes( ini_get( 'memory_limit' ) ) >= 256 * MB_IN_BYTES || -1 === (int) ini_get( 'memory_limit' ), ini_get( 'memory_limit' ) ],
-			[ 'WP-Cron agendado', (bool) wp_next_scheduled( 'j365tp_hourly_maintenance' ), '' ],
+			self::cron_check(),
+			self::tables_check(),
 		];
 		$caches    = Page_Cache::detected();
 		$purged_at = (int) get_option( Page_Cache::PURGED_AT, 0 );

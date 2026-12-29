@@ -20,7 +20,19 @@ final class Rest_Api {
 
 	public function register(): void {
 		add_action( 'rest_api_init', [ $this, 'routes' ] );
+		add_filter( 'rest_post_dispatch', [ $this, 'no_allow_header' ], 9, 3 );
 		add_filter( 'rest_post_dispatch', [ $this, 'no_store' ], 10, 3 );
+	}
+
+	/**
+	 * WordPress runs every permission callback of the route a second time to build an "Allow" header
+	 * the portal does not use. Here that would count twice in the limits and ask Microsoft again.
+	 */
+	public function no_allow_header( $response, $server, $request ) {
+		if ( str_starts_with( (string) $request->get_route(), '/' . self::NS . '/' ) ) {
+			remove_filter( 'rest_post_dispatch', 'rest_send_allow_header', 10 );
+		}
+		return $response;
 	}
 
 	/** Report data must never be cached by browsers or intermediaries. */
@@ -60,6 +72,7 @@ final class Rest_Api {
 		] );
 		register_rest_route( self::NS, '/cache/clear', [ 'methods' => WP_REST_Server::CREATABLE, 'callback' => [ $this, 'cache_clear' ], 'permission_callback' => $auth ] );
 		register_rest_route( self::NS, '/audit', [ 'methods' => WP_REST_Server::READABLE, 'callback' => [ $this, 'audit' ], 'permission_callback' => $auth ] );
+		register_rest_route( self::NS, '/client-error', [ 'methods' => WP_REST_Server::CREATABLE, 'callback' => [ Telemetry::class, 'rest_client_error' ], 'permission_callback' => $auth ] );
 		// Actions (delegated, run as the signed-in admin): roles re-verified live before every start.
 		register_rest_route( self::NS, '/actions', [ 'methods' => WP_REST_Server::READABLE, 'callback' => [ $this, 'actions_status' ], 'permission_callback' => $auth ] );
 		register_rest_route( self::NS, '/actions/(?P<cap>intune|exchange)', [ 'methods' => WP_REST_Server::CREATABLE, 'callback' => [ $this, 'action_start' ], 'permission_callback' => $change ] );

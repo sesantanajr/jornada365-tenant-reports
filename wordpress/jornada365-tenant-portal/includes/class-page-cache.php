@@ -139,14 +139,15 @@ final class Page_Cache {
 	 * @return array{ok: ?bool, detail: string} ok = null when the loopback request is not possible
 	 */
 	public static function self_test(): array {
-		$per = Settings::per_tenant();
-		$r   = wp_remote_get(
+		$per   = Settings::per_tenant();
+		$probe = bin2hex( random_bytes( 8 ) );
+		$r     = wp_remote_get(
 			$per ? Spa_Auth::redirect_uri() : Request::route_url( 'auth/login' ),
 			[
 				'redirection' => 0,
 				'timeout'     => 8,
 				'sslverify'   => (bool) apply_filters( 'https_local_ssl_verify', false ),
-				'headers'     => [ 'Accept' => 'text/html' ],
+				'headers'     => [ 'Accept' => 'text/html', 'X-J365-Probe' => $probe ],
 			]
 		);
 		if ( is_wp_error( $r ) ) {
@@ -159,8 +160,12 @@ final class Page_Cache {
 		}
 		if ( $per ) {
 			// Per-tenant model: the login return page must be generated live (it finishes the sign-in).
-			if ( 200 === $code && str_contains( (string) wp_remote_retrieve_body( $r ), 'data-j365-page="spa"' ) ) {
-				return [ 'ok' => true, 'detail' => 'HTTP 200 · página de retorno do login (resposta dinâmica, sem cache)' ];
+			$body = (string) wp_remote_retrieve_body( $r );
+			if ( 200 === $code && str_contains( $body, 'data-j365-page="spa"' ) ) {
+				// Not every cache announces itself in a header: a stored copy cannot repeat this request's value.
+				return str_contains( $body, 'data-probe="' . $probe . '"' )
+					? [ 'ok' => true, 'detail' => 'HTTP 200 · página de retorno do login (resposta dinâmica, sem cache)' ]
+					: [ 'ok' => false, 'detail' => 'HTTP 200, mas a página veio de uma cópia guardada em cache. Clique em "Limpar cache de página".' ];
 			}
 			return [ 'ok' => false, 'detail' => 'HTTP ' . $code . ' (esperado: página de retorno do login /j365/auth/spa/). Clique em "Limpar cache de página".' ];
 		}
