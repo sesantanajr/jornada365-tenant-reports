@@ -112,7 +112,7 @@ final class Access {
 			return [ 'ok' => false, 'detail' => 'O servidor descarta o cabeçalho Authorization. Abra Configurações → Links permanentes e clique em Salvar. Se continuar, peça à hospedagem para liberar esse cabeçalho (CGIPassAuth On).' ];
 		}
 		if ( '' !== (string) wp_remote_retrieve_header( $r, 'cf-mitigated' ) ) {
-			return [ 'ok' => null, 'detail' => 'O Cloudflare pediu uma verificação de navegador. Crie no Cloudflare uma regra que não aplique desafio aos endereços que começam com /wp-json/wp-abilities/.' ];
+			return [ 'ok' => null, 'detail' => 'O Cloudflare pediu uma verificação de navegador. No Cloudflare, crie uma regra com a ação Skip para endereços que começam com /wp-json/wp-abilities/. O Bot Fight Mode, do plano gratuito, ignora essa regra: libere o IP do seu computador em IP access rules ou desligue-o.' ];
 		}
 		return [ 'ok' => false, 'detail' => 'O site respondeu HTTP ' . $status . ( Scrubber::code( $code ) ? ' (' . $code . ')' : '' ) . '. Confira se um plugin de segurança bloqueia a API REST.' ];
 	}

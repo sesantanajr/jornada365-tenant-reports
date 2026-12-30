@@ -216,10 +216,11 @@ final class Admin_Page {
 	private static function causes( array $failures ): array {
 		$out = [];
 		foreach ( $failures as $f ) {
-			$state = match ( true ) {
-				'job' === $f['kind'], str_starts_with( $f['code'], 'Fatal' )                              => 'critical',
-				'graph' === $f['kind'] && preg_match( '/^(401|408|429|5\d\d|cURL|rede)/', $f['code'] ) === 1 => 'info', // the portal tries again by itself
-				default                                                                                   => 'warning',
+			$passes = 1 === preg_match( '/^(401|408|429|5\d\d|cURL|rede)/', $f['code'] ); // it may work on the next attempt
+			$state  = match ( true ) {
+				str_starts_with( $f['code'], 'Fatal' ), 'job' === $f['kind'] && ! $passes => 'critical',
+				'graph' === $f['kind'] && $passes                                        => 'info',
+				default                                                                  => 'warning',
 			};
 			$where = $f['label'] . ' · ' . self::code( $f['code'] );
 			$seen  = $out[ $f['meaning'] ] ?? null;

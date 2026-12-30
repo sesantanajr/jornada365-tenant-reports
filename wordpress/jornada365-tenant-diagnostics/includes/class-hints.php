@@ -57,7 +57,7 @@ final class Hints {
 		}
 		if ( preg_match( '/^(interrompido )?(memory|time|killed)$/D', $code, $m ) ) {
 			return match ( $m[2] ) {
-				'memory' => [ 'O PHP ficou sem memória durante o relatório.', 'Aumente o memory_limit do PHP para 512M no painel da hospedagem. O portal 2.1.0 precisa de muito menos memória que o 2.0.0.' ],
+				'memory' => [ 'O PHP ficou sem memória durante o relatório.', 'Aumente o memory_limit do PHP para 512M no painel da hospedagem.' . ( version_compare( Plugin::portal_version(), '2.1.0', '<' ) ? ' O portal 2.1.0 precisa de muito menos memória que o 2.0.0.' : '' ) ],
 				'time'   => [ 'O PHP passou do tempo máximo durante o relatório.', 'Aumente o max_execution_time do PHP para 60 segundos ou mais no painel da hospedagem.' ],
 				default  => [ 'O servidor encerrou o PHP no meio do relatório.', 'Confira com a hospedagem os limites de processos e de CPU do plano e o registro de erros do servidor no horário indicado.' ],
 			};

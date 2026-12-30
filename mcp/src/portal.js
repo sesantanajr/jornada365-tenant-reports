@@ -37,7 +37,7 @@ export function understand(r) {
 
   const code = typeof data?.code === 'string' && /^[a-z0-9_]{1,60}$/i.test(data.code) ? data.code : '';
   if (challenged(r)) {
-    throw new Error('O Cloudflare pediu uma verificação de navegador e o pedido não chegou ao site. No Cloudflare, crie uma regra (Security → Security rules) com a ação Skip para: (starts_with(http.request.uri.path, "/wp-json/wp-abilities/v1/abilities/jornada365-diagnostics/")).');
+    throw new Error(`O Cloudflare pediu uma verificação de navegador e o pedido não chegou ao site. No Cloudflare, em Security → Security rules, crie uma custom rule com a ação Skip para: (starts_with(http.request.uri.path, "${ROUTE}")). Ela não vale para o Bot Fight Mode, do plano gratuito: se ele estiver ligado, crie uma IP access rule com a ação Allow para o IP deste computador, ou desligue-o em Security → Settings.`);
   }
   if (r.status >= 300 && r.status < 400) {
     const to = (() => { try { return new URL(r.headers.get('location') ?? '').origin; } catch { return 'outro endereço'; } })();

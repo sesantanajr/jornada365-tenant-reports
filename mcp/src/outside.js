@@ -105,7 +105,7 @@ async function returnPage(get) {
 
 async function collector(get) {
   const r = await get(`${ROUTE}status/run`, { headers: { Accept: 'application/json' } });
-  if (challenged(r)) return { ...blocked, status: 'warning', advice: 'O MCP não vai conseguir ler o site. Crie no Cloudflare uma regra Skip para endereços que começam com /wp-json/wp-abilities/.' };
+  if (challenged(r)) return { ...blocked, status: 'warning', advice: 'O MCP não vai conseguir ler o site. No Cloudflare, crie uma regra com a ação Skip para endereços que começam com /wp-json/wp-abilities/. Se o Bot Fight Mode estiver ligado, a regra não basta: libere o IP deste computador em IP access rules ou desligue-o.' };
   if (r.status === 401 && r.body.includes('j365td_no_credentials')) return good('instalado e protegido');
   return { status: 'info', value: 'não encontrado', advice: 'Instale o plugin Tenant Jornada365 Diagnóstico para registrar falhas e coletar evidências.' };
 }
