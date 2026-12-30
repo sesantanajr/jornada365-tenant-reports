@@ -1,4 +1,4 @@
-//! Attack and defense analysis of a Microsoft 365 tenant.
+//! Microsoft 365 tenant analysis and local processing of report tables.
 //!
 //! The portal collects facts from Microsoft Graph and hands them over as JSON. The engine answers
 //! with the findings, a score for each domain, the attack paths those findings form together and
@@ -7,6 +7,7 @@
 pub mod catalog;
 pub mod json;
 pub mod rules;
+mod table;
 
 use catalog::{DOMAINS, PATHS, SOURCES, TACTICS, TECHNIQUES};
 use json::{obj, Value};

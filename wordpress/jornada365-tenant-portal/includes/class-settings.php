@@ -19,7 +19,7 @@ final class Settings {
 	public const LOGO_SOURCE = '';
 
 	/** Settings revision for one-off migrations. */
-	public const REVISION = 14;
+	public const REVISION = 15;
 	private const GUID = '/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/';
 
 	/**
@@ -131,8 +131,14 @@ final class Settings {
 		'usage'      => [
 			'label'       => 'Uso, caixas de correio e armazenamento (M365)',
 			'permissions' => [ 'Reports.Read.All' ],
-			'reports'     => [ 'usage', 'mailboxes', 'storage' ],
+			'reports'     => [ 'usage', 'mailboxes', 'storage', 'copilot' ],
 			'note'        => 'Adoção por workload, caixas de correio lotadas e arquivamento, OneDrive e SharePoint no limite.',
+		],
+		'agents'     => [
+			'label'       => 'Identidades de agentes do Microsoft Entra',
+			'permissions' => [ 'AgentIdentity.Read.All' ],
+			'reports'     => [],
+			'note'        => 'Opcional em Segurança de IA. Habilite apenas se quiser solicitar a leitura das identidades de agentes aos tenants conectados.',
 		],
 		'defender'   => [
 			'label'       => 'Microsoft Defender XDR: incidentes, alertas e simulações',
@@ -164,7 +170,7 @@ final class Settings {
 		// devices: the inventory starts in Entra ID. Without the Intune permission below it still opens,
 		// with the Entra ID devices, and says that Intune was not read.
 		'Directory.Read.All'                      => [ 'overview', 'identity', 'groups', 'licensing', 'guests', 'domains', 'devices' ],
-		'AuditLog.Read.All'                       => [ 'inactive', 'mfa' ],
+		'AuditLog.Read.All'                       => [ 'inactive', 'mfa', 'changes' ],
 		'Policy.Read.All'                         => [ 'ca', 'authpolicies' ],
 		'DeviceManagementManagedDevices.Read.All' => [ 'apps', 'app_devices', 'devicescore' ],
 		'DeviceManagementApps.Read.All'           => [ 'managed_apps', 'intune_assignments', 'app_assignments', 'app_failures' ],
@@ -174,7 +180,8 @@ final class Settings {
 		'Application.Read.All'                    => [ 'appsec' ],
 		'SecurityEvents.Read.All'                 => [ 'securescore' ],
 		'DirectoryRecommendations.Read.All'       => [ 'identityscore' ],
-		'Reports.Read.All'                        => [ 'usage', 'mailboxes', 'storage' ],
+		'Reports.Read.All'                        => [ 'usage', 'mailboxes', 'storage', 'copilot' ],
+		'AgentIdentity.Read.All'                  => [],
 		// Sources of "Ataque e defesa" and of the two reports below: a source that is missing is
 		// shown as not collected, and the rest of the report stands.
 		'SecurityIncident.Read.All'               => [],
@@ -189,6 +196,7 @@ final class Settings {
 
 	/** What each permission adds, in the words of who uses the portal (shown when it is requested). */
 	public const PERMISSION_UNLOCKS = [
+		'AgentIdentity.Read.All'                  => 'Inventário de agentes no relatório Segurança de IA',
 		'SecurityIncident.Read.All'               => 'Incidentes em aberto do Microsoft Defender XDR',
 		'SecurityAlert.Read.All'                  => 'Alertas por produto e técnica do MITRE ATT&CK',
 		'AttackSimulation.Read.All'               => 'Simulações de phishing e quem reincide',
@@ -246,12 +254,17 @@ final class Settings {
 	}
 
 	/** Reports available with the base permissions (always on). */
-	public const BASE_REPORTS = [ 'overview', 'identity', 'mfa', 'devices', 'devicescore', 'apps', 'app_devices', 'managed_apps', 'intune_assignments', 'app_assignments', 'app_failures', 'ca', 'groups', 'licensing', 'guests', 'domains', 'authpolicies', 'posture' ];
+	public const BASE_REPORTS = [ 'overview', 'identity', 'mfa', 'devices', 'devicescore', 'apps', 'app_devices', 'managed_apps', 'intune_assignments', 'app_assignments', 'app_failures', 'ca', 'groups', 'licensing', 'guests', 'domains', 'authpolicies', 'posture', 'aigov', 'changes' ];
+
+	/** Agent identity inventory requires an explicit decision by the portal operator. */
+	private static function default_modules(): array {
+		return array_keys( array_diff_key( self::MODULES, [ 'agents' => true ] ) );
+	}
 
 	public static function enabled_modules(): array {
-		$m = self::get( 'enabled_modules', array_keys( self::MODULES ) );
+		$m = self::get( 'enabled_modules', self::default_modules() );
 		if ( ! is_array( $m ) ) {
-			$m = array_keys( self::MODULES );
+			$m = self::default_modules();
 		}
 		return array_values( array_intersect( $m, array_keys( self::MODULES ) ) );
 	}
@@ -279,9 +292,10 @@ final class Settings {
 
 	/** Why each permission is requested (shown on the public sign-in screen and consent pages). */
 	public const PERMISSION_WHY = [
+		'AgentIdentity.Read.All'                  => 'Nome, estado, criação e modelo das identidades de agentes do Microsoft Entra',
 		'DeviceManagementConfiguration.Read.All' => 'Estados de políticas e configurações de conformidade do Intune',
 		'Directory.Read.All'                      => 'Usuários, grupos, dispositivos, licenças, domínios, funções e consentimentos do diretório',
-		'AuditLog.Read.All'                       => 'Último login das contas (inatividade) e registro de métodos de MFA',
+		'AuditLog.Read.All'                       => 'Último login das contas, registro de MFA e auditoria das alterações do Microsoft Entra',
 		'Policy.Read.All'                         => 'Acesso Condicional, Security Defaults e políticas de autenticação',
 		'DeviceManagementManagedDevices.Read.All' => 'Dispositivos do Intune, conformidade, pontuação de experiência e inventário de aplicativos instalados',
 		'DeviceManagementApps.Read.All'           => 'Catálogo, atribuições e falhas de instalação de aplicativos do Intune',
@@ -291,7 +305,7 @@ final class Settings {
 		'Application.Read.All'                    => 'Aplicativos, service principals e validade de segredos/certificados',
 		'SecurityEvents.Read.All'                 => 'Microsoft Secure Score e controles de segurança',
 		'DirectoryRecommendations.Read.All'       => 'Ler a pontuação e as recomendações de identidade do tenant no Microsoft Entra',
-		'Reports.Read.All'                        => 'Relatórios de uso e adoção, caixas de correio, OneDrive e SharePoint (tamanho e cotas)',
+		'Reports.Read.All'                        => 'Uso e adoção do Microsoft 365 e do Copilot, caixas de correio, OneDrive e SharePoint (tamanho e cotas)',
 		'SecurityIncident.Read.All'               => 'Incidentes do Microsoft Defender XDR: severidade, estado e responsável',
 		'SecurityAlert.Read.All'                  => 'Alertas do Microsoft Defender XDR, por produto e técnica do MITRE ATT&CK',
 		'AttackSimulation.Read.All'               => 'Simulações de ataque do Defender para Office 365 e quem reincide',
@@ -341,7 +355,7 @@ final class Settings {
 			'home_tenant_id'       => '',
 			'portal_page_id'       => 0,
 			'allowed_roles'        => array_keys( self::DEFAULT_ROLE_TEMPLATES ),
-			'enabled_modules'      => array_keys( self::MODULES ),
+			'enabled_modules'      => self::default_modules(),
 			'allow_consenter'      => 1,
 			'session_ttl_hours'    => 8,
 			'session_idle_minutes' => 60,

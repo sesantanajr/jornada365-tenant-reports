@@ -74,7 +74,7 @@ function server(folder) {
     return answer(404, { code: 'rest_no_route', message: 'unexpected: ' + route });
   };
 }
-const REPORT_VIEWS = ['overview', 'identity', 'inactive', 'mfa', 'guests', 'privileged', 'risk', 'devices', 'devicescore', 'apps', 'managed_apps', 'ca', 'authpolicies', 'appsec', 'securescore', 'identityscore', 'licensing', 'usage', 'mailboxes', 'storage', 'storage:sharepoint', 'audit', 'sync', 'groups', 'domains', 'intune_assignments', 'activity', 'settings', 'posture', 'defender', 'health'];
+const REPORT_VIEWS = ['overview', 'identity', 'inactive', 'mfa', 'guests', 'privileged', 'risk', 'devices', 'devicescore', 'apps', 'managed_apps', 'ca', 'authpolicies', 'appsec', 'securescore', 'identityscore', 'licensing', 'usage', 'mailboxes', 'storage', 'storage:sharepoint', 'audit', 'sync', 'groups', 'domains', 'intune_assignments', 'activity', 'settings', 'posture', 'defender', 'aigov', 'copilot', 'changes', 'health'];
 async function show(portal, view) {
   const [name, tab] = view.split(':');
   portal.App.params.storageTab = tab || 'onedrive';

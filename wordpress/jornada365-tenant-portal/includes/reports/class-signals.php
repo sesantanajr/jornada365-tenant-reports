@@ -78,6 +78,12 @@ final class Signals {
 	 * application, the least role of who reads, and the license of the tenant.
 	 */
 	public const NEEDS = [
+		'graphResource' => [ 'Directory.Read.All', 'Directory Readers', '' ],
+		'aiRoles'       => [ 'Directory.Read.All', 'Directory Readers', '' ],
+		'aiGrants'      => [ 'Directory.Read.All', 'Directory Readers', '' ],
+		'aiNames'       => [ 'Directory.Read.All', 'Directory Readers', '' ],
+		'agents'        => [ 'AgentIdentity.Read.All', 'Agent ID Administrator', '' ],
+		'changes'       => [ 'AuditLog.Read.All', 'Reports Reader', '' ],
 		'ca'            => [ 'Policy.Read.All', 'Security Reader', 'Microsoft Entra ID P1' ],
 		'mfa'           => [ 'AuditLog.Read.All', 'Reports Reader', 'Microsoft Entra ID P1' ],
 		'authMethods'   => [ 'Policy.Read.All', 'Global Reader', '' ],

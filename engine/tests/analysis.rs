@@ -379,14 +379,14 @@ fn a_device_or_mfa_grant_does_not_require_the_device() {
 #[test]
 fn the_four_kinds_of_client_listed_one_by_one_are_all_of_them() {
     let four = policy(r#""controls":["mfa"],"clients":["browser","mobileAppsAndDesktopClients","exchangeActiveSync","other"]"#);
-    assert_eq!(judged(&[four.clone()], "", "mfa-all"), "pass");
+    assert_eq!(judged(std::slice::from_ref(&four), "", "mfa-all"), "pass");
     assert_eq!(judged(&[four], "", "mfa-admins"), "pass");
     // Browsers and modern clients are every client only when the legacy ones cannot sign in at all.
     let modern = policy(r#""controls":["mfa"],"clients":["browser","mobileAppsAndDesktopClients"]"#);
-    assert_eq!(judged(&[modern.clone()], "", "mfa-all"), "fail");
-    assert_eq!(judged(&[modern.clone()], r#","legacyBlock":"no""#, "mfa-all"), "fail");
-    assert_eq!(judged(&[modern.clone()], r#","legacyBlock":"exceptions""#, "mfa-all"), "fail");
-    assert_eq!(judged(&[modern.clone()], r#","legacyBlock":"yes""#, "mfa-all"), "pass");
+    assert_eq!(judged(std::slice::from_ref(&modern), "", "mfa-all"), "fail");
+    assert_eq!(judged(std::slice::from_ref(&modern), r#","legacyBlock":"no""#, "mfa-all"), "fail");
+    assert_eq!(judged(std::slice::from_ref(&modern), r#","legacyBlock":"exceptions""#, "mfa-all"), "fail");
+    assert_eq!(judged(std::slice::from_ref(&modern), r#","legacyBlock":"yes""#, "mfa-all"), "pass");
     assert_eq!(judged(&[modern], r#","legacyBlock":"yes""#, "mfa-admins"), "pass");
     assert_eq!(judged(&[policy(r#""controls":["mfa"],"clients":["browser"]"#)], r#","legacyBlock":"yes""#, "mfa-all"), "fail");
 }
@@ -426,8 +426,8 @@ fn a_policy_for_everybody_that_excludes_many_is_not_for_everybody() {
 
     // Guests left out count against the policy, unless another one asks the same kinds of guest for MFA.
     let no_guests = excluding(r#"{"users":0,"groups":0,"roles":0,"guests":["b2bCollaborationGuest","internalGuest"],"apps":0,"members":0}"#);
-    assert_eq!(judged(&[no_guests.clone()], "", "mfa-all"), "fail");
-    assert_eq!(judged(&[no_guests.clone()], "", "mfa-admins"), "fail");
+    assert_eq!(judged(std::slice::from_ref(&no_guests), "", "mfa-all"), "fail");
+    assert_eq!(judged(std::slice::from_ref(&no_guests), "", "mfa-admins"), "fail");
     let for_guests = policy(r#""controls":["mfa"],"allUsers":false,"guests":["internalGuest","b2bCollaborationGuest","b2bCollaborationMember"]"#);
     assert_eq!(judged(&[no_guests.clone(), for_guests], "", "mfa-all"), "pass");
     let some_guests = policy(r#""controls":["mfa"],"allUsers":false,"guests":["b2bCollaborationGuest"]"#);
@@ -480,7 +480,7 @@ fn legacy_authentication_is_judged_once_by_the_portal() {
     assert_eq!(legacy(r#","legacyBlock":"no","securityDefaults":true"#), "pass");
     // The policies came, the verdict did not: the engine does not guess it from the policies.
     let block = policy(r#""controls":["block"],"clients":["exchangeActiveSync","other"]"#);
-    let answer = run(&tenant(&[block.clone()], ""), "en");
+    let answer = run(&tenant(std::slice::from_ref(&block), ""), "en");
     assert_eq!(status(&answer, "legacy-auth"), "unknown");
     assert_eq!(finding(&answer, "legacy-auth").get("source").as_str(), Some("ca"));
     // What the policies do block shows in the evidence.

@@ -321,7 +321,7 @@
   }
   /** Sheet names of each area in the executive workbook (≤ 31 characters). */
   const SHEET_NAMES = { overview: 'Visão geral', identity: 'Usuários', inactive: 'Contas inativas', mfa: 'MFA', guests: 'Convidados', privileged: 'Acessos privilegiados', risk: 'Risco', devices: 'Dispositivos', devicescore: 'Score dos dispositivos', apps: 'Aplicativos', ca: 'Acesso Condicional', authpolicies: 'Autenticação', appsec: 'Apps e consentimentos', securescore: 'Secure Score', identityscore: 'Identity Score', licensing: 'Licenças', usage: 'Uso do M365', mailboxes: 'Caixas de correio', storage: 'OneDrive e SharePoint', groups: 'Grupos', domains: 'Domínios',
-    posture: 'Ataque e defesa', defender: 'Incidentes e alertas', health: 'Saúde dos serviços' };
+    posture: 'Ataque e defesa', defender: 'Incidentes e alertas', aigov: 'Segurança de IA', copilot: 'Uso do Copilot', changes: 'Alterações no Entra', health: 'Saúde dos serviços' };
   const SEVERITY = { danger: 0, warn: 1, info: 2, ok: 3 };
   const TONE_LABEL = { danger: 'Crítico', warn: 'Atenção', info: 'Informativo', ok: 'OK' };
   /**
@@ -915,7 +915,7 @@
   }
 
   /** Views worth a section in the executive workbook (actions and administration are not reports). */
-  const EXEC_VIEWS = ['overview', 'identity', 'inactive', 'mfa', 'guests', 'privileged', 'risk', 'devices', 'devicescore', 'apps', 'managed_apps', 'intune_assignments', 'ca', 'authpolicies', 'appsec', 'securescore', 'identityscore', 'posture', 'defender', 'health', 'licensing', 'usage', 'mailboxes', 'storage', 'groups', 'domains'];
+  const EXEC_VIEWS = ['overview', 'identity', 'inactive', 'mfa', 'guests', 'privileged', 'risk', 'devices', 'devicescore', 'apps', 'managed_apps', 'intune_assignments', 'ca', 'authpolicies', 'appsec', 'securescore', 'identityscore', 'posture', 'defender', 'aigov', 'copilot', 'changes', 'health', 'licensing', 'usage', 'mailboxes', 'storage', 'groups', 'domains'];
   const EXEC_DEFAULT = ['overview', 'identity', 'inactive', 'mfa', 'privileged', 'risk', 'devices', 'posture', 'ca', 'securescore', 'licensing', 'mailboxes', 'storage'];
   /** The screens that are reports, as this profile has them and in the order of the menu. "off": a permission that
       still waits for an administrator locks the screen, as it does in the menu. */
@@ -1048,6 +1048,60 @@
   }
   /** Clock of the user, for file names: in the evening in Brazil, UTC is already the next day. */
   const stamp = (now = new Date()) => new Date(now - now.getTimezoneOffset() * 6e4).toISOString().slice(0, 16).replace(/[:T]/g, '-');
+
+  /* ------------------------------------------------------------- local report engine
+     One WebAssembly instance for tables and the posture screen. A table never
+     waits for it and still works with an older module or with Wasm disabled. */
+  const canOrder = (length) => length >= 5000 && length <= 500000;
+  const Engine = {
+    loading: null,
+    module: null,
+    load() {
+      if (!Engine.loading) {
+        Engine.loading = (async () => {
+          if (typeof WebAssembly !== 'object' || !CFG.engineUrl) throw new Error('WebAssembly');
+          const response = await fetch(CFG.engineUrl, { credentials: 'same-origin' });
+          if (!response.ok) throw new Error('engine ' + response.status);
+          const { instance } = await WebAssembly.instantiate(await response.arrayBuffer(), {});
+          Engine.module = instance.exports;
+          return Engine.module;
+        })();
+        Engine.loading.catch(() => { Engine.loading = null; }); // the next screen tries again
+      }
+      return Engine.loading;
+    },
+    numericRows(entries, direction) {
+      const x = Engine.module;
+      if (!x?.j365_order || !canOrder(entries.length)) return null;
+      // Keep text, dates and mixed columns on the locale-aware JS path. Avoid
+      // crossing the Wasm boundary when the source already has the right order.
+      let ordered = true, previous = -Infinity;
+      for (const { value } of entries) {
+        const missing = value == null || value === '';
+        if (!missing && !Number.isFinite(value)) return null;
+        const next = missing ? Infinity : value * direction;
+        if (next < previous) ordered = false;
+        previous = next;
+      }
+      if (ordered) return entries.map(({ row }) => row);
+      const bytes = 8 * entries.length;
+      try {
+        const at = x.j365_alloc(bytes);
+        try {
+          // Only numbers go in. Only row positions come back. Reopen the view
+          // after sorting because the engine may have grown its linear memory.
+          const keys = new DataView(x.memory.buffer, at, bytes);
+          for (let i = 0; i < entries.length; i++) {
+            const value = entries[i].value;
+            keys.setFloat64(i * 8, typeof value === 'number' ? value : NaN, true);
+          }
+          if (!x.j365_order(at, bytes, direction < 0)) return null;
+          const indices = new DataView(x.memory.buffer, at, bytes / 2);
+          return entries.map((_, i) => entries[indices.getUint32(i * 4, true)].row);
+        } finally { x.j365_free(at, bytes); }
+      } catch { return null; }
+    },
+  };
 
   /* ------------------------------------------------------------- table */
   /* select: { set: Set, id: (r) => key, can: (r) => bool, why: (r) => tooltip, onChange: () => void } */
@@ -1238,7 +1292,10 @@
           return typeof v === 'string' && v && !isoMoment.test(v) ? cellText(col.key, v) : v;
         };
         const empty = (value) => value === null || value === undefined || value === '' || noMoment(value);
-        out = out.map((row) => ({ row, value: val(row) })).sort(({ value: x }, { value: y }) => {
+        const entries = out.map((row) => ({ row, value: val(row) }));
+        const ordered = Engine.numericRows(entries, state.dir);
+        if (ordered) return ordered;
+        out = entries.sort(({ value: x }, { value: y }) => {
           if (x === y || (empty(x) && empty(y))) return 0;
           if (empty(x)) return 1;
           if (empty(y)) return -1;
@@ -1317,7 +1374,14 @@
       else { drawChips(); paintSelection(); drawn(data); }
       select.onChange?.();
     }
-    let lastData = null;
+    let lastData = null, prepared = false;
+    // Load only on interest in sorting a large table. The first click may
+    // precede the download, in which case the JS comparison above still runs.
+    function prepareOrder() {
+      if (prepared) return;
+      prepared = true;
+      Engine.load().catch(() => {});
+    }
     /** samePage: another page of the rows already filtered and sorted (a page turn does not search again). */
     function draw(updateOptions = true, samePage = false) {
       if (updateOptions) {
@@ -1368,6 +1432,11 @@
           h('button', { class: 'dt-sort', type: 'button', 'data-sort-column': index, onclick: sort }, c.label, h('span', { class: 'arrow', 'aria-hidden': 'true' }, raw(sorted ? (state.dir > 0 ? '▲' : '▼') : '↕'))));
       });
       const thead = h('thead', null, h('tr', null, selTh, ...headings));
+      if (!prepared && canOrder(rows.length)) {
+        thead.addEventListener('pointerenter', prepareOrder, { once: true });
+        thead.addEventListener('focusin', prepareOrder, { once: true });
+        thead.addEventListener('click', prepareOrder, { capture: true, once: true });
+      }
       const tbody = h('tbody');
       emptyState.replaceChildren();
       emptyState.hidden = slice.length > 0;
@@ -1821,7 +1890,7 @@
     { label: 'Geral', items: [['overview', 'Visão geral', 'overview', 'home'], ['health', 'Saúde dos serviços', 'health', 'heart'], ['activity', 'Meus relatórios', null, 'clock'], ['selfcheck', 'Verificação dos relatórios', null, 'checklist']] },
     { label: 'Identidade', items: [['identity', 'Usuários', 'identity', 'users'], ['inactive', 'Contas inativas', 'identity', 'clock'], ['mfa', 'MFA', 'mfa', 'key'], ['guests', 'Convidados', 'guests', 'guest'], ['privileged', 'Acessos privilegiados', 'privileged', 'crown'], ['risk', 'Risco', 'risk', 'pulse']] },
     { label: 'Dispositivos & apps', items: [['devices', 'Dispositivos', 'devices', 'device'], ['devicescore', 'Score dos dispositivos', 'devicescore', 'gauge'], ['apps', 'Apps descobertos', 'apps', 'box'], ['managed_apps', 'Apps gerenciados', 'managed_apps', 'box'], ['intune_assignments', 'Atribuições do catálogo', 'intune_assignments', 'users']] },
-    { label: 'Segurança', items: [['posture', 'Ataque e defesa', 'posture', 'target'], ['defender', 'Incidentes e alertas', 'defender', 'siren'], ['ca', 'Acesso Condicional', 'ca', 'shield'], ['authpolicies', 'Políticas de autenticação', 'authpolicies', 'lock'], ['appsec', 'Apps & consentimentos', 'appsec', 'plug'], ['securescore', 'Secure Score', 'securescore', 'gauge'], ['identityscore', 'Identity Score', 'identityscore', 'gauge']] },
+    { label: 'Segurança e IA', items: [['posture', 'Ataque e defesa', 'posture', 'target'], ['defender', 'Incidentes e alertas', 'defender', 'siren'], ['aigov', 'Segurança de IA', 'aigov', 'shield'], ['copilot', 'Uso do Copilot', 'copilot', 'chart'], ['changes', 'Alterações no Entra', 'changes', 'list'], ['ca', 'Acesso Condicional', 'ca', 'shield'], ['authpolicies', 'Políticas de autenticação', 'authpolicies', 'lock'], ['appsec', 'Apps & consentimentos', 'appsec', 'plug'], ['securescore', 'Secure Score', 'securescore', 'gauge'], ['identityscore', 'Identity Score', 'identityscore', 'gauge']] },
     { label: 'Licenças & uso', items: [['licensing', 'Licenciamento', 'licensing', 'card'], ['usage', 'Uso do M365', 'usage', 'chart']] },
     { label: 'Exchange & arquivos', items: [['mailboxes', 'Caixas de correio', 'mailboxes', 'mail'], ['storage', 'OneDrive & SharePoint', 'storage', 'cloud']] },
     { label: 'Ações', items: [['sync', 'Ações em dispositivos', ['act_sync', 'devices'], 'bolt']] },
@@ -2282,7 +2351,7 @@
     device_compliance: ['DeviceManagementConfiguration.Read.All'], ca: ['Policy.Read.All'], authpolicies: ['Policy.Read.All'],
     mfa: ['AuditLog.Read.All'], privileged: ['RoleManagement.Read.All'], risk: ['IdentityRiskyUser.Read.All'],
     securescore: ['SecurityEvents.Read.All'], identityscore: ['DirectoryRecommendations.Read.All'],
-    appsec: ['Application.Read.All', 'Directory.Read.All'], usage: USAGE_READ, storage: USAGE_READ, mailboxes: USAGE_READ,
+    appsec: ['Application.Read.All', 'Directory.Read.All'], usage: USAGE_READ, copilot: USAGE_READ, changes: ['AuditLog.Read.All'], storage: USAGE_READ, mailboxes: USAGE_READ,
   };
   /* Delegated access reads what the Entra role of the signed-in person reads, and no more. These are the
      built-in roles Microsoft Learn lists for the read each of these reports starts with (userRegistrationDetails,
@@ -2310,6 +2379,8 @@
   };
   const LEARN = 'https://learn.microsoft.com/';
   const REPORT_GUIDES = {
+    changes: ['graph/api/directoryaudit-list?view=graph-rest-1.0', '', 'Reports Reader'],
+    copilot: ['microsoft-365/copilot/extensibility/api/admin-settings/reports/copilotreportroot-getmicrosoft365copilotusercountsummary?pivots=graph-v1', '', 'Reports Reader'],
     risk: ['graph/api/riskyuser-list?view=graph-rest-1.0', 'A lista de usuários em risco requer Entra ID P2.', 'Security Reader'],
     riskEvents: ['graph/api/riskdetection-list?view=graph-rest-1.0', 'A API de detecções de risco requer Entra ID P1 ou P2.', 'Security Reader'],
     mfa: ['graph/api/authenticationmethodsroot-list-userregistrationdetails?view=graph-rest-1.0', 'O relatório de registro de métodos de autenticação requer Microsoft Entra ID P1 ou P2.', 'Reports Reader'],
@@ -2325,7 +2396,7 @@
     if (type === 'risk' && section?.includes('IdentityRiskEvent.Read.All')) return [ ['IdentityRiskEvent.Read.All'], ...REPORT_GUIDES.riskEvents ];
     const scopes = REPORT_SCOPES[type] || [];
     let guide = REPORT_GUIDES[type];
-    if (scopes === USAGE_READ) guide = ['graph/reportroot-authorization', '', 'Reports Reader'];
+    if (scopes === USAGE_READ && !guide) guide = ['graph/reportroot-authorization', '', 'Reports Reader'];
     if (['apps', 'app_devices', 'managed_apps', 'intune_assignments', 'app_assignments', 'app_failures', 'device_compliance'].includes(type)) {
       guide = ['intune/developer/configure-graph-api-access', 'As consultas do Intune requerem uma licença ativa do Intune no tenant.'];
     }
@@ -2579,13 +2650,17 @@
         const other = warnings.filter(w => !issues.some(i => w.startsWith(i.section + ':')));
         // What the collection could not read, part by part: the check of the reports lists it.
         const limits = [...explained.map(({ issue, notice }) => ({ section: issue.section || '', kind: issue.kind || '', text: notice.summary })), ...other.map((w) => ({ section: '', kind: '', text: String(w) }))];
+        // A source can fail after a successful job. The report check must not call that complete.
+        for (const item of content?.querySelectorAll?.('.report-limit, .unread .list li') || []) {
+          limits.push({ section: '', kind: 'partial', text: item.textContent.trim() });
+        }
         const notice = type === 'devicescore' && issues.length ? deviceScoreCoverage(payload, issues, notices, other)
           : warnings.length || issues.length ? h('div', { class: 'alert warn report-partial' }, h('strong', null, 'Limitações desta consulta'), h('ul', { class: 'list' }, ...notices, ...other.map((w) => h('li', null, w)))) : null;
         body.replaceChildren(...[notice, content, cost].filter(Boolean));
         openAsked(type, body);
         refreshLabel.textContent = t('Gerar novamente');
         refresh.title = t('Consultar o Microsoft Graph novamente');
-        PANEL_META.set(panel, { ...PANEL_META.get(panel), generatedAt: payload._meta?.generated_at || null, coverageNote: notice ? t('Consulte as limitações desta coleta ao interpretar os indicadores.') : '', limits, cost: payload._meta?.telemetry || null });
+        PANEL_META.set(panel, { ...PANEL_META.get(panel), generatedAt: payload._meta?.generated_at || null, coverageNote: notice || limits.length ? t('Consulte as limitações desta coleta ao interpretar os indicadores.') : '', limits, cost: payload._meta?.telemetry || null });
         lastGenerated = fmtDate(payload._meta?.generated_at);
         // An answer this tab has kept for more than an hour says its age: whoever reads decides whether to ask again.
         const hours = Math.floor((Date.now() - Date.parse(payload._meta?.generated_at)) / 36e5) || 0;
@@ -2758,7 +2833,7 @@
      what one pack makes for another (a panel "Meus relatórios" reopens) is added to the same object. */
   const PACK = {
     actionDialog, Actions, alert, api, App, APP, authorizeThen, badge, BAR_DATA, barList, bool, bytes, CFG, countBy, counting, DataTable, daysWithout, DEV_MAX,
-    DEVICE_SCORE_METRICS, donut, executiveDialog, explain, fmtDate, fmtDay, fmtPct, followReadJob, h, haltNote, harvestPanel, harvestViews, holdsSeat, icon, initials, insightList, isoDay, J,
+    DEVICE_SCORE_METRICS, donut, Engine, executiveDialog, explain, fmtDate, fmtDay, fmtPct, followReadJob, h, haltNote, harvestPanel, harvestViews, holdsSeat, icon, initials, insightList, isoDay, J,
     KIND, kpiGroups, kpis, kv, labelled, list, MBX_MAX, meter, methodName, modal, NAV, navIcon, num, own, pctOf, product, put, raw, readIssue, readJobs, reason,
     received, rememberIdentityScore, rememberReport, renderShell, REPORT_REQUEST_MS, REPORT_WAIT_MS, reportNotice, reportPanel, reportScreens, ring, root, seatKind,
     SEVERITY, SHEET_NAMES, showTenantLogo, skeleton, stamp, t, TABLE_DATA, tenantLogoInfo, tenantLogos, toast, toneFor, views, vizCard, vizRow,

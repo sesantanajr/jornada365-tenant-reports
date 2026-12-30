@@ -23,6 +23,9 @@
     check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
     spark: '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M5.6 18.4l2.8-2.8M15.6 8.4l2.8-2.8"/>',
     clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/>',
+    chart: '<path d="M3 20V4M3 20h18M8 15v-5m5 5V5m5 10v-3"/>',
+    mail: '<rect x="2.5" y="4.5" width="19" height="15" rx="3"/><path d="m3 6 9 7 9-7"/>',
     shield: '<path d="M12 3 4.5 6v6c0 4.4 3.2 8.2 7.5 9 4.3-.8 7.5-4.6 7.5-9V6z"/><path d="m9 12 2.2 2.2L15.5 10"/>',
     lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
     cloudoff: '<path d="M7 18h10a4 4 0 0 0 .7-7.9A6 6 0 0 0 6.2 9.2 4.5 4.5 0 0 0 7 18z"/><path d="m10 11 4 4M14 11l-4 4"/>',
@@ -36,8 +39,11 @@
   const REPORTS = [
     { icon: 'people_team', title: 'Usuários & identidade', text: 'Membros, convidados, desabilitados, origem AD ou cloud-only, licenças e admins.', tag: 'Entra ID' },
     { icon: 'person_key', title: 'MFA', text: 'Sem MFA, admins desprotegidos, métodos fracos e resistentes a phishing.', tag: 'Autenticação' },
-    { icon: 'clock', title: 'Contas inativas', text: 'Sem login há X dias, nunca logaram e licenças paradas.', tag: 'Higiene' },
+    { icon: 'clock', title: 'Contas inativas', text: 'Contas sem acesso recente, sem registro de entrada ou com licenças ociosas.', tag: 'Higiene' },
     { icon: 'phone_laptop', title: 'Dispositivos', text: 'Híbridos, cloud-only, obsoletos, órfãos do Intune e conformidade.', tag: 'Intune' },
+    { icon: 'globe_shield', id: 'aigov', title: 'Segurança de IA', text: 'Permissões de IA, compartilhamento e, se habilitado, inventário de agentes no Microsoft Entra.', tag: 'Entra ID' },
+    { icon: 'data_trending', id: 'copilot', module: 'usage', title: 'Uso do Copilot', text: 'Contas habilitadas e ativas por aplicativo nos últimos 28 dias.', tag: 'Microsoft 365 Copilot' },
+    { icon: 'clock', id: 'changes', title: 'Alterações no Entra', text: 'Operações dos últimos sete dias por categoria e resultado.', tag: 'Entra ID' },
     { icon: 'apps', title: 'Aplicativos & versões', text: 'Inventário por versão, apps não homologados e onde estão.', tag: 'Intune' },
     { icon: 'document_lock', title: 'Ataque e defesa', text: 'O que um invasor exploraria primeiro e o que a defesa precisa fechar, com técnicas do MITRE ATT&CK e consultas KQL.', tag: 'Blue e red team' },
     { icon: 'dismiss_circle', module: 'defender', title: 'Incidentes e alertas', text: 'A fila do Microsoft Defender XDR: o que está aberto, a gravidade, o produto de origem e as técnicas de ataque.', tag: 'Defender XDR' },
@@ -102,9 +108,56 @@
     return logo(cls);
   }
 
+  // A local illustration with fictional, mutually exclusive counts. The labels carry
+  // the whole reading for assistive technology and printing, independently of the SVG.
+  function sampleReport() {
+    const reports = [
+      { label: 'MFA', metric: 'MFA registrado', unit: '{a} de {b} contas',
+        rows: [['Resistente a phishing', 318], ['Outros métodos de MFA', 138], ['Sem MFA', 44]], included: 2 },
+      { label: 'Copilot', metric: 'Uso em 28 dias', unit: '{a} de {b} contas',
+        rows: [['Com atividade', 162], ['Sem atividade', 78]], included: 1, id: 'copilot' },
+      { label: 'Intune', metric: 'Conformidade', unit: '{a} de {b} dispositivos',
+        rows: [['Conformes', 416], ['Não conformes', 58], ['Outros estados', 26]], included: 1 },
+    ].filter(r => !r.id || REPORTS.some(x => x.id === r.id));
+    const data = h('div', { class: 'sample-data', id: 'sample-data', 'aria-live': 'polite', 'aria-atomic': 'true' });
+    const buttons = reports.map((r, i) => h('button', { type: 'button', 'aria-controls': data.id, onclick: () => show(i) }, r.label));
+    function show(index) {
+      const { metric, unit, rows, included } = reports[index];
+      const sum = a => a.reduce((v, row) => v + row[1], 0);
+      const total = sum(rows), count = sum(rows.slice(0, included));
+      const percent = new Intl.NumberFormat(CFG.intl, { style: 'percent', maximumFractionDigits: 1 }).format(count / total);
+      buttons.forEach((button, i) => button.setAttribute('aria-pressed', String(index === i)));
+      // Arc lengths use a shared 100-unit path. Only numbers from the sample appear in SVG markup.
+      let start = 0;
+      const arcs = rows.map(([, value], i) => {
+        const span = 100 * value / total;
+        const segment = `<circle class="sector-${i}" r="119" pathLength="100" stroke-dasharray="${span - .55} 100" stroke-dashoffset="-${start + .275}"/>`;
+        start += span;
+        return segment;
+      }).join('');
+      const chart = svg(`<svg viewBox="-160 -160 320 320" aria-hidden="true" fill="none">
+        <g stroke="currentColor" opacity=".56">
+          <circle r="143" pathLength="100" stroke-dasharray=".1 .9" stroke-width="5"/>
+          <circle r="146" pathLength="10" stroke-dasharray=".015 .985" stroke-width="11"/>
+          <circle r="97" opacity=".5"/>
+        </g>
+        <g stroke-width="26" transform="rotate(-90)">${arcs}</g>
+      </svg>`, 'sample-chart');
+      data.replaceChildren(
+        h('div', { class: 'sample-dial' }, chart, h('div', { class: 'sample-reading' },
+          h('h2', null, metric), h('strong', null, raw(percent)), h('span', null, raw(t(unit, { a: num(count), b: num(total) }))))),
+        h('dl', { class: 'sample-breakdown' }, ...rows.map(([label, n], i) => h('div', { class: 'sector-' + i },
+          h('dt', null, label), h('dd', null, raw(num(n)))))));
+    }
+    show(0);
+    return h('section', { class: 'entry-sample', 'aria-labelledby': 'sample-title' },
+      h('div', { class: 'sample-top' }, h('p', { id: 'sample-title' }, ic('chart'), 'Dados fictícios'),
+        h('div', { class: 'sample-filters', role: 'group', 'aria-label': 'Prévia dos relatórios' }, ...buttons)), data);
+  }
+
   function hero(message) {
     const entry = h('section', { class: 'entry-card hero-cta', id: 'entrada', 'aria-labelledby': 'entry-title' },
-      h('div', { class: 'entry-heading' }, h('span', { class: 'entry-lock', 'aria-hidden': 'true' }, ic('lock')), h('h2', { id: 'entry-title' }, 'Acessar o portal')));
+      h('h2', { class: 'sr-only', id: 'entry-title' }, 'Acessar o portal'));
     if (PER) {
       const body = h('div', { class: 'si' });
       entry.append(body);
@@ -114,58 +167,59 @@
         CFG.setup?.can ? 'Configure o aplicativo desta instalação para liberar o acesso ao portal.' : 'Portal em configuração. O login estará disponível em breve.'),
         signInButton('lg'));
     }
-    return h('section', { class: 'lx-hero entry-studio', id: 'top', 'aria-labelledby': 'public-title' },
+    const [before, after] = t('Relatórios do Microsoft 365').split('Microsoft 365');
+    return h('section', { class: 'lx-hero', id: 'top', 'aria-labelledby': 'public-title' },
       h('div', { class: 'hero-copy' },
         h('p', { class: 'entry-brand' }, raw(BRAND)),
-        h('h1', { id: 'public-title' }, raw(t('Relatórios do Microsoft 365').replace('Microsoft 365', 'Microsoft\u00a0365'))),
-        h('p', { class: 'lead' }, 'Revise quem tem acesso, quais licenças estão em uso e como os dispositivos da sua organização são gerenciados.'),
-        message ? h('div', { class: 'entry-message note warn', role: 'alert' }, raw(message)) : null),
-      entry, h('div', { class: 'entry-links' }, h('a', { href: '#relatorios' }, 'Explorar relatórios', ic('down')),
-        h('a', { href: SOURCE, target: '_blank', rel: 'noopener' }, 'Código aberto no GitHub', ic('ext'))),
+        h('h1', { id: 'public-title' }, raw(before), after !== undefined ? h('strong', null, raw('Microsoft 365')) : null, raw(after)),
+        h('p', { class: 'lead' }, 'Revise acessos, encontre licenças ociosas e confira as permissões de IA da sua organização.'),
+        message ? h('div', { class: 'entry-message note warn', role: 'alert' }, raw(message)) : null,
+        entry, h('div', { class: 'entry-links' }, h('a', { href: '#relatorios' }, 'Explorar relatórios', ic('down')),
+          h('a', { href: SOURCE, target: '_blank', rel: 'noopener' }, 'Código aberto no GitHub', ic('ext')))),
+      sampleReport(),
       h('nav', { class: 'entry-topics', 'aria-label': 'Destaques do catálogo' },
-        ...[['people_team', 'Identidades'], ['data_trending', 'Uso e adoção'], ['phone_laptop', 'Dispositivos']].filter(([graphic]) => REPORTS.some((r) => r.icon === graphic)).map(([graphic, label]) =>
-          h('a', { href: '#report-' + graphic }, fi(graphic), h('span', null, label), ic('arrow')))));
+        ...['people_team', 'aigov', 'copilot', 'phone_laptop'].map(id => REPORTS.find(r => (r.id || r.icon) === id)).filter(Boolean).map(r =>
+          h('a', { href: '#' + reportId(r) }, fi(r.icon), h('span', null, r.icon === 'people_team' ? 'Identidades' : r.title), ic('arrow')))));
   }
 
   function steps() {
-    const icon = CFG.iconUrl ? h('img', { src: CFG.iconUrl, alt: '' }) : svg(cloudSvg('jmock'));
-    const signin = h('div', { class: 'mock-signin', 'aria-hidden': 'true' },
-      h('div', { class: 'mc-top' }, h('span', { class: 'mc-ms', html: MS_LOGO }), h('span', null, raw('Microsoft'))),
-      h('b', { class: 'ms-title' }, 'Entrar'),
-      h('div', { class: 'ms-field' }, raw('admin@contoso.com'), h('i', { class: 'caret' })),
-      h('div', { class: 'mc-btns' }, h('span', { class: 'on' }, 'Avançar')));
-    const consent = h('div', { class: 'mock-consent', 'aria-hidden': 'true' },
-      h('div', { class: 'mc-top' }, h('span', { class: 'mc-ms', html: MS_LOGO }), h('span', null, raw('Microsoft'))),
-      h('div', { class: 'mc-app' }, h('span', { class: 'mc-icon' }, icon), h('div', null, h('b', null, raw(APP)), h('small', null, raw('jornada365.cloud')))),
-      h('div', { class: 'mc-lines' }, h('i'), h('i'), h('i', { class: 'short' })),
-      h('div', { class: 'mc-btns' }, h('span', null, 'Cancelar'), h('span', { class: 'on' }, 'Aceitar')));
-    const report = h('div', { class: 'mock-report', 'aria-hidden': 'true' },
-      h('div', { class: 'mr-kpis' },
-        h('div', null, h('b', null, raw(num(1284))), h('span', null, 'Usuários')),
-        h('div', { class: 'bad' }, h('b', null, raw('38')), h('span', null, 'Sem MFA')),
-        h('div', { class: 'warn' }, h('b', null, raw('41')), h('span', null, 'Obsoletos'))),
-      h('div', { class: 'mr-bars' }, ...[42, 58, 50, 72, 64, 80, 70, 88, 76, 94].map((v, i) => h('i', { style: `--v:${v}%;--i:${i}` }))));
-    const card = (n, icn, title, text, extra, d) => h('article', { class: 'step', style: `--d:${d}` },
-      h('div', { class: 'step-top' }, h('span', { class: 'step-ic' }, fi(icn)), h('span', { class: 'step-n' }, raw(String(n).padStart(2, '0')))),
-      h('h3', null, title), h('p', null, text), extra);
+    const step = (title, text) => h('li', { class: 'step' }, h('h3', null, title), h('p', null, text));
     return h('section', { class: 'lx-section', id: 'como-funciona' },
-      h('div', { class: 'sec-head' }, h('span', { class: 'kicker' }, 'Como funciona'), h('h2', null, 'Do login ao relatório em três passos'), h('p', null, 'Sem scripts, sem cadastro manual de aplicativo, sem senhas guardadas.')),
-      h('div', { class: 'steps-track' }, h('i', { class: 'track-line' }),
-        COMPANY ? card(1, 'contact_card', 'Entre com sua conta corporativa', 'Continue com a conta corporativa da sua organização.', signin, 1)
-          : PER ? card(1, 'contact_card', 'Informe o e-mail corporativo', 'O portal encontra o seu tenant e abre o login da Microsoft com o aplicativo do próprio tenant.', signin, 1)
-          : card(1, 'contact_card', 'Entre com sua conta corporativa', 'Use o botão Entrar com Microsoft 365. O login pede apenas openid, profile e email.', signin, 1),
-        PER ? card(2, 'shield_checkmark', 'Conecte o seu tenant (uma vez)', 'Um administrador registra o aplicativo no diretório da empresa e aprova as permissões dos módulos habilitados.', consent, 2)
-          : card(2, 'shield_checkmark', 'Aprove o Tenant Jornada365', 'Na primeira vez, o Global Administrator vê a tela de permissões da Microsoft e clica em Aceitar. O aplicativo empresarial é criado no seu tenant.', consent, 2),
-        PER ? card(3, 'data_pie', 'Relatórios prontos', 'Os relatórios são consultados com a sua própria conta e entregues direto ao seu navegador, prontos para filtrar e exportar.', report, 3)
-          : card(3, 'data_pie', 'Relatórios prontos', 'Os relatórios são gerados pelo aplicativo aprovado e entregues direto ao seu navegador, prontos para filtrar e exportar.', report, 3)));
+      h('div', { class: 'sec-head left' }, h('h2', null, 'Do login ao relatório em três passos')),
+      h('ol', { class: 'steps-track' },
+        COMPANY ? step('Entre com sua conta corporativa', 'Sua senha é solicitada apenas na página da Microsoft.')
+          : PER ? step('Informe o e-mail corporativo', 'O portal encontra o seu tenant e abre o login da Microsoft com o aplicativo do próprio tenant.')
+          : step('Entre com sua conta corporativa', 'Use o botão Entrar com Microsoft 365. O login pede apenas openid, profile e email.'),
+        PER ? step('Conecte o seu tenant (uma vez)', 'Um administrador registra o aplicativo no diretório da empresa e aprova as permissões dos módulos habilitados.')
+          : step('Aprove o Tenant Jornada365', 'Na primeira vez, o Global Administrator vê a tela de permissões da Microsoft e clica em Aceitar. O aplicativo empresarial é criado no seu tenant.'),
+        step('Relatórios prontos', PER ? 'Os relatórios são consultados com a sua própria conta e entregues direto ao seu navegador, prontos para filtrar e exportar.'
+          : 'Os relatórios são gerados pelo aplicativo aprovado e entregues direto ao seu navegador, prontos para filtrar e exportar.')));
   }
 
   function bento() {
     const tiles = REPORTS.map((r, i) => h('article', { class: 'tile', id: reportId(r), tabindex: '-1', style: `--d:${(i % 8) + 1}`, title: t(r.tag) },
       h('span', { class: 'tile-ic' }, fi(r.icon)),
       h('div', { class: 'tile-txt' }, h('h3', null, r.title), h('p', null, r.text))));
+    const filter = h('input', { type: 'search', class: 'j365-input', 'aria-label': 'Pesquisar relatórios', placeholder: 'Pesquisar relatórios', autocomplete: 'off' });
+    const count = h('span', { class: 'catalog-count', role: 'status' });
+    const fold = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const tokens = s => fold(s).split(/[^a-z0-9]+/).filter(Boolean);
+    const index = REPORTS.map(r => tokens([r.title, r.text, r.tag].map(s => t(s)).join(' ')));
+    function refresh() {
+      const words = tokens(filter.value);
+      let found = 0;
+      tiles.forEach((tile, i) => {
+        // A short term such as "IA" must not match the end of "auditoria".
+        tile.hidden = !words.every(word => index[i].some(token => word.length < 3 ? token === word : token.includes(word)));
+        if (!tile.hidden) found++;
+      });
+      count.textContent = found ? t('{a} de {b} itens', { a: found, b: tiles.length }) : t('Nenhum resultado. Tente outro termo.');
+    }
+    filter.addEventListener('input', refresh);
+    refresh();
     return h('section', { class: 'lx-section', id: 'relatorios' },
-      h('div', { class: 'sec-head' }, h('span', { class: 'kicker' }, 'Relatórios'), h('h2', null, 'Catálogo de relatórios'), h('p', null, 'Filtros rápidos, detalhes por item, ações para resolver na hora e exportação em Excel com resumo executivo e gráficos.')),
+      h('div', { class: 'catalog-head' }, h('h2', null, 'Catálogo de relatórios'),
+        h('div', { class: 'catalog-search' }, ic('search'), filter), count),
       h('div', { class: 'bento' }, ...tiles));
   }
 
@@ -181,19 +235,19 @@
       ['document_lock', 'Relatórios e ações', 'Os relatórios consultam dados. Quando habilitadas, as ações exigem permissões adicionais e uma conta autorizada para executar a operação.'],
       PER ? ['certificate', 'Login pela Microsoft', 'A Microsoft aplica as políticas de acesso da empresa. O navegador envia os tokens ao portal nas chamadas autenticadas.']
         : ['certificate', 'Login pela Microsoft', 'O portal usa a credencial de aplicativo configurada pelo operador para consultar relatórios. Você entra pela Microsoft.'],
-      ['building', 'Isolado por tenant', 'Cada sessão é amarrada ao seu tenant, com chave própria, e verificada a cada chamada.'],
+      ['building', 'Isolado por tenant', 'O portal verifica a cada solicitação se a sessão pertence à sua organização.'],
       ['shield_checkmark', 'Zero Trust contínuo', 'O portal revalida periodicamente sua função e verifica a autorização antes das ações administrativas.'],
       PER ? ['dismiss_circle', 'Seu tenant, seu aplicativo', 'O administrador gerencia o aplicativo no Microsoft Entra ID. Para bloquear o vínculo no portal, solicite a revogação ao operador.']
         : ['dismiss_circle', 'Revogue quando quiser', 'O administrador gerencia o aplicativo no Microsoft Entra ID. Para bloquear o vínculo no portal, solicite a revogação ao operador.'],
     ];
     return h('section', { class: 'lx-trust', id: 'seguranca' },
       h('div', { class: 'trust-in' },
-        h('div', { class: 'sec-head left' }, h('span', { class: 'kicker' }, 'Zero Trust'), h('h2', null, 'Segurança por padrão'), h('p', null, 'Confira os dados que o portal processa e as permissões dos módulos habilitados.')),
+        h('div', { class: 'sec-head left' }, h('h2', null, 'Segurança por padrão'), h('p', null, 'Confira os dados que o portal processa e as permissões dos módulos habilitados.')),
         h('div', { class: 'facts' }, ...facts.map(([i, title, text], n) => h('div', { class: 'fact', style: `--d:${n + 1}` }, h('span', { class: 'fact-ic' }, fi(i)), h('div', null, h('h3', null, title), h('p', null, text))))),
         h('details', { class: 'perm-box' }, h('summary', null, ic('lock'), h('span', null, 'Ver permissões dos módulos e fluxo de dados')), h('div', { class: 'perm-body' }, permissionsPanel(),
           h('ol', { class: 'flow' },
             PER ? h('li', null, 'Você informa o e-mail e entra na Microsoft com o aplicativo do seu próprio tenant.') : h('li', null, 'Você entra com a conta corporativa (openid, profile, email).'),
-            h('li', null, 'O servidor confirma no seu tenant que você tem uma função de administrador ou leitor.'),
+            h('li', null, 'O portal verifica sua função no Microsoft Entra ou o perfil de acesso concedido à sua conta.'),
             PER ? h('li', null, 'Os relatórios são consultados no Microsoft Graph com a sua conta (permissões delegadas).') : h('li', null, 'Os relatórios são consultados no Microsoft Graph com o aplicativo aprovado pelo seu administrador.'),
             h('li', null, 'Depois de receber o resultado, você pode consultá-lo na aba ou exportá-lo para um arquivo.'))))));
   }
@@ -212,7 +266,7 @@
     const btn = h('button', { class: 'btn-solid', type: 'button', onclick: () => copyText(consentLinkFor(input.value), btn) }, ic('copy'), 'Copiar link');
     return h('div', { class: 'admin-card' },
       PER ? h('div', { class: 'admin-copy' }, h('span', { class: 'kicker' }, 'Não é administrador?'), h('h2', null, 'Envie o link de conexão para o seu admin'),
-        h('p', null, 'Um administrador (Global, Cloud Application ou Application Administrator) abre o link e conecta o tenant em 1 minuto. Depois disso, você entra normalmente.'))
+        h('p', null, 'Um administrador registra o aplicativo no diretório da empresa e aprova as permissões dos módulos habilitados.'))
         : h('div', { class: 'admin-copy' }, h('span', { class: 'kicker' }, 'Não é administrador?'), h('h2', null, 'Envie o link de aprovação para o seu admin'),
         h('p', null, 'Um Global Administrator ou Privileged Role Administrator abre o link, revisa as permissões na tela da Microsoft e aprova. Depois disso, você entra normalmente.')),
       h('div', { class: 'admin-form' }, h('label', null, h('span', null, 'Domínio do tenant'), input), out, btn));
@@ -235,7 +289,7 @@
       ['Como removo o acesso?', 'O administrador gerencia o aplicativo no Microsoft Entra ID. Para bloquear o vínculo no portal, solicite a revogação ao operador.'],
     ];
     return h('div', { class: 'faq-wrap' },
-      h('div', { class: 'sec-head' }, h('span', { class: 'kicker' }, 'Perguntas'), h('h2', null, 'Perguntas frequentes')),
+      h('div', { class: 'sec-head' }, h('h2', null, 'Perguntas frequentes')),
       h('div', { class: 'faq' }, ...qa.map(([q, a], i) => h('details', { style: `--d:${i + 1}` }, h('summary', null, q), h('p', null, a)))));
   }
 
@@ -492,12 +546,12 @@
 
   function signInForm(body) {
     const mem = AUTH.memory();
-    const email = h('input', { type: 'email', class: 'j365-input', name: 'email', autocomplete: 'username', inputmode: 'email', autocapitalize: 'none', spellcheck: 'false', required: true, 'aria-describedby': 'entry-feedback' });
+    const email = h('input', { type: 'email', class: 'j365-input', name: 'email', autocomplete: 'username', inputmode: 'email', autocapitalize: 'none', spellcheck: 'false', required: true, placeholder: 'nome@empresa.com', 'aria-describedby': 'entry-hint entry-feedback' });
     email.value = mem.email || '';
     const go = h('button', { class: 'btn-solid si-go', type: 'submit' },
       h('span', { class: 'ms-mark', html: MS_LOGO }), h('span', null, raw(COMPANY?.label || t('Continuar com a Microsoft'))));
     const note = h('p', { class: 'si-note', id: 'entry-feedback', role: 'status', 'aria-live': 'polite' });
-    const form = h('form', { class: 'si-form', novalidate: true }, COMPANY ? null : h('label', { class: 'si-label' }, 'E-mail corporativo', email), go);
+    const form = h('form', { class: 'si-form', novalidate: true }, COMPANY ? null : h('label', { class: 'si-label' }, 'E-mail corporativo', h('span', { class: 'si-field' }, ic('mail'), email)), go);
     const focusEntry = (opts = {}) => {
       if (!form.isConnected) { body.querySelector('button')?.focus(); return; }
       if (!COMPANY && opts.email) email.value = opts.email;
@@ -507,7 +561,7 @@
       go.disabled = false; email.readOnly = false;
       email.removeAttribute('aria-invalid');
       note.className = 'si-note'; note.textContent = '';
-      body.replaceChildren(h('p', { class: 'lead-sm' }, COMPANY ? 'Continue com a conta corporativa da sua organização.' : 'Informe seu e-mail de trabalho para localizar a sua organização.'),
+      body.replaceChildren(h('p', { id: 'entry-hint', class: COMPANY ? 'lead-sm' : 'sr-only' }, COMPANY ? 'Continue com a conta corporativa da sua organização.' : 'Informe seu e-mail de trabalho para localizar a sua organização.'),
         form, note, h('p', { class: 'fine si-fine' }, ic('shield'), 'Sua senha é solicitada apenas na página da Microsoft.'));
     };
     function showUnconnected(r) {
@@ -774,6 +828,11 @@
       h('main', { id: 'main-public', tabindex: '-1' }, hero(reason), steps(), bento(), trust(),
         h('section', { class: 'lx-section narrow', id: 'faq' }, h('div', { class: 'faq-grid' }, h('div', { class: 'faq-side' }, adminCard(), creatorCard()), faq()))), footer());
     root.append(page);
+    // A shortcut to a specific report may have been hidden by a previous search.
+    const search = page.querySelector('.catalog-search input');
+    for (const link of page.querySelectorAll('.entry-topics a')) link.addEventListener('click', () => {
+      if (search.value) { search.value = ''; search.dispatchEvent(new Event('input')); }
+    });
     pageTitle('');
     if (reason) window.scrollTo(0, 0); // the reason is at the top of the page
     if ('IntersectionObserver' in window) {

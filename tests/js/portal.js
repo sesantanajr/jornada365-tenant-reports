@@ -10,7 +10,7 @@ const PLUGIN = process.env.J365TP_TEST_PLUGIN || path.join(__dirname, '../../wor
 const read = (file) => fs.readFileSync(path.join(PLUGIN, file), 'utf8');
 const dictionary = (lang) => (lang === 'pt-BR' ? {} : JSON.parse(read('languages/' + lang + '.json')));
 const INTL = { 'pt-BR': 'pt-BR', es: 'es', en: 'en-US' };
-const REPORTS = ['overview', 'identity', 'mfa', 'guests', 'privileged', 'risk', 'devices', 'devicescore', 'apps', 'managed_apps', 'intune_assignments', 'ca', 'authpolicies', 'appsec', 'securescore', 'identityscore', 'licensing', 'usage', 'mailboxes', 'storage', 'act_sync', 'groups', 'domains', 'posture', 'defender', 'health'];
+const REPORTS = ['overview', 'identity', 'mfa', 'guests', 'privileged', 'risk', 'devices', 'devicescore', 'apps', 'managed_apps', 'intune_assignments', 'ca', 'authpolicies', 'appsec', 'securescore', 'identityscore', 'licensing', 'usage', 'mailboxes', 'storage', 'act_sync', 'groups', 'domains', 'posture', 'defender', 'aigov', 'copilot', 'changes', 'health'];
 /** Internal functions of portal.js that the tests call. What the screens hand to each other (PACK) comes along. */
 const INSIDE = ['DataTable', 'views', 'App', 'Actions', 'buildWorkbook', 'followJob', 'followReadJob', 'runReport', 'fetchReport', 'readIssue', 'reportNotice', 'renderShell', 'renderLanding', 'kpis', 'modal', 'kv', 'list', 'NAV', 'exportCsv'];
 /** The screens, in the order the page runs them (Shortcode::VIEWS). */

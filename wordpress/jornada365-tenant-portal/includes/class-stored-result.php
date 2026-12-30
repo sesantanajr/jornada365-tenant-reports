@@ -13,8 +13,12 @@ final class Stored_Result implements \JsonSerializable {
 	/** Writes the JSON document to the response, a block at a time. */
 	public function send(): void {
 		$inflate = inflate_init( ZLIB_ENCODING_DEFLATE );
-		foreach ( str_split( $this->compressed, 65536 ) as $block ) {
-			echo inflate_add( $inflate, $block ); // phpcs:ignore WordPress.Security.EscapeOutput -- JSON response
+		$length  = strlen( $this->compressed );
+		// str_split() would hold a second copy of the entire compressed document.
+		$chunk = 16384;
+		for ( $at = 0; $at < $length; $at += $chunk ) {
+			$flush = $at + $chunk >= $length ? ZLIB_FINISH : ZLIB_NO_FLUSH;
+			echo inflate_add( $inflate, substr( $this->compressed, $at, $chunk ), $flush ); // phpcs:ignore WordPress.Security.EscapeOutput -- JSON response
 		}
 	}
 

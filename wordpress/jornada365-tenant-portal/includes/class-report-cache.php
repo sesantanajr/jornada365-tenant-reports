@@ -20,7 +20,12 @@ final class Report_Cache {
 	}
 
 	public static function encode( array $data ): string {
-		return (string) gzcompress( self::json( $data ), 3 );
+		return self::compress( self::json( $data ) );
+	}
+
+	/** A checkpoint or a part assembled from rows already encoded by json(). */
+	public static function compress( string $json ): string {
+		return (string) gzcompress( $json, 3 );
 	}
 
 	/** Finished report: one JSON document, compressed while it is written. Long lists go in a part at a time. */

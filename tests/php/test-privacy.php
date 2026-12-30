@@ -3,6 +3,31 @@
 require __DIR__ . '/lib.php';
 use J365TP\{Allowlist_Repository, Audit, Rate_Limiter, Spa_Auth};
 
+test( 'operator audit: enforce retention before cron, filter, and page by ID despite concurrent events', function () {
+	$old = $GLOBALS['wpdb'];
+	$db  = $GLOBALS['wpdb'] = new Test_Database();
+	try {
+		$db->insert( 'wp_j365_audit', [ 'action' => 'expired', 'ts' => gmdate( 'Y-m-d H:i:s', time() - 31 * DAY_IN_SECONDS ) ] );
+		for ( $i = 0; $i < 51; $i++ ) {
+			Audit::log( 'report_done', TENANT );
+		}
+		Audit::log( 'login_success', TENANT );
+		$first = Audit::operator_page( 999, 'report_done', 0 );
+		same( Audit::retention_days(), $first['days'] );
+		same( [ 'login_success' => 1, 'report_done' => 51 ], $first['counts'] );
+		same( 50, count( $first['rows'] ) );
+		same( 3, $first['next'] );
+		Audit::log( 'report_done', TENANT );
+		$last = Audit::operator_page( 7, 'report_done', $first['next'] );
+		same( [ 2 ], array_column( $last['rows'], 'id' ) );
+		same( null, $last['next'] );
+		same( [], Audit::operator_page( 1, 'report_error', 0 )['rows'] );
+		same( 50, count( Audit::operator_page( 7, '', 0 )['rows'] ) );
+	} finally {
+		$GLOBALS['wpdb'] = $old;
+	}
+} );
+
 $fail = static fn( array $p ) => Spa_Auth::rest_fail( new WP_REST_Request( $p ) );
 
 test( 'sign-in failures stop writing after the limit', function () use ( $fail ) {

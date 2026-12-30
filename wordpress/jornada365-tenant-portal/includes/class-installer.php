@@ -188,6 +188,10 @@ final class Installer {
 			if ( $rev < 14 ) {
 				self::adopt_new_default_roles();
 			}
+			if ( $rev < 15 ) {
+				// 3.0.2 ships new HTML, styles and a paired JavaScript/WASM build.
+				Page_Cache::schedule_purge();
+			}
 			update_option( 'j365tp_settings_rev', Settings::REVISION, false );
 		}
 	}

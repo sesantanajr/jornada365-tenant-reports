@@ -5,10 +5,12 @@
 - [Conectar o tenant](Conectar-o-tenant)
 - [Acesso adicional](Acesso-adicional)
 - [Permissões](Permissoes)
+- [Auditoria do WordPress](Auditoria-do-portal)
 - [Verificação dos relatórios](Verificacao-dos-relatorios)
 - [Licenças e custo](Licencas-e-custo)
 
-**Segurança**
+**Segurança e IA**
+- [Copilot, agentes e mudanças no Entra](Seguranca-e-IA)
 - [Ataque e defesa](Ataque-e-defesa)
 - [Incidentes e alertas](Incidentes-e-alertas)
 - [Saúde dos serviços](Saude-dos-servicos)

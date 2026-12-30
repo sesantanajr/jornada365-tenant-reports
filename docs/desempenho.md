@@ -2,6 +2,31 @@
 
 O Tenant Jornada365 é um portal de código aberto para relatórios de Microsoft 365 no WordPress. O inventário e os relatórios do Intune usam etapas curtas, compatíveis com hospedagem compartilhada. [Portal gratuito](https://tenant.jornada365.cloud/)
 
+## Ordenação local de tabelas na versão 3.0.2
+
+Ao passar o ponteiro ou levar o foco ao cabeçalho de uma tabela de 5 mil a 500 mil linhas, o portal prepara o mesmo motor Rust/WebAssembly 1.1.0 que atende à tela **Ataque e defesa**. O módulo de 211.498 bytes é compartilhado pela página. O primeiro clique funciona durante o carregamento. O servidor continua usando PHP e dispensa a instalação de Rust.
+
+Para ordenar uma coluna numérica, o navegador entrega ao motor apenas os valores da coluna e recebe as posições das linhas. Os empates conservam a sequência original. Valores ausentes ficam no fim nas duas direções e zero continua sendo uma medição válida. A tabela e a exportação usam a mesma ordem. JavaScript cuida dos textos, das datas, das colunas mistas e das listas fora do intervalo. Também assume a ordenação se o módulo estiver indisponível ou for de uma versão antiga.
+
+### Medição com dados fictícios
+
+| Linhas | Coluna | JavaScript | Com o motor pronto |
+| ---: | --- | ---: | ---: |
+| 5.000 | Dias, com valores ausentes | 1,85 ms | 0,92 ms |
+| 5.000 | Pontuações decimais | 2,16 ms | 1,02 ms |
+| 60.000 | Dias, com valores ausentes | 26,27 ms | 8,21 ms |
+| 60.000 | Pontuações decimais | 36,65 ms | 11,52 ms |
+
+Para reproduzir, execute `node tests/js/measure-sort.js` na raiz do repositório. A tabela mostra a mediana de 21 rodadas após cinco de aquecimento no Node.js 26.1.0 em Windows x64. O teste alterna a ordem das duas implementações e compara a posição de cada linha. A medição inclui a leitura das chaves, a transferência para o módulo e a recuperação das linhas ordenadas em memória. A coleta no Graph, o download do módulo e o desenho da tela ficam fora da medição. O tempo observado varia conforme o computador e o navegador.
+
+## Memória durante a entrega na versão 3.0.2
+
+O PHP lê o resultado comprimido em blocos de 16 KiB e descomprime um por vez. Isso evita manter outra cópia de todo o documento na memória. Na preparação de listas ordenadas, o servidor também reaproveita o JSON de cada linha ao montar os blocos de até 500 itens.
+
+Em PHP 8.5.14, com 60 mil linhas fictícias e 2.894.887 bytes comprimidos, o pico adicional de memória durante o envio caiu de 3.569.144 para 159.936 bytes (95,5%). Na ordenação no servidor, a mediana de três execuções caiu de 477,0 para 372,6 ms. O conteúdo recebido foi idêntico byte a byte nas duas versões.
+
+Use `php tests/php/measure-delivery.php` com PHP 8.2 ou posterior para repetir a medição. O teste usa o PHP em linha de comando e descarta a saída após calcular seu resumo SHA-256. A medição de pico registra apenas a memória extra alocada na etapa indicada. O WordPress, o servidor de hospedagem e outros plugins podem manter seus próprios buffers.
+
 ## Consultas ao Intune na versão 1.4
 
 - **Apps descobertos** agrupa o inventário a cada página. A consulta adicional ao catálogo de aplicativos publicados ocorre quando a homologação automática pelo Intune está ativa.

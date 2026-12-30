@@ -14,7 +14,7 @@ let folder = '';
 function sample(report) {
   if (!folder) {
     folder = fs.mkdtempSync(path.join(os.tmpdir(), 'j365tp-sec-'));
-    execFileSync(PHP, [...PHP_OPTIONS, path.join(__dirname, '../php/payloads.php'), folder, 'complete'], { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, J365TP_ONLY: 'posture,defender,health' } });
+    execFileSync(PHP, [...PHP_OPTIONS, path.join(__dirname, '../php/payloads.php'), folder, 'complete'], { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, J365TP_ONLY: 'posture,defender,health,aigov,copilot,changes' } });
   }
   return JSON.parse(fs.readFileSync(path.join(folder, report + '.json'), 'utf8'));
 }
@@ -75,6 +75,33 @@ async function workbook(panel) {
   for (let i = 0; i < 400 && !globalThis.__blobs.length; i++) await wait(5);
   return unzip(Buffer.from(await globalThis.__blobs[0].arrayBuffer()))['xl/sharedStrings.xml'].toString();
 }
+
+test('AI partial sources keep evidence but withhold totals and warn report check', async () => {
+  const { portal, panel } = await open('aigov', (p) => { refused(p.sources.aiGrants); p.sources.agents.kind = 'partial'; });
+  assert.equal(figure(panel, 'Apps com permissões de IA'), '—');
+  assert.equal(figure(panel, 'Delegadas para todos'), '—');
+  assert.equal(figure(panel, 'Agentes habilitados'), '—');
+  assert.match(text(panel), /Travel Portal/);
+  assert.ok(portal.harvestPanel(panel).limits.length > 0);
+});
+
+test('Copilot totals use the unique count and a missing period reaches report check', async () => {
+  const { panel } = await open('copilot');
+  assert.equal(figure(panel, 'Contas ativas'), '28');
+  assert.equal(figure(panel, 'Taxa de adoção'), '77,8%');
+  const empty = await open('copilot', (p) => { p.summary = null; });
+  assert.match(empty.portal.harvestPanel(empty.panel).limits[0].text, /28 dias/);
+  assert.equal(empty.panel.querySelector('.kpi'), null);
+});
+
+test('Entra audit separates UTC dates and a page-limited sample never renders a daily chart', async () => {
+  const { panel } = await open('changes');
+  assert.equal(figure(panel, 'Eventos de auditoria'), '155');
+  assert.ok(panel.querySelector('.trendline'));
+  const capped = await open('changes', (p) => { p.sources.changes.kind = 'partial'; });
+  assert.equal(capped.panel.querySelector('.trendline'), null);
+  assert.ok(capped.portal.harvestPanel(capped.panel).limits.length);
+});
 
 /* ------------------------------------------------------------- attack and defense */
 
@@ -494,6 +521,7 @@ test('the workbook of attack and defense has every line of a chart, the paths, t
   assert.ok(!own.includes('Entradas · Endereços'));
   // …and, in the file of several reports, a sheet for the paths and one for the coverage beside the controls.
   const whole = await executive(portal, [['posture', panel]]);
+  assert.match(whole['xl/sharedStrings.xml'].toString(), /Consulte as limitações desta coleta/, 'an unread source must be signalled in the executive summary');
   for (const sheet of ['Ataque e defesa · Controles', 'Ataque e defesa · Caminhos', 'Ataque e defesa · MITRE', 'Entradas · Endereços']) assert.ok(sheets(whole).includes(sheet), sheet + ' in ' + sheets(whole).join(', '));
   assert.doesNotMatch(whole['xl/sharedStrings.xml'].toString(), BROKEN);
 });

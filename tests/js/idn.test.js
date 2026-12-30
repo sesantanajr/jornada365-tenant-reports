@@ -263,6 +263,24 @@ test('users: the invitation and the type of account are words, on the screen and
   assert.match(text(portal.document.querySelector('.dlg')), /TipoConvidado.*Estado do convitePendente/);
 });
 
+test('overview: AI shortcuts follow the access profile, indicate blocked consent and navigate only on demand', async () => {
+  const portal = boot();
+  portal.App.me.reports = ['overview', 'aigov', 'changes'];
+  portal.App.me.permissions = { blocked: ['changes'] };
+  const opened = [];
+  portal.App.go = view => opened.push(view);
+  const read = async () => (await show(portal, 'overview', { overview: overview() })).querySelector('.overview-intelligence');
+  const shortcuts = await read();
+  assert.equal(shortcuts.querySelectorAll('button').length, 2);
+  assert.doesNotMatch(text(shortcuts), /Copilot/);
+  assert.match(text(shortcuts), /Requer novas permissões/);
+  assert.deepEqual(opened, []);
+  shortcuts.querySelector('button').click();
+  assert.deepEqual(opened, ['aigov']);
+  portal.App.me.reports = ['overview'];
+  assert.equal(await read(), null);
+});
+
 test('overview: a card of "Segurança em foco" shows the number the overview already has', async () => {
   const portal = boot();
   const cards = (panel) => Object.fromEntries(panel.querySelectorAll('.focus-card').map((card) => [text(card.querySelector('strong')), card.querySelector('.focus-n') ? [text(card.querySelector('.focus-n')), card.querySelector('.focus-n').className] : null]));

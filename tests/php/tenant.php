@@ -464,10 +464,44 @@ final class Fictional_Tenant {
 
 	/* ------------------------------------------------------------------ answers */
 
+	private function copilot(): array {
+		$counts = [ 'Any App' => 28, 'Copilot Chat' => 24, 'Microsoft Teams' => 21, 'Word' => 18,
+			'Outlook' => 14, 'PowerPoint' => 9, 'Excel' => 7, 'OneNote' => 2, 'Loop' => 0 ];
+		$head = [ 'Report Refresh Date', 'Report Period' ];
+		$row  = [ substr( days_ago( 2 ), 0, 10 ), 28 ];
+		foreach ( $counts as $app => $active ) {
+			array_push( $head, "$app Enabled Users", "$app Active Users" );
+			array_push( $row, 36, $active );
+		}
+		return http( 200, csv( $head, 'empty' === $this->scenario ? [] : [ $row ] ) );
+	}
+
+	private function directory_changes( string $url ): array {
+		$operations = [
+			[ 'ApplicationManagement', 'Add service principal' ], [ 'RoleManagement', 'Add member to role' ],
+			[ 'GroupManagement', 'Add member to group' ], [ 'Policy', 'Update Conditional Access policy' ],
+			[ 'UserManagement', 'Update user' ], [ 'ApplicationManagement', 'Consent to application' ],
+		];
+		$out = [];
+		// The fixture may be requested a second (or a UTC midnight) after the report was started.
+		$until = preg_match( '/activityDateTime le ([0-9T:Z-]+)/', $url, $match ) ? strtotime( $match[1] ) : time();
+		foreach ( [ 32, 16, 27, 21, 29, 18, 12 ] as $day => $number ) {
+			$timestamp = gmdate( 'Y-m-d\TH:i:s\Z', $until - $day * DAY_IN_SECONDS );
+			for ( $n = 0; $n < $number; ++$n ) {
+				[ $category, $action ] = $operations[ ( $day + $n ) % count( $operations ) ];
+				$out[] = [ 'id' => guid( "$action-$day-$n" ), 'category' => $category, 'activityDisplayName' => $action, 'activityDateTime' => $timestamp, 'result' => 1 === $n % 13 ? 'failure' : 'success' ];
+			}
+		}
+		return $out;
+	}
+
 	/** The answer to one request, as body or as http( … ). $url is already decoded. */
 	public function answer( string $url, array $args = [] ): array {
 		$path  = (string) preg_replace( '#^https://graph\.microsoft\.com/(v1\.0|beta)|\?.*$#', '', $url );
 		$basic = 'basic' === $this->scenario;
+		if ( str_starts_with( $path, '/copilot/reports/getMicrosoft365CopilotUserCountSummary(' ) ) {
+			return $basic ? self::no( 403, 'Forbidden' ) : $this->copilot();
+		}
 		if ( preg_match( '#reports/(get\w+)\(#', $path, $m ) ) {
 			return $basic && 'getSharePointSiteUsageDetail' === $m[1] ? self::no( 403, 'S2SUnauthorized' ) : http( 302, '', [ 'location' => 'https://reports.example.com/' . $m[1] ] );
 		}
@@ -491,6 +525,14 @@ final class Fictional_Tenant {
 
 	private function collection( string $path, string $url, array $args ): array {
 		$empty    = 'empty' === $this->scenario;
+		if ( '/oauth2PermissionGrants' === $path && str_contains( $url, 'resourceId eq' ) ) {
+			$graph = guid( '00000003-0000-0000-c000-000000000000' );
+			return self::page( $empty ? [] : [
+				[ 'resourceId' => $graph, 'clientId' => guid( 'sp 2' ), 'consentType' => 'Principal', 'scope' => 'User.Read AiEnterpriseInteraction.Read' ],
+				[ 'resourceId' => $graph, 'clientId' => guid( 'sp 2' ), 'consentType' => 'Principal', 'scope' => 'AiEnterpriseInteraction.Read' ],
+				[ 'resourceId' => $graph, 'clientId' => guid( 'sp 1' ), 'consentType' => 'AllPrincipals', 'scope' => 'AiEnterpriseInteraction.Read' ],
+			] );
+		}
 		$licensed = array_filter( $this->users, static fn( $u ) => (bool) $u['assignedLicenses'] );
 		$id       = strtolower( explode( '/', $path )[2] ?? '' );
 		if ( str_ends_with( $path, '/$count' ) ) {
@@ -499,7 +541,7 @@ final class Fictional_Tenant {
 		if ( str_contains( $path, 'getByIds' ) ) {
 			$ids  = json_decode( $args['body'] ?? '[]', true )['ids'] ?? [];
 			$find = static fn( array $rows, string $type ) => array_map( static fn( $r ) => [ '@odata.type' => "#microsoft.graph.$type", 'id' => $r['id'], 'displayName' => $r['displayName'] ] + ( 'user' === $type ? [ 'userPrincipalName' => $r['userPrincipalName'] ] : [] ), array_values( array_filter( $rows, static fn( $r ) => in_array( $r['id'], $ids, true ) ) ) );
-			return self::page( array_merge( $find( $this->users, 'user' ), $find( $this->groups, 'group' ) ) );
+			return self::page( array_merge( $find( $this->users, 'user' ), $find( $this->groups, 'group' ), $find( $this->service_principals(), 'servicePrincipal' ) ) );
 		}
 		if ( str_starts_with( $path, '/reports/authenticationMethods/userRegistrationDetails/' ) ) {
 			$user = array_values( array_filter( $this->registrations_of_mfa(), static fn( $r ) => str_ends_with( $path, $r['id'] ) ) );
@@ -536,6 +578,11 @@ final class Fictional_Tenant {
 			'/security/incidents' === $path => $empty ? [] : $this->incidents( $url ), '/security/alerts_v2' === $path => $empty ? [] : $this->alerts(),
 			'/security/attackSimulation/simulations' === $path => $empty ? [] : $this->simulations(), str_ends_with( $path, 'getAttackSimulationRepeatOffenders' ) => $empty ? [] : $this->offenders(),
 			'/auditLogs/signIns' === $path => $empty ? [] : $this->sign_ins( $url ),
+			'/auditLogs/directoryAudits' === $path => $empty ? [] : $this->directory_changes( $url ),
+			'/servicePrincipals/microsoft.graph.agentIdentity' === $path => $empty ? [] : array_map( fn( $n, $name ) => [
+				'id' => guid( "agent $n" ), 'displayName' => $this->own( $name ), 'accountEnabled' => 2 !== $n,
+				'createdDateTime' => days_ago( 42 + 9 * $n ), 'agentIdentityBlueprintId' => guid( 'blueprint ' . ( $n % 2 ) ),
+			], [ 0, 1, 2 ], [ 'Travel Desk', 'IT Helpdesk', 'Payroll Assistant' ] ),
 			str_ends_with( $path, 'serviceAnnouncement/healthOverviews' ) => self::services(), str_ends_with( $path, 'serviceAnnouncement/issues' ) => $empty ? [] : self::service_issues( $url ),
 			'/deviceAppManagement/vppTokens' === $path => $empty ? [] : [ [ 'id' => guid( 'vpp' ), 'organizationName' => $this->own( 'Northwind Traders' ), 'appleId' => 'apps@' . $this->domain, 'state' => 'valid', 'expirationDateTime' => days_ago( -21.5 ) ] ],
 			'/deviceManagement/depOnboardingSettings' === $path => $empty ? [] : [ [ 'id' => guid( 'dep' ), 'tokenName' => $this->own( 'Apple Business Manager' ), 'appleIdentifier' => 'devices@' . $this->domain, 'tokenExpirationDateTime' => days_ago( -140.5 ) ] ],

@@ -159,6 +159,7 @@ jobs:
           unzip -tq "$archive" "$slug/LICENSE" \
             "$slug/assets/img/overview-glass.webp" \
             "$slug/assets/img/portal-share.jpg" \
+            "$slug/assets/css/intelligence.css" \
             "$slug/assets/js/core.js" \
             "$slug/assets/js/portal.js" \
             "${screens[@]}" \

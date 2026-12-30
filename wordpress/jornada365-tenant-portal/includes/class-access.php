@@ -29,7 +29,7 @@ final class Access {
 		'overview'  => [ 'overview', 'health' ],
 		'identity'  => [ 'identity', 'mfa', 'guests', 'privileged', 'risk' ],
 		'devices'   => [ 'devices', 'device_compliance', 'devicescore', 'apps', 'app_devices', 'managed_apps', 'app_assignments', 'intune_assignments', 'app_failures' ],
-		'security'  => [ 'posture', 'defender', 'ca', 'authpolicies', 'appsec', 'securescore', 'identityscore' ],
+		'security'  => [ 'posture', 'defender', 'aigov', 'copilot', 'changes', 'ca', 'authpolicies', 'appsec', 'securescore', 'identityscore' ],
 		'licensing' => [ 'licensing', 'usage' ],
 		'exchange'  => [ 'mailboxes', 'storage' ],
 		'directory' => [ 'groups', 'domains' ],

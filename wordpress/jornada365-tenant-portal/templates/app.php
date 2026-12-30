@@ -65,6 +65,9 @@ $j365_dict    = Shortcode::late_dictionary( true );
 <link rel="preload" href="<?php echo esc_url( $j365_dict ); ?>" as="fetch" crossorigin>
 <?php endif; ?>
 <link rel="stylesheet" href="<?php echo esc_url( $j365_css ); ?>">
+<?php if ( $j365_session ) : ?>
+<link rel="stylesheet" href="<?php echo esc_url( add_query_arg( 'ver', $j365_ver, J365TP_URL . 'assets/css/intelligence.css' ) ); ?>">
+<?php endif; ?>
 <script nonce="<?php echo esc_attr( $j365_nonce ); ?>">(function(d){try{var m=d.cookie.match(/(?:^|; )j365_theme=(light|dark)/);d.documentElement.dataset.theme=m&&m[1]==='dark'?'dark':'light';}catch(e){}})(document);window.J365TP = <?php echo Shortcode::config_json( $j365_dict ); // phpcs:ignore WordPress.Security.EscapeOutput -- JSON with HEX flags ?>;</script>
 <?php foreach ( Shortcode::scripts( (bool) $j365_session ) as $j365_js ) : ?>
 <script src="<?php echo esc_url( add_query_arg( 'ver', $j365_ver, J365TP_URL . 'assets/js/' . $j365_js . '.js' ) ); ?>" defer></script>

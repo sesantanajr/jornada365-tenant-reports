@@ -268,18 +268,74 @@ final class Admin_Ui {
 		if ( ! current_user_can( self::CAP ) ) {
 			return;
 		}
-		$rows = Audit::recent( 300 );
+		// Read-only filters. No account, tenant ID or IP goes in the URL.
+		$get    = static fn( string $key, string $default ): string => is_string( $_GET[ $key ] ?? null ) ? wp_unslash( $_GET[ $key ] ) : $default;
+		$event  = sanitize_key( $get( 'event', '' ) );
+		$before = max( 0, (int) $get( 'before', '0' ) );
+		$ranges = array_unique( array_map( static fn( $n ) => min( $n, Audit::retention_days() ), [ 1, 7, 30, 365 ] ) );
+		$range  = (int) $get( 'days', '7' );
+		$data   = Audit::operator_page( in_array( $range, $ranges, true ) ? $range : 7, $event, $before );
+		if ( ! empty( $data['error'] ) ) {
+			echo '<div class="wrap"><h1>Auditoria</h1><div class="notice notice-error"><p>Consulta indisponível. Confira as tabelas do portal em Diagnóstico.</p></div></div>';
+			return;
+		}
+		$counts = $data['counts'];
+		$base   = add_query_arg( [ 'page' => 'j365tp-audit', 'days' => $data['days'], 'event' => $event ], admin_url( 'admin.php' ) );
 		?>
 		<div class="wrap">
 			<h1>Auditoria</h1>
-			<table class="widefat striped">
-				<thead><tr><th>Quando (UTC)</th><th>Ação</th><th>Tenant</th><th>Ator</th><th>IP</th><th>Detalhes</th></tr></thead>
+			<p>Todos os tenants desde <?php echo esc_html( $data['since'] ); ?> UTC. Cada registro representa um evento. Um relatório concluído ainda pode ter fontes parciais.</p>
+			<form method="get" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:16px 0">
+				<input type="hidden" name="page" value="j365tp-audit">
+				<label>Período <select name="days">
+					<?php foreach ( $ranges as $days ) : ?>
+						<option value="<?php echo (int) $days; ?>" <?php selected( $data['days'], $days ); ?>><?php echo esc_html( 1 === $days ? 'Últimas 24 horas' : "Últimos {$days} dias" ); ?></option>
+					<?php endforeach; ?>
+				</select></label>
+				<label>Evento <select name="event">
+					<option value="">Todos (<?php echo esc_html( number_format_i18n( array_sum( $counts ) ) ); ?>)</option>
+					<?php foreach ( $counts + ( $event ? [ $event => 0 ] : [] ) as $name => $n ) : ?>
+						<option value="<?php echo esc_attr( $name ); ?>" <?php selected( $event, $name ); ?>><?php echo esc_html( $name . ' (' . number_format_i18n( $n ) . ')' ); ?></option>
+					<?php endforeach; ?>
+				</select></label>
+				<button type="submit" class="button button-primary">Filtrar</button>
+			</form>
+			<div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:20px">
+				<?php foreach ( [ 'login_success' => 'Entradas', 'report_done' => 'Relatórios concluídos', 'report_error' => 'Erros de relatório', 'request_error' => 'Erros de requisição' ] as $key => $label ) : ?>
+					<a style="flex:1 1 170px;padding:16px;background:white;border:1px solid #c3c4c7;border-radius:6px;text-decoration:none" href="<?php echo esc_url( add_query_arg( 'event', $key, $base ) ); ?>">
+						<?php echo esc_html( $label ); ?><strong style="display:block;color:#1d2327;font-size:24px;line-height:1.5"><?php echo esc_html( number_format_i18n( $counts[ $key ] ?? 0 ) ); ?></strong>
+					</a>
+				<?php endforeach; ?>
+			</div>
+			<div style="overflow-x:auto">
+			<table class="widefat striped" style="min-width:720px">
+				<caption style="text-align:left;padding:0 0 10px"><?php echo esc_html( ( $event ?: 'Todos os eventos' ) . ' · ' . count( $data['rows'] ) . ' nesta página' ); ?></caption>
+				<thead><tr><th scope="col">Quando (UTC)</th><th scope="col">Evento</th><th scope="col">Relatório</th><th scope="col">Contexto</th></tr></thead>
 				<tbody>
-				<?php foreach ( $rows as $r ) : ?>
-					<tr><td><?php echo esc_html( $r['ts'] ); ?></td><td><code><?php echo esc_html( $r['action'] ); ?></code></td><td><code><?php echo esc_html( $r['tenant_id'] ); ?></code></td><td><?php echo esc_html( $r['actor'] ); ?></td><td><?php echo esc_html( $r['ip'] ); ?></td><td style="max-width:420px;word-break:break-all"><small><?php echo esc_html( (string) $r['details'] ); ?></small></td></tr>
+				<?php if ( ! $data['rows'] ) : ?>
+					<tr><td colspan="4">Nenhum evento para estes filtros e esta página.</td></tr>
+				<?php endif; ?>
+				<?php foreach ( $data['rows'] as $r ) :
+					$details = json_decode( (string) $r['details'], true );
+					$report  = is_string( $details['report'] ?? null ) ? $details['report'] : '—';
+					?>
+					<tr>
+						<td><?php echo esc_html( $r['ts'] ); ?></td>
+						<td><code><?php echo esc_html( $r['action'] ); ?></code></td>
+						<td><?php echo esc_html( $report ); ?></td>
+						<td style="overflow-wrap:anywhere;max-width:440px"><details><summary style="cursor:pointer">Ver detalhes</summary>
+							<p>Tenant <?php echo esc_html( $r['tenant_id'] ?: '—' ); ?><br>Ator <?php echo esc_html( $r['actor'] ?: '—' ); ?><br>IP truncado <?php echo esc_html( $r['ip'] ?: '—' ); ?></p>
+							<small><?php echo esc_html( (string) $r['details'] ); ?></small>
+						</details></td>
+					</tr>
 				<?php endforeach; ?>
 				</tbody>
 			</table>
+			</div>
+			<p>
+				<?php if ( $before ) : ?><a class="button" href="<?php echo esc_url( $base ); ?>">Voltar aos mais recentes</a><?php endif; ?>
+				<?php if ( $data['next'] ) : ?><a class="button" href="<?php echo esc_url( add_query_arg( 'before', $data['next'], $base ) ); ?>">Eventos anteriores</a><?php endif; ?>
+			</p>
 		</div>
 		<?php
 	}

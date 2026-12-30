@@ -513,17 +513,57 @@ test('the public home shows the reports this portal has, and its links lead to t
   };
   const everything = shown(MODULES), base = shown([]);
   assert.deepEqual(everything.titles.filter((title) => !base.titles.includes(title)), [
-    'Incidentes e alertas', 'Acessos privilegiados', 'Risco', 'Apps & consentimentos', 'Secure Score', 'Identity Score', 'Uso do Microsoft 365', 'Caixas de correio', 'OneDrive & SharePoint',
+    'Uso do Copilot', 'Incidentes e alertas', 'Acessos privilegiados', 'Risco', 'Apps & consentimentos', 'Secure Score', 'Identity Score', 'Uso do Microsoft 365', 'Caixas de correio', 'OneDrive & SharePoint',
     'Saúde dos serviços', 'Ações em dispositivos', 'Arquivamento em um clique',
   ]);
   // What the portal always has is on the home, the view of attack and defence among it.
-  for (const title of ['Usuários & identidade', 'MFA', 'Ataque e defesa', 'Score dos dispositivos', 'Licenças & custo', 'Excel executivo']) assert.ok(base.titles.includes(title), title);
-  assert.deepEqual([everything.links, base.links], [3, 2]);
+  for (const title of ['Usuários & identidade', 'MFA', 'Segurança de IA', 'Alterações no Entra', 'Ataque e defesa', 'Score dos dispositivos', 'Licenças & custo', 'Excel executivo']) assert.ok(base.titles.includes(title), title);
+  assert.deepEqual([everything.links, base.links], [4, 3]);
   assert.ok(shown(['usage']).titles.includes('Caixas de correio') && !shown(['usage']).titles.includes('Risco'));
   // An older server does not say which modules are on.
   assert.deepEqual(shown(undefined).titles, everything.titles);
   const dict = dictionary('en');
   assert.deepEqual(shown(MODULES, 'en').titles, everything.titles.map((title) => dict[title] ?? title));
+});
+
+test('the public preview uses only fictional counts, respects enabled modules and never asks for tenant data', () => {
+  const calls = [];
+  for (const lang of ['pt-BR', 'es', 'en']) for (const usage of [false, true]) {
+    const { J, root } = boot({ lang, scripts: ['core', 'auth', 'landing'], config: { ...PER_TENANT, modules: usage ? ['usage'] : [] }, fetch: async url => calls.push(url) });
+    globalThis.J365Landing.render(root, '');
+    assert.equal(text(root.querySelector('#sample-title')), J.t('Dados fictícios'));
+    const buttons = root.querySelectorAll('.sample-filters button');
+    assert.deepEqual(buttons.map(text), usage ? ['MFA', 'Copilot', 'Intune'] : ['MFA', 'Intune']);
+    for (const button of buttons) {
+      button.click();
+      assert.deepEqual(buttons.filter(b => b.getAttribute('aria-pressed') === 'true').map(text), [text(button)]);
+      const cells = root.querySelectorAll('.sample-breakdown dd').map(cell => +text(cell));
+      const expected = { MFA: [456, 500], Copilot: [162, 240], Intune: [416, 500] }[text(button)];
+      assert.equal(cells.reduce((a, b) => a + b), expected[1]);
+      const pct = new Intl.NumberFormat(J.CFG.intl, { style: 'percent', maximumFractionDigits: 1 });
+      assert.equal(root.querySelector('.sample-reading strong').textContent, pct.format(expected[0] / expected[1]));
+    }
+  }
+  assert.deepEqual(calls, []);
+});
+
+test('a public report shortcut still works after a search that hid the report', () => {
+  const { root, Event } = boot({ scripts: ['core', 'auth', 'landing'], config: PER_TENANT });
+  globalThis.J365Landing.render(root, '');
+  const filter = root.querySelector('.catalog-search input');
+  const search = query => { filter.value = query; filter.dispatchEvent(new Event('input')); };
+  const visible = () => root.querySelectorAll('.bento .tile').filter(tile => !tile.hidden);
+  const total = visible().length;
+  search('IA');
+  assert.deepEqual(visible().map(tile => tile.id), ['report-aigov']);
+  search('entra alteracoes');
+  assert.deepEqual(visible().map(tile => tile.id), ['report-changes']);
+  search('nothing-here');
+  assert.equal(visible().length, 0);
+  assert.match(text(root.querySelector('.catalog-count')), /Nenhum resultado/);
+  root.querySelector('.entry-topics a').click();
+  assert.equal(filter.value, '');
+  assert.equal(visible().length, total);
 });
 
 test('a page that sends the person to the sign-in form says for which organization', async () => {

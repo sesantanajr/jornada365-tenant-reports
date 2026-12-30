@@ -21,7 +21,7 @@ O portal procura cada endereço no diretório do seu tenant. Um endereço que n�
 | Visão geral e saúde dos serviços | Visão geral, Saúde dos serviços |
 | Identidade | Usuários, Contas inativas, MFA, Convidados, Acessos privilegiados, Risco |
 | Dispositivos & apps | Dispositivos, Score dos dispositivos, Apps descobertos, Apps gerenciados, Atribuições do catálogo |
-| Segurança | Ataque e defesa, Incidentes e alertas, Acesso Condicional, Políticas de autenticação, Apps & consentimentos, Secure Score, Identity Score |
+| Segurança e IA | Segurança de IA, Uso do Copilot, Alterações no Entra, Ataque e defesa, Incidentes e alertas, Acesso Condicional, Políticas de autenticação, Apps & consentimentos, Secure Score, Identity Score |
 | Licenças & uso | Licenciamento, Uso do M365 |
 | Exchange & arquivos | Caixas de correio, OneDrive & SharePoint |
 | Diretório | Grupos, Domínios |

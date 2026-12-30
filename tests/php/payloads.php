@@ -12,7 +12,7 @@ $GLOBALS['results'] = null; // not a test file
 $device = [ 'id' => guid( 'intune device 7' ), 'name' => 'NW-LT-007' ];
 $app    = [ 'id' => guid( 'catalog 0' ), 'name' => 'Google Chrome' ];
 $asked  = [];
-foreach ( [ 'overview', 'identity', 'mfa', 'guests', 'privileged', 'risk', 'devices', 'devicescore', 'apps', 'managed_apps', 'intune_assignments', 'ca', 'authpolicies', 'appsec', 'securescore', 'identityscore', 'licensing', 'usage', 'mailboxes', 'storage', 'groups', 'domains', 'posture', 'defender', 'health' ] as $type ) {
+foreach ( [ 'overview', 'identity', 'mfa', 'guests', 'privileged', 'risk', 'devices', 'devicescore', 'apps', 'managed_apps', 'intune_assignments', 'ca', 'authpolicies', 'appsec', 'securescore', 'identityscore', 'licensing', 'usage', 'mailboxes', 'storage', 'groups', 'domains', 'posture', 'defender', 'aigov', 'copilot', 'changes', 'health' ] as $type ) {
 	$asked[ $type ] = [ $type, [] ];
 }
 $asked += [
@@ -24,6 +24,9 @@ $asked += [
 $only  = array_filter( explode( ',', (string) getenv( 'J365TP_ONLY' ) ) );
 $asked = $only ? array_intersect_key( $asked, array_flip( $only ) ) : $asked;
 graph( Fictional_Tenant::routes( $scenario, $mark ) );
+if ( 'complete' === $scenario ) {
+	update_option( J365TP\Settings::OPTION, [ 'enabled_modules' => array_keys( J365TP\Settings::MODULES ) ] );
+}
 Tenant_Repository::register_app( TENANT, APP_ID, 'object', 'admin@northwind.example', 'auto' );
 $seen = [];
 foreach ( $asked as $file => [ $type, $params ] ) {

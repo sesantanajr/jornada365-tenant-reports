@@ -57,10 +57,18 @@ final class Row_Store implements \Countable, \IteratorAggregate, \JsonSerializab
 			$json[]  = Report_Cache::json( $row );
 		}
 		arsort( $order );
+		// The values already are JSON. Reassemble them in order, avoiding a second
+		// decode/encode cycle per row and an additional array of all the keys.
 		$sorted = new self();
-		foreach ( array_keys( $order ) as $i ) {
-			$sorted->add( json_decode( $json[ $i ], true ) );
+		$chunk  = [];
+		foreach ( $order as $i => $unused ) {
+			$chunk[] = $json[ $i ];
 			unset( $json[ $i ] );
+			++$sorted->count;
+			if ( self::PART === count( $chunk ) || $sorted->count === $this->count ) {
+				$sorted->parts[] = Report_Cache::compress( '[' . implode( ',', $chunk ) . ']' );
+				$chunk           = [];
+			}
 		}
 		return $sorted;
 	}

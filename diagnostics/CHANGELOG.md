@@ -2,6 +2,10 @@
 
 O plugin de diagnóstico e o servidor MCP usam o número de versão do portal: os três são publicados juntos, no mesmo lançamento.
 
+## 3.0.2
+
+- Publicação conjunta com o portal 3.0.2. Mesma interface de diagnóstico e de consulta pelo MCP. Nenhum acesso adicional ao WordPress.
+
 ## 3.0.1
 
 **Plugin WordPress**

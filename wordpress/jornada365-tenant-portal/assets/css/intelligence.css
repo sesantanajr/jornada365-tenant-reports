@@ -1,0 +1,16 @@
+/* Security and AI reports. Use the portal palette for both color schemes. */
+#j365tp-app .intel-report { min-width: 0; font-variant-numeric: tabular-nums; }
+#j365tp-app .intel-report .viz-card { min-width: 0; }
+#j365tp-app .ai-governance .viz-card { grid-row: auto; grid-template-rows: auto 1fr; align-content: start; }
+#j365tp-app .ai-governance .viz-body { align-content: start; }
+#j365tp-app .intel-lines { display: grid; width: 100%; gap: 1rem; align-content: start; }
+#j365tp-app .intel-line { padding-inline-start: .9rem; border-inline-start: 3px solid var(--accent); }
+#j365tp-app .intel-line.review { border-color: var(--warn); }
+#j365tp-app .intel-line strong { font-size: .97rem; font-weight: 670; color: var(--text); }
+#j365tp-app .intel-line p,
+#j365tp-app .intel-opt { margin: .25rem 0 0; color: var(--text-2); font-size: .91rem; line-height: 1.55; overflow-wrap: anywhere; }
+#j365tp-app .intel-opt { padding: 1rem; border: 1px solid var(--line); border-radius: .75rem; background: var(--surface); }
+#j365tp-app .intel-date { margin: 0 0 .85rem; color: var(--muted); font-size: .86rem; }
+@media print {
+  #j365tp-app .intel-line { break-inside: avoid; }
+}

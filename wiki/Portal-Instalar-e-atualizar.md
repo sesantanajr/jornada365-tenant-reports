@@ -31,6 +31,14 @@ Depois disso, cada empresa conecta o próprio tenant pelo portal. Veja [Conectar
 
 Nos dois casos, configurações, tenants conectados e auditoria são mantidos.
 
+### Depois de atualizar para a 3.0.2
+
+1. Antes da troca, guarde o instalador anterior e uma cópia restaurável do banco e dos arquivos do site. O ZIP contém o motor compilado. O servidor precisa de PHP, sem novos serviços.
+2. Confira a versão na lista de plugins e em uma nova aba do portal. A migração agenda a limpeza do cache de página. Confira **Diagnóstico** e teste o retorno do login via HTTPS.
+3. Em **Verificação dos relatórios**, confira a cobertura de [Segurança e IA](Seguranca-e-IA). O uso do Copilot depende do módulo de uso. A leitura das identidades de agentes vem desligada.
+4. Revise quem já possui a área **Segurança e IA** nos perfis adicionais. Os novos relatórios pertencem a essa área e continuam sujeitos às permissões Microsoft da pessoa.
+5. Compare as falhas no mesmo período em [Auditoria](Auditoria-do-portal). Se precisar voltar, restaure o ZIP da versão anterior e confira o cache e o login. Trocar o plugin não revoga permissões concedidas na Microsoft.
+
 ### Depois de atualizar para a 3.0.1
 
 - Nenhuma permissão nova é pedida. Quem já usa a 3.0.0 entra e continua.

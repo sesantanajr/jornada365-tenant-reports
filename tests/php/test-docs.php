@@ -15,7 +15,9 @@ test( 'the wiki lists every permission the portal can ask for, and no other', fu
 	same( [], array_values( array_diff( $asked, $found[1] ) ), 'asked by the portal and missing in the wiki' );
 	same( [], array_values( array_diff( $found[1], $asked ) ), 'in the wiki and not asked by the portal' );
 	foreach ( array_keys( Settings::PERMISSION_UNLOCKS ) as $new ) {
-		ok( str_contains( explode( '## Novas na versão', $page )[1] ?? '', "`$new`" ), "$new is presented as new" );
+		$version = 'AgentIdentity.Read.All' === $new ? '3.0.2' : '3.0.0';
+		$section = explode( "\n## ", explode( '## Novas na versão ' . $version, $page )[1] ?? '' )[0];
+		ok( str_contains( $section, "`$new`" ), "$new is documented for $version" );
 	}
 } );
 

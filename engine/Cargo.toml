@@ -1,9 +1,9 @@
 [package]
 name = "j365-engine"
-version = "1.0.0"
+version = "1.1.0"
 edition = "2021"
 license = "GPL-2.0-or-later"
-description = "Attack and defense analysis of a Microsoft 365 tenant, from the facts the portal collects. No dependencies."
+description = "Local Microsoft 365 posture analysis and numeric ordering for large report tables. No dependencies."
 publish = false
 
 # The WebAssembly file is built with:

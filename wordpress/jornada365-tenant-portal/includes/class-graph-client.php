@@ -93,6 +93,23 @@ final class Graph_Client {
 		return $stats;
 	}
 
+	/** Include every HTTP hop, retries and CSV downloads, with no URLs, bodies or headers in telemetry. */
+	private function record_response( $response, float $sent ): void {
+		$this->stats['requests']++;
+		$this->stats['ms'] += (int) round( ( microtime( true ) - $sent ) * 1000 );
+		if ( is_wp_error( $response ) ) {
+			$this->stats['failed']++;
+			return;
+		}
+		$status = (int) wp_remote_retrieve_response_code( $response );
+		$this->stats['bytes'] += strlen( (string) wp_remote_retrieve_body( $response ) );
+		if ( 429 === $status ) {
+			$this->stats['throttled']++;
+		} elseif ( $status >= 400 ) {
+			$this->stats['failed']++;
+		}
+	}
+
 	public function take_notes(): array {
 		$n           = array_values( array_unique( $this->notes ) );
 		$this->notes = [];
@@ -301,11 +318,9 @@ final class Graph_Client {
 
 			$sent     = microtime( true );
 			$response = wp_remote_request( $this->url( $path ), $args );
-			$this->stats['requests']++;
-			$this->stats['ms'] += (int) round( ( microtime( true ) - $sent ) * 1000 );
+			$this->record_response( $response, $sent );
 
 			if ( is_wp_error( $response ) ) {
-				$this->stats['failed']++;
 				if ( ! $read ) {
 					throw new Graph_Exception( 'A Microsoft não confirmou o resultado da ação. Verifique o estado antes de repeti-la.', 0, 'action_unconfirmed' );
 				}
@@ -323,12 +338,6 @@ final class Graph_Client {
 
 			$status = (int) wp_remote_retrieve_response_code( $response );
 			$raw    = (string) wp_remote_retrieve_body( $response );
-			$this->stats['bytes'] += strlen( $raw );
-			if ( 429 === $status ) {
-				$this->stats['throttled']++;
-			} elseif ( $status >= 400 ) {
-				$this->stats['failed']++;
-			}
 
 			if ( $status >= 200 && $status < 300 ) {
 				if ( '' === trim( $raw ) && ( ! $read || 204 === $status ) ) {
@@ -409,7 +418,9 @@ final class Graph_Client {
 		$ua      = 'Jornada365-TenantPortal/' . J365TP_VERSION;
 		while ( true ) {
 			$attempt++;
+			$sent = microtime( true );
 			$res = wp_remote_get( $this->url( $path ), [ 'timeout' => $this->http_timeout(), 'redirection' => 0, 'headers' => self::prefer_enums( [ 'Authorization' => 'Bearer ' . $token, 'User-Agent' => $ua ] ) ] );
+			$this->record_response( $res, $sent );
 			if ( is_wp_error( $res ) ) {
 				if ( $this->deadline > 0 ) {
 					throw new Graph_Throttled( 'A conexão com o Microsoft Graph falhou. O relatório tentará novamente.', 2, 0, 'network' );
@@ -471,7 +482,9 @@ final class Graph_Client {
 			}
 			// The file comes in one piece and a new try starts from the first byte, so it gets the time a
 			// change gets (up to 40 s past the step, still under the job lock), not what is left of the step.
+			$sent = microtime( true );
 			$response = wp_safe_remote_get( $location, [ 'timeout' => $this->http_timeout( false, 120 ), 'redirection' => 0, 'headers' => [ 'User-Agent' => $user_agent ] ] );
+			$this->record_response( $response, $sent );
 			if ( is_wp_error( $response ) ) {
 				if ( $this->deadline > 0 ) {
 					throw new Graph_Throttled( 'A conexão foi interrompida ao baixar o relatório. Tentando novamente.', 2, 0, 'network' );

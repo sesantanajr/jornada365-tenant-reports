@@ -4,7 +4,7 @@ Tags: microsoft 365, entra id, intune, microsoft graph, reports
 Requires at least: 6.4
 Tested up to: 7.2
 Requires PHP: 8.1
-Stable tag: 3.0.1
+Stable tag: 3.0.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
 
@@ -27,6 +27,20 @@ Soluções com a conta de quem clica (permissões delegadas, RBAC da Microsoft):
 O login usa o Microsoft Entra ID. Ao entrar, a organização fornece sua identidade à Microsoft e aprova as permissões do aplicativo do seu diretório. Ao gerar um relatório, o WordPress envia a consulta ao Microsoft Graph com a credencial delegada do usuário. Os dados consultados dependem do relatório escolhido. As ações de Intune e Exchange enviam à Microsoft a operação e os recursos selecionados quando o usuário a confirma. O catálogo de nomes de licenças pode consultar periodicamente a lista pública da Microsoft. Consulte a [política de privacidade da Microsoft](https://privacy.microsoft.com/pt-br/privacystatement) e os [termos dos produtos](https://www.microsoft.com/licensing/terms/).
 
 == Changelog ==
+= 3.0.2 =
+**Segurança e IA**
+
+* Consulte o uso do Microsoft 365 Copilot por aplicativo, revise permissões relacionadas à IA e acompanhe alterações do diretório nos últimos sete dias UTC.
+* O inventário de identidades de agentes do Entra é opcional e vem desligado. O novo escopo de leitura AgentIdentity.Read.All só é solicitado se o operador habilitar esse módulo. A atualização não concede permissões.
+* A página de entrada traz uma prévia com dados fictícios e pesquisa de relatórios. A ordenação numérica de tabelas grandes aproveita o motor Rust/WebAssembly e continua funcionando em JavaScript sem ele.
+* A auditoria do WordPress permite filtrar eventos por período e navegar pelo histórico retido. A verificação e o Excel destacam fontes incompletas. A telemetria dos relatórios CSV inclui as transferências e os limites de taxa.
+* Guia de implantação e limites das fontes em [Segurança e IA](https://github.com/sesantanajr/jornada365-tenant-reports/wiki/Seguranca-e-IA).
+
+**Security and AI**
+
+* Review Copilot usage by app, AI permissions and seven UTC days of Entra directory changes. Agent identity inventory is off by default. Only enabling that module adds the read-only AgentIdentity.Read.All scope to the request.
+* The redesigned public page includes sample data and report search. Large numeric tables can use the Rust/WebAssembly engine with a JavaScript fallback.
+
 = 3.0.1 =
 English
 

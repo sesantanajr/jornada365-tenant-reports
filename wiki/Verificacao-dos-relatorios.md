@@ -24,6 +24,10 @@ A tabela pode ser exportada para Excel ou CSV, com tudo o que foi encontrado em 
 | **Sem acesso** | A sua função no Microsoft Entra não lê esse relatório. | Entre com uma das funções indicadas ou peça a alguém que as tenha. |
 | **Falhou** | Houve um erro na coleta. | Tente de novo. Se continuar, veja [Investigar um problema](Investigar-um-problema). |
 
+## Segurança e IA
+
+Confira [as diferenças entre consentimento, adoção e auditoria](Seguranca-e-IA). Uma permissão delegada pode existir sem atividade do usuário. Em uma leitura parcial, investigue a fonte indicada e registre a data antes de comparar os totais. Uma contagem de trabalhos concluídos no WordPress não comprova a integridade de todas as fontes.
+
 ## O que ela prova
 
 A verificação usa a sua conta e as suas funções. Um relatório recusado para você pode ser entregue a quem entra com outra função.

@@ -121,6 +121,15 @@
           focusNumber[view] ? h('span', { class: ('focus-n ' + focusNumber[view][2]).trim() }, h('b', null, raw(focusNumber[view][0])), ' ', h('span', null, focusNumber[view][1])) : null,
           locked.includes(view) ? h('small', null, icon('lock2'), h('span', null, 'Requer novas permissões')) : null),
         h('span', { class: 'focus-go', 'aria-hidden': 'true' }))))) : null;
+    // Open only the reports of this profile. Do not fetch three extra Graph datasets on sign-in.
+    const intelligence = [['aigov', 'shield', 'Segurança de IA'], ['copilot', 'chart', 'Uso do Copilot'], ['changes', 'list', 'Alterações no Entra']]
+      .filter(([view]) => available.includes(view));
+    if (intelligence.length && !offscreen) {
+      box.append(h('nav', { class: 'overview-intelligence', 'aria-label': t('Segurança e IA') },
+        ...intelligence.map(([view, ic, label]) => h('button', { type: 'button', onclick: () => App.go(view) },
+          icon(ic), h('span', null, label), locked.includes(view) ? h('small', null, icon('lock2'), 'Requer novas permissões') : null,
+          h('span', { class: 'focus-go', 'aria-hidden': 'true' })))));
+    }
     box.append(numbers,
       h('div', { class: 'overview-lead' }, insightList(notes.map(([tone, text, go, label]) => ({ tone, text, act: go ? [label || 'Ver relatório', go] : null })), 'Pontos de atenção'), security),
       overviewCharts(c, licenses, sources, go));

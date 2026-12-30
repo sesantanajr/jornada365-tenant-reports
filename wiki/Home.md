@@ -6,6 +6,8 @@ Um portal de relatórios do Microsoft 365, do Microsoft Entra ID, do Intune e do
 
 *Todas as imagens desta wiki usam uma empresa fictícia.*
 
+[Ver a página de entrada](https://raw.githubusercontent.com/sesantanajr/jornada365-tenant-reports/main/docs/assets/public-entry-pt-br.webp) · [Guia de Segurança e IA](Seguranca-e-IA) · [Auditoria do WordPress](Auditoria-do-portal)
+
 ## O que há no projeto
 
 | Peça | O que faz | Onde fica no repositório |
@@ -15,7 +17,7 @@ Um portal de relatórios do Microsoft 365, do Microsoft Entra ID, do Intune e do
 | **Diagnóstico** | Plugin de WordPress para quem hospeda o portal: mostra quais relatórios falharam e por quê. Opcional. | `diagnostics/wordpress/` |
 | **Servidor MCP** | Deixa o Claude ou outro assistente ler o diagnóstico e juntar evidências. Só leitura. Opcional. | `diagnostics/mcp/` |
 
-As quatro peças têm o mesmo número de versão e saem no mesmo [lançamento](https://github.com/sesantanajr/jornada365-tenant-reports/releases/latest).
+O portal, o diagnóstico e o MCP usam a versão do lançamento. O motor Rust tem versão própria e acompanha o instalador no mesmo [lançamento](https://github.com/sesantanajr/jornada365-tenant-reports/releases/latest).
 
 ## Por onde começar
 
@@ -32,6 +34,13 @@ As quatro peças têm o mesmo número de versão e saem no mesmo [lançamento](h
 | Achar o que vence ou falha em silêncio | [Saúde dos serviços](Saude-dos-servicos) |
 | Entender onde ficam os dados | [Como funciona](Como-funciona) |
 | Descobrir por que um relatório falhou | [Diagnóstico](Diagnostico) |
+
+## Novidades da versão 3.0.2
+
+- [Segurança e IA](Seguranca-e-IA) reúne a revisão dos acessos de IA, uso do Copilot e alterações no Microsoft Entra. O inventário de identidades dos agentes é opcional.
+- Antes de entrar, pesquise relatórios e explore a prévia com dados de exemplo. Depois de entrar, o portal respeita as áreas do seu perfil.
+- A ordenação numérica de listas grandes usa o motor Rust no navegador quando disponível.
+- Veja [como atualizar e validar](Portal-Instalar-e-atualizar).
 
 ## Novidades da versão 3.0.1
 

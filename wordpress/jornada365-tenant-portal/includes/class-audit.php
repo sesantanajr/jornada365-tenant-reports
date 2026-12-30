@@ -49,6 +49,43 @@ final class Audit {
 		);
 	}
 
+	/**
+	 * Operator view only. Aggregate event names in SQL and read one bounded page of details.
+	 * An event count is not a success rate: starts and completions may span windows.
+	 * The WordPress capability is checked in Admin_UI, never expose this query via REST.
+	 */
+	public static function operator_page( int $days, string $action, int $before ): array {
+		global $wpdb;
+		$table = Installer::table( 'audit' );
+		$days  = max( 1, min( self::retention_days(), $days ) );
+		$since = gmdate( 'Y-m-d H:i:s', time() - $days * DAY_IN_SECONDS );
+		$stats = $wpdb->get_results( $wpdb->prepare( "SELECT action, COUNT(*) AS n FROM {$table} WHERE ts >= %s GROUP BY action ORDER BY action", $since ), ARRAY_A );
+		if ( $wpdb->last_error || ! is_array( $stats ) ) {
+			return [ 'error' => true ];
+		}
+		$counts = array_map( 'intval', array_column( $stats, 'n', 'action' ) );
+		$where  = 'ts >= %s';
+		$args   = [ $since ];
+		if ( '' !== $action ) {
+			$where .= ' AND action = %s';
+			$args[] = $action;
+		}
+		if ( $before > 0 ) {
+			$where .= ' AND id < %d';
+			$args[] = $before;
+		}
+		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT id, ts, tenant_id, actor, action, details, ip FROM {$table} WHERE {$where} ORDER BY id DESC LIMIT 51", $args ), ARRAY_A );
+		if ( $wpdb->last_error || ! is_array( $rows ) ) {
+			return [ 'error' => true ];
+		}
+		$next = null;
+		if ( count( $rows ) > 50 ) {
+			array_pop( $rows );
+			$next = (int) end( $rows )['id'];
+		}
+		return compact( 'counts', 'rows', 'next', 'since', 'days' );
+	}
+
 	public static function recent( int $limit = 200, string $tenant_id = '' ): array {
 		global $wpdb;
 		$table = Installer::table( 'audit' );

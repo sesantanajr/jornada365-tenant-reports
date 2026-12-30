@@ -63,6 +63,9 @@ final class Jobs {
 			'storage'      => Reports\Storage::class,
 			'posture'      => Reports\Posture::class,
 			'defender'     => Reports\Defender::class,
+			'aigov'        => Reports\AI_Governance::class,
+			'copilot'      => Reports\Copilot::class,
+			'changes'      => Reports\Directory_Changes::class,
 			'health'       => Reports\Service_Health::class,
 		];
 	}

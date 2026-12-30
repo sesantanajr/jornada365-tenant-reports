@@ -24,6 +24,17 @@ const DEMO_NAME = 'Alice Abbott';
 
 function demo_scenario(): string { return (string) get_option( 'j365demo_scenario', 'complete' ); }
 
+// The local, simulated tenant can demonstrate Agent ID without changing the site's saved modules.
+function demo_agent_inventory( $settings ): array {
+	$settings = is_array( $settings ) ? $settings : [];
+	if ( 'complete' === demo_scenario() && class_exists( J365TP\Settings::class ) ) {
+		$settings['enabled_modules'] = array_keys( J365TP\Settings::MODULES );
+	}
+	return $settings;
+}
+add_filter( 'option_j365tp_settings', 'demo_agent_inventory' );
+add_filter( 'default_option_j365tp_settings', 'demo_agent_inventory' );
+
 add_filter( 'pre_http_request', static function ( $answer, array $args, string $url ) {
 	static $graph = null;
 	$host = (string) wp_parse_url( $url, PHP_URL_HOST );

@@ -1,20 +1,36 @@
+![Jornada 365 · Tenant Reports for Microsoft 365, Entra ID and Intune](docs/assets/capa-tenant-reports.webp)
+
 # Jornada 365 Tenant Reports
 
-**The portal is free for everyone at [tenant.jornada365.cloud](https://tenant.jornada365.cloud/).** Use it to review your organization's Microsoft 365, Microsoft Entra ID, Intune and Microsoft Defender XDR, and to see the tenant the way an attacker and a defender would. If your company wants its own domain, branding or sign-in experience, you can modify this open-source WordPress plugin and run it on your own hosting, including shared hosting.
+[**Abrir o portal**](https://tenant.jornada365.cloud/) · [Português do Brasil](#português-do-brasil) · [English](#english) · [Wiki](https://github.com/sesantanajr/jornada365-tenant-reports/wiki) · [WordPress ZIP](https://github.com/sesantanajr/jornada365-tenant-reports/releases/latest/download/jornada365-tenant-portal.zip) · [Releases](https://github.com/sesantanajr/jornada365-tenant-reports/releases)
 
-[English](#english) · [Português do Brasil](#português-do-brasil) · [Wiki](https://github.com/sesantanajr/jornada365-tenant-reports/wiki) · [Download the WordPress plugin](https://github.com/sesantanajr/jornada365-tenant-reports/releases/latest/download/jornada365-tenant-portal.zip)
+**3.0.2** · Microsoft 365, Entra ID, Intune, Defender XDR & Copilot
 
-![Jornada 365 Tenant Reports for Microsoft 365, Entra ID and Intune.](docs/assets/capa-tenant-reports.webp)
+Review access, licensing, device compliance and AI permissions in a single portal. Use the free hosted service or deploy the WordPress plugin on your own domain. Each organization connects its own Entra directory. All screenshots use a fictional organization.
+
+Confira quem tem acesso, quais licenças estão em uso e quais aplicativos receberam permissões de IA. O portal é gratuito e pode ser hospedado no seu WordPress. Todas as imagens usam dados fictícios.
+
+| [Segurança de IA](#segurança-e-ia) | [Uso do Copilot](docs/assets/copilot-pt-br.webp) | [Alterações no Entra](docs/assets/changes-pt-br.webp) |
+| --- | --- | --- |
+| [![Revisão de permissões](docs/assets/aigov-pt-br.webp)](docs/assets/aigov-pt-br.webp) | [![Adoção de 28 dias](docs/assets/copilot-pt-br.webp)](docs/assets/copilot-pt-br.webp) | [![Auditoria do diretório](docs/assets/changes-pt-br.webp)](docs/assets/changes-pt-br.webp) |
 
 ## English
 
+### Security and AI
+
+- **[AI security](docs/assets/aigov-en.webp)** groups delegated and application permissions on Microsoft Graph. Review grants, sharing settings and optional Entra agent identities. A grant alone cannot establish actual use.
+- **[Copilot usage](docs/assets/copilot-en.webp)** compares active and enabled users across 28 days. The overall count comes from Microsoft because individual apps overlap.
+- **[Changes in Entra](docs/assets/changes-en.webp)** groups seven UTC calendar days of directory audit events by day, operation, category and outcome. No actor or target details are kept in this report.
+
+The new [sign-in page](docs/assets/public-entry-en.webp) lets visitors search the available reports and explore sample figures before signing in. Large numeric tables can use Rust and WebAssembly locally. [Performance measurements](docs/desempenho.md) · [Release details](docs/avaliacao-3.0.2.md)
+
 ### Use the free portal
 
-Open the hosted portal and select **Sign in with Microsoft 365**. On first use, an authorized administrator connects the organization's Microsoft Entra directory and reviews the requested permissions. After setup, people with an allowed role can sign in with their work accounts. Access to individual Microsoft services depends on the organization's licenses and delegated permissions. [Open the portal in English](https://tenant.jornada365.cloud/?lang=en)
+Open the hosted portal and select **Continue with Microsoft**. On first use, an authorized administrator connects the organization's Microsoft Entra directory and reviews the requested permissions. After setup, people with an allowed role can sign in with their work accounts. Access to individual Microsoft services depends on the organization's licenses and delegated permissions. [Open the portal in English](https://tenant.jornada365.cloud/?lang=en)
 
 ### Overview
 
-The banner shows the share of license seats that are assigned and when the summary was generated. Below it are the size of the tenant, what needs attention first and three charts: directory accounts, Conditional Access policy states and the most assigned products. Select a number or a part of a chart to open the rows it counts. **Security in focus** takes you to the three security screens. Expand the collection times to check each source.
+The banner shows the share of license seats that are assigned and when the summary was generated. Below it are the size of the tenant, what needs attention first and three charts: directory accounts, Conditional Access policy states and the most assigned products. Select a number or a part of a chart to open the rows it counts. The overview links to the AI reports available to your profile, incident response and service health. Expand the collection times to check each source.
 
 When sharing your own installation, set a featured image on the WordPress portal page to customize its link preview. A built-in 1200 × 627 image is available by default.
 
@@ -24,7 +40,7 @@ For the logo beside the company name, open **Settings** in the signed-in portal.
 
 ### Attack and defense
 
-**Security → Attack and defense** reads the tenant from both sides. It checks 43 controls across Microsoft Entra ID, Conditional Access, applications, Intune, SharePoint, directory synchronization and Microsoft Defender XDR, and models 8 attack paths: how an intruder would reach the data with what is exposed today. A path exists only while every link is open, so fixing one control closes it.
+**Security and AI → Attack and defense** reads the tenant from both sides. It checks 43 controls across Microsoft Entra ID, Conditional Access, applications, Intune, SharePoint, directory synchronization and Microsoft Defender XDR, and models 8 attack paths: how an intruder would reach the data with what is exposed today. A path exists only while every link is open, so fixing one control closes it.
 
 ![Attack and defense in a fictional tenant: the score, the totals and the first three of the five open attack paths, with the controls behind each step.](docs/assets/posture-en.webp)
 
@@ -34,7 +50,7 @@ The analysis runs in your browser, in an engine written in Rust and compiled to 
 
 ### Incidents, alerts and service health
 
-**Security → Incidents and alerts** shows the Microsoft Defender XDR queue from above: open incidents by severity, owner and age, alerts by day, product and MITRE ATT&CK technique, and attack simulations with the people who fall for them again. [Preview Incidents and alerts](docs/assets/defender-en.webp)
+**Security and AI → Incidents and alerts** shows the Microsoft Defender XDR queue from above: open incidents by severity, owner and age, alerts by day, product and MITRE ATT&CK technique, and attack simulations with the people who fall for them again. [Preview Incidents and alerts](docs/assets/defender-en.webp)
 
 **General → Service health** shows the Microsoft 365 services and open advisories, and the parts of a tenant that fail silently: the Apple push certificate and tokens in Intune by expiry date, Windows LAPS coverage, the protections of directory synchronization and the sharing settings of SharePoint and OneDrive. [Preview Service health](docs/assets/health-en.webp)
 
@@ -54,9 +70,9 @@ People with an accepted Microsoft Entra role sign in with full access. For anyon
 
 ### New permissions are asked inside the portal
 
-Version 3.0.1 asks for no new permission. Version 3.0.0 reads eight more signals than the versions before it, all read-only. The app that already exists in a connected tenant does not change by itself. After sign-in, a dialog lists each new permission and what it unlocks. An administrator selects **Apply now**; anyone else sees who can apply and can copy a link for that person. Until then, everything that worked keeps working, and nobody is stopped at sign-in. [Every permission and its purpose](https://github.com/sesantanajr/jornada365-tenant-reports/wiki/Permissoes)
+Version 3.0.2 keeps existing permissions by default. Only the optional Entra agent identity module adds `AgentIdentity.Read.All` for administrator review. Version 3.0.0 reads eight more signals than the versions before it, all read-only. The app that already exists in a connected tenant does not change by itself. After sign-in, a dialog lists each new permission and what it unlocks. An administrator selects **Apply now**; anyone else sees who can apply and can copy a link for that person. Until then, everything that worked keeps working, and nobody is stopped at sign-in. [Every permission and its purpose](https://github.com/sesantanajr/jornada365-tenant-reports/wiki/Permissoes)
 
-![Dialog listing the eight new permissions by module, what each one unlocks and the Apply now button.](docs/assets/permissions-en.webp)
+![Example of the permissions requested for the enabled modules, what each one unlocks and the Apply now button.](docs/assets/permissions-en.webp)
 
 ### What you can manage
 
@@ -89,7 +105,7 @@ The Users report places account status and directory origin side by side, with a
 | Telemetry of each report | Open **Telemetry of this query** at the end of a screen to see what the collection cost: calls to Microsoft Graph, pages and data received, response time, pauses asked by Microsoft (429) and failed calls. |
 | Excel and CSV | Export a table or build an executive workbook with linked summaries, native Excel charts and filterable data sheets. **Findings and warnings** collects items that need attention, including sections that could not be retrieved. |
 
-**Enabling Identity Score.** Open **Security → Identity Score**, or append `#identityscore` to your portal URL. The menu entry appears even if the module is disabled. To enable it, a WordPress administrator selects **Identity Score (Microsoft Entra)** under **Tenant Jornada365 → Settings → Report modules** and saves. If consent is pending, an authorized tenant administrator can select **Update the app** on a per-tenant installation. On a multi-tenant installation, the operator first updates the app registration in the WordPress setup assistant, then the tenant administrator selects **Approve now**. Readers can copy the appropriate link for their administrator. Once the app has the read-only `DirectoryRecommendations.Read.All` permission, accounts with access can view the score, measurement date and maximum points for that day. [Open Identity Score](https://tenant.jornada365.cloud/?lang=en#identityscore) · [Graph score history](https://learn.microsoft.com/graph/api/recommendation-tenantsecurescores?view=graph-rest-beta)
+**Enabling Identity Score.** Open **Security and AI → Identity Score**, or append `#identityscore` to your portal URL. The menu entry appears even if the module is disabled. To enable it, a WordPress administrator selects **Identity Score (Microsoft Entra)** under **Tenant Jornada365 → Settings → Report modules** and saves. If consent is pending, an authorized tenant administrator can select **Update the app** on a per-tenant installation. On a multi-tenant installation, the operator first updates the app registration in the WordPress setup assistant, then the tenant administrator selects **Approve now**. Readers can copy the appropriate link for their administrator. Once the app has the read-only `DirectoryRecommendations.Read.All` permission, accounts with access can view the score, measurement date and maximum points for that day. [Open Identity Score](https://tenant.jornada365.cloud/?lang=en#identityscore) · [Graph score history](https://learn.microsoft.com/graph/api/recommendation-tenantsecurescores?view=graph-rest-beta)
 
 **Intune permissions.** Enable the Intune compliance details module and approve `DeviceManagementConfiguration.Read.All` to inspect failed policies and settings. App assignments and installation reports use the tenant’s existing Intune permissions. Installation totals come from a Graph beta report. A missing count is displayed as unavailable. [Intune reports and properties](https://learn.microsoft.com/intune/device-management/reports/ref-graph-available-reports)
 
@@ -116,7 +132,7 @@ Two optional pieces for whoever hosts the portal live in [`diagnostics/`](diagno
 | `engine/` | The analysis engine, in Rust, compiled to the `.wasm` file inside the plugin |
 | `diagnostics/` | The diagnostics plugin and the MCP server |
 | `wiki/` | The pages of the [wiki](https://github.com/sesantanajr/jornada365-tenant-reports/wiki), published from here |
-| `tests/`, `scripts/`, `docs/` | Tests, build scripts, guides and the assessments behind versions [3.0.1](docs/avaliacao-3.0.1.md) and [3.0.0](docs/avaliacao-3.0.md) |
+| `tests/`, `scripts/`, `docs/` | Tests, build scripts, guides and the assessments behind versions [3.0.2](docs/avaliacao-3.0.2.md), [3.0.1](docs/avaliacao-3.0.1.md) and [3.0.0](docs/avaliacao-3.0.md) |
 
 ### Host and customize it for your company
 
@@ -136,13 +152,25 @@ The bundled Fluent icons have an MIT notice, and the fonts have SIL Open Font Li
 
 **O portal está disponível gratuitamente para todos em [tenant.jornada365.cloud](https://tenant.jornada365.cloud/).** Use o serviço para analisar o Microsoft 365, o Microsoft Entra ID, o Intune e o Microsoft Defender XDR da sua organização, e para ver o tenant como um invasor e um defensor veriam. [Guia completo na wiki](https://github.com/sesantanajr/jornada365-tenant-reports/wiki) Se a empresa precisar de domínio, identidade visual ou login próprios, pode modificar este plugin WordPress de código aberto e implantá-lo na hospedagem da empresa, inclusive em hospedagem compartilhada.
 
+### Segurança e IA
+
+| Pergunta | Onde verificar | Como interpretar |
+| --- | --- | --- |
+| Quais aplicativos têm permissões de IA? | **Segurança de IA** | Revise o alcance de cada permissão e as políticas da organização. O inventário de identidades de agentes do Entra é opcional. |
+| Há licenças de Copilot sem atividade? | **Uso do Copilot** | Compare habilitados e ativos em 28 dias. O mesmo usuário pode aparecer em vários aplicativos. |
+| Quais operações falharam no diretório? | **Alterações no Entra** | Confira os sete dias em UTC por categoria e resultado. Para identificar um evento, consulte a auditoria do Entra. |
+
+[Guia de leitura e limites das fontes](https://github.com/sesantanajr/jornada365-tenant-reports/wiki/Seguranca-e-IA) · [O que mudou na 3.0.2](docs/avaliacao-3.0.2.md) · [Desempenho do motor Rust](docs/desempenho.md)
+
+![Entrada com busca de relatórios e prévia interativa com dados fictícios](docs/assets/public-entry-pt-br.webp)
+
 ### Usar o portal gratuito
 
-Abra o portal e selecione **Entrar com Microsoft 365**. No primeiro acesso, um administrador autorizado conecta o diretório Microsoft Entra da empresa e revisa as permissões solicitadas. Depois, as pessoas com uma função aceita pelo portal entram com a conta corporativa. O acesso a cada serviço Microsoft depende das licenças e permissões delegadas da organização. [Abrir o portal em português](https://tenant.jornada365.cloud/?lang=pt-BR)
+Abra o portal e selecione **Continuar com a Microsoft**. No primeiro acesso, um administrador autorizado conecta o diretório Microsoft Entra da empresa e revisa as permissões solicitadas. Depois, as pessoas com uma função aceita pelo portal entram com a conta corporativa. O acesso a cada serviço Microsoft depende das licenças e permissões delegadas da organização. [Abrir o portal em português](https://tenant.jornada365.cloud/?lang=pt-BR)
 
 ### Visão geral
 
-O alto da tela mostra a parte dos lugares de licença que está atribuída e quando o resumo foi gerado. Abaixo vêm o tamanho do tenant, o que pede atenção primeiro e três gráficos: contas do diretório, estado das políticas de Acesso Condicional e produtos com mais atribuições. Selecione um número ou uma parte de um gráfico para abrir as linhas que ele conta. **Segurança em foco** leva às três telas de segurança. Expanda os horários de coleta para conferir cada fonte.
+O alto da tela mostra a parte dos lugares de licença que está atribuída e quando o resumo foi gerado. Abaixo vêm o tamanho do tenant, o que pede atenção primeiro e três gráficos: contas do diretório, estado das políticas de Acesso Condicional e produtos com mais atribuições. Selecione um número ou uma parte de um gráfico para abrir as linhas que ele conta. A visão geral dá acesso aos relatórios de IA liberados no seu perfil, aos incidentes e à saúde dos serviços. Expanda os horários de coleta para conferir cada fonte.
 
 Se você hospeda o portal, pode personalizar a prévia do link definindo uma imagem destacada na página do WordPress. O plugin inclui uma imagem padrão de 1200 × 627 pixels.
 
@@ -152,7 +180,7 @@ Para verificar a imagem ao lado do nome da empresa, entre no portal e abra **Con
 
 ### Ataque e defesa
 
-**Segurança → Ataque e defesa** olha o tenant pelos dois lados. A tela confere 43 controles do Microsoft Entra ID, do Acesso Condicional, dos aplicativos, do Intune, do SharePoint, da sincronização do diretório e do Microsoft Defender XDR, e modela 8 caminhos de ataque: como um invasor chegaria aos dados com o que está exposto hoje. Um caminho só existe enquanto todos os elos estão abertos. Corrigir um controle basta para fechá-lo.
+**Segurança e IA → Ataque e defesa** olha o tenant pelos dois lados. A tela confere 43 controles do Microsoft Entra ID, do Acesso Condicional, dos aplicativos, do Intune, do SharePoint, da sincronização do diretório e do Microsoft Defender XDR, e modela 8 caminhos de ataque: como um invasor chegaria aos dados com o que está exposto hoje. Um caminho só existe enquanto todos os elos estão abertos. Corrigir um controle basta para fechá-lo.
 
 ![Ataque e defesa em um tenant fictício: a nota, os totais e os três primeiros dos cinco caminhos de ataque abertos, com os controles de cada passo.](docs/assets/posture-pt-br.webp)
 
@@ -162,7 +190,7 @@ A análise roda no seu navegador, em um motor escrito em Rust e compilado para W
 
 ### Incidentes, alertas e saúde dos serviços
 
-**Segurança → Incidentes e alertas** mostra a fila do Microsoft Defender XDR vista de cima: incidentes abertos por severidade, responsável e idade, alertas por dia, produto e técnica do MITRE ATT&CK, e simulações de ataque com quem reincide. [Ver a tela de Incidentes e alertas](docs/assets/defender-pt-br.webp)
+**Segurança e IA → Incidentes e alertas** mostra a fila do Microsoft Defender XDR vista de cima: incidentes abertos por severidade, responsável e idade, alertas por dia, produto e técnica do MITRE ATT&CK, e simulações de ataque com quem reincide. [Ver a tela de Incidentes e alertas](docs/assets/defender-pt-br.webp)
 
 **Geral → Saúde dos serviços** mostra os serviços do Microsoft 365 e os avisos em aberto, além das peças do tenant que falham em silêncio: certificado e tokens da Apple no Intune por vencimento, cobertura do Windows LAPS, proteções da sincronização do diretório e compartilhamento do SharePoint e do OneDrive. [Ver a tela de Saúde dos serviços](docs/assets/health-pt-br.webp)
 
@@ -182,9 +210,9 @@ Quem tem uma função aceita no Microsoft Entra entra com acesso completo. Para 
 
 ### Novas permissões são pedidas dentro do portal
 
-A versão 3.0.1 não pede permissão nova. A versão 3.0.0 lê oito sinais a mais que as anteriores, todos somente leitura. O aplicativo que já existe em um tenant conectado não muda sozinho. Depois da entrada, uma janela lista cada permissão nova e o que ela libera. Um administrador seleciona **Aplicar agora**. As outras pessoas veem quem pode aplicar e copiam um link para essa pessoa. Até lá, tudo o que funcionava continua funcionando, e ninguém é barrado na entrada. [Todas as permissões e para que servem](https://github.com/sesantanajr/jornada365-tenant-reports/wiki/Permissoes)
+A versão 3.0.2 mantém as permissões padrão. Somente o módulo opcional de identidades de agentes acrescenta `AgentIdentity.Read.All` para análise do administrador. A versão 3.0.0 lê oito sinais a mais que as anteriores, todos somente leitura. O aplicativo que já existe em um tenant conectado não muda sozinho. Depois da entrada, uma janela lista cada permissão nova e o que ela libera. Um administrador seleciona **Aplicar agora**. As outras pessoas veem quem pode aplicar e copiam um link para essa pessoa. Até lá, tudo o que funcionava continua funcionando, e ninguém é barrado na entrada. [Todas as permissões e para que servem](https://github.com/sesantanajr/jornada365-tenant-reports/wiki/Permissoes)
 
-![Janela que lista as oito novas permissões por módulo, o que cada uma libera e o botão Aplicar agora.](docs/assets/permissions-pt-br.webp)
+![Janela que lista as permissões dos módulos habilitados por módulo, o que cada uma libera e o botão Aplicar agora.](docs/assets/permissions-pt-br.webp)
 
 ### O que você pode gerenciar
 
@@ -217,7 +245,7 @@ Em **Usuários**, compare a situação e a origem das contas. No ranking abaixo,
 | Telemetria de cada relatório | Abrir **Telemetria desta consulta** no fim da tela para ver quanto custou a coleta: chamadas ao Microsoft Graph, páginas e dados recebidos, tempo de resposta, pausas pedidas pela Microsoft (429) e chamadas com falha. |
 | Excel e CSV | Exportar uma tabela ou montar uma pasta de trabalho com resumos interligados, gráficos nativos do Excel e abas filtráveis. **Observações e avisos** reúne os itens que merecem atenção, inclusive as seções que falharam na coleta. |
 
-**Como habilitar o Identity Score.** Abra **Segurança → Identity Score** ou acrescente `#identityscore` à URL do seu portal. A opção aparece mesmo quando o módulo está desativado. Para habilitá-lo, um administrador do WordPress marca **Identity Score (Microsoft Entra)** em **Tenant Jornada365 → Configurações → Módulos de relatório** e salva. Se houver consentimento pendente, um administrador autorizado do tenant pode selecionar **Atualizar o aplicativo** em uma instalação por tenant. Em uma instalação multitenant, o operador primeiro atualiza o registro do aplicativo no Assistente do WordPress e depois o administrador do tenant seleciona **Aprovar agora**. Quem tem acesso de leitura pode copiar o link para o administrador responsável. Com a permissão de leitura `DirectoryRecommendations.Read.All` aprovada, contas autorizadas podem consultar a pontuação, a data da medição e os pontos máximos daquele dia. [Abrir Identity Score](https://tenant.jornada365.cloud/?lang=pt-BR#identityscore) · [Histórico de pontuação no Graph](https://learn.microsoft.com/graph/api/recommendation-tenantsecurescores?view=graph-rest-beta)
+**Como habilitar o Identity Score.** Abra **Segurança e IA → Identity Score** ou acrescente `#identityscore` à URL do seu portal. A opção aparece mesmo quando o módulo está desativado. Para habilitá-lo, um administrador do WordPress marca **Identity Score (Microsoft Entra)** em **Tenant Jornada365 → Configurações → Módulos de relatório** e salva. Se houver consentimento pendente, um administrador autorizado do tenant pode selecionar **Atualizar o aplicativo** em uma instalação por tenant. Em uma instalação multitenant, o operador primeiro atualiza o registro do aplicativo no Assistente do WordPress e depois o administrador do tenant seleciona **Aprovar agora**. Quem tem acesso de leitura pode copiar o link para o administrador responsável. Com a permissão de leitura `DirectoryRecommendations.Read.All` aprovada, contas autorizadas podem consultar a pontuação, a data da medição e os pontos máximos daquele dia. [Abrir Identity Score](https://tenant.jornada365.cloud/?lang=pt-BR#identityscore) · [Histórico de pontuação no Graph](https://learn.microsoft.com/graph/api/recommendation-tenantsecurescores?view=graph-rest-beta)
 
 **Permissões do Intune.** Habilite **Detalhes de conformidade do Intune** e aprove `DeviceManagementConfiguration.Read.All` para consultar as políticas e configurações com falha. As atribuições e os relatórios de instalação usam as permissões de Intune já solicitadas pelo portal. O total de falhas vem de um relatório do Graph beta. Quando o Intune omite uma contagem, o portal a marca como indisponível. [Relatórios e propriedades do Intune](https://learn.microsoft.com/intune/device-management/reports/ref-graph-available-reports)
 
@@ -244,7 +272,7 @@ Duas peças opcionais para quem hospeda o portal ficam em [`diagnostics/`](diagn
 | `engine/` | O motor de análise, em Rust, compilado para o arquivo `.wasm` que vai dentro do plugin |
 | `diagnostics/` | O plugin de diagnóstico e o servidor MCP |
 | `wiki/` | As páginas da [wiki](https://github.com/sesantanajr/jornada365-tenant-reports/wiki), publicadas a partir daqui |
-| `tests/`, `scripts/`, `docs/` | Testes, scripts de compilação, guias e as avaliações que levaram às versões [3.0.1](docs/avaliacao-3.0.1.md) e [3.0.0](docs/avaliacao-3.0.md) |
+| `tests/`, `scripts/`, `docs/` | Testes, scripts de compilação, guias e as avaliações que levaram às versões [3.0.2](docs/avaliacao-3.0.2.md), [3.0.1](docs/avaliacao-3.0.1.md) e [3.0.0](docs/avaliacao-3.0.md) |
 
 ### Hospedar e personalizar para sua empresa
 

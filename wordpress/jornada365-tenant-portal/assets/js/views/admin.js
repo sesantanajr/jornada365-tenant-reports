@@ -87,7 +87,7 @@
   /* ------------------------------------------------- additional access
      People outside the directory roles the portal accepts, each with the profile an administrator
      gave them. The server keeps a keyed pseudonym and a masked hint of each address, never the address. */
-  const ACCESS_AREAS = [['overview', 'Visão geral e saúde dos serviços'], ['identity', 'Identidade'], ['devices', 'Dispositivos & apps'], ['security', 'Segurança'], ['licensing', 'Licenças & uso'], ['exchange', 'Exchange & arquivos'], ['directory', 'Diretório']];
+  const ACCESS_AREAS = [['overview', 'Visão geral e saúde dos serviços'], ['identity', 'Identidade'], ['devices', 'Dispositivos & apps'], ['security', 'Segurança e IA'], ['licensing', 'Licenças & uso'], ['exchange', 'Exchange & arquivos'], ['directory', 'Diretório']];
   const ACCESS_PRESETS = [
     ['all', 'Leitura completa', ['*']],
     ['identity', 'Identidade e diretório', ['overview', 'identity', 'directory']],
