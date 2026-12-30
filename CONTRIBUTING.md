@@ -2,7 +2,7 @@
 
 To report an issue, include the WordPress, PHP and plugin versions, the report name, expected result and what happened. Use fictional data in examples and screenshots. Report security issues through the private channel described in the [security policy](SECURITY.md).
 
-Work in a branch of your fork. The plugin source is in `wordpress/jornada365-tenant-portal/`. The tests need PHP 8.1 or newer (with the `gd`, `mbstring`, `openssl`, `pdo_sqlite` and `sodium` extensions) and Node.js 22 or newer. They use a fictional tenant and never contact Microsoft. Run `php tests/php/run.php` for the server and `node --test tests/js/*.test.js` for the browser. GitHub Actions runs both before a version is published. To build an installable archive, run `python scripts/package.py` at the repository root. Install the ZIP from `dist/` on a staging WordPress site. In your pull request, describe the change and how you verified it. Preserve third-party notices when adding assets. [Project license](LICENSE)
+Work in a branch of your fork. The plugin source is in `wordpress/jornada365-tenant-portal/`. The tests need PHP 8.1 or newer (with the `gd`, `mbstring`, `openssl`, `pdo_sqlite` and `sodium` extensions) and Node.js 22 or newer. They use a fictional tenant and never contact Microsoft. Run `php tests/php/run.php` for the server and `node --test tests/js/*.test.js` for the browser. GitHub Actions runs both before a version is published. To see the portal without Microsoft, follow the first lines of `tests/demo/demo.php`: a WordPress on your own computer opens it with the same fictional tenant. To build an installable archive, run `python scripts/package.py` at the repository root. Install the ZIP from `dist/` on a staging WordPress site. In your pull request, describe the change and how you verified it. Preserve third-party notices when adding assets. [Project license](LICENSE)
 
 For changes to the 2.0 Overview, check the banner and paid-seat indicator on desktop and mobile. Open the report links from the charts and export the executive workbook. If the layout changes, refresh the English and Brazilian Portuguese screenshots in `docs/assets/` with fictional tenant data.
 
@@ -17,7 +17,7 @@ Para comunicar um erro, abra uma issue informando as versões do plugin, do Word
 ## Preparar uma alteração
 
 1. Crie uma branch em seu fork. O plugin fica em `wordpress/jornada365-tenant-portal/`.
-2. Use WordPress 6.4 ou superior e PHP 8.1 ou superior no ambiente de desenvolvimento. Execute os testes na raiz do repositório. Eles precisam das extensões `gd`, `mbstring`, `openssl`, `pdo_sqlite` e `sodium` do PHP e do Node.js 22 ou superior. Usam um tenant fictício e nunca acessam a Microsoft.
+2. Use WordPress 6.4 ou superior e PHP 8.1 ou superior no ambiente de desenvolvimento. Execute os testes na raiz do repositório. Eles precisam das extensões `gd`, `mbstring`, `openssl`, `pdo_sqlite` e `sodium` do PHP e do Node.js 22 ou superior. Usam um tenant fictício e nunca acessam a Microsoft. Para ver o portal sem a Microsoft, siga as primeiras linhas de `tests/demo/demo.php`: um WordPress no seu computador o abre com o mesmo tenant fictício.
 
 ```bash
 php tests/php/run.php

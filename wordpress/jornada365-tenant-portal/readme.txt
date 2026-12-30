@@ -35,7 +35,8 @@ English
 * A lost connection no longer repeats a remote action, discards a result or ends the connection of a tenant by code.
 * Corrected numbers. Inactivity uses the last successful sign-in. Administrators include eligible accounts and members of groups. Paid license totals leave out free and capacity products. Legacy authentication counts as blocked only when everyone is covered. Information that could not be read appears as unavailable, never as secure.
 * New information: end dates of subscriptions and trials, licenses assigned directly or by a group with their errors, applications that have access without a user, and locations of Conditional Access policies.
-* Search finds the text shown on the screen. Names, versions and numbers are sorted as people read them. Changing the language keeps search, order and page. The page keeps responding while Excel and CSV files are created.
+* Search finds the text shown on the screen. Names, versions and numbers are sorted as people read them. Changing the language keeps search, order and page. The page keeps responding while Excel and CSV files are created, and their names carry the local date.
+* Risk levels, detections and the state of invitations appear in words instead of the codes used by Microsoft.
 * WordPress: updates from the Plugins screen with a verified download, checks for scheduled tasks and portal tables in Diagnostics, and a message when a setting is refused.
 
 Português do Brasil
@@ -45,7 +46,8 @@ Português do Brasil
 * Uma queda de conexão não repete mais uma ação remota, não descarta o resultado e não encerra a conexão de um tenant por código.
 * Números corrigidos. A inatividade usa o último login bem-sucedido. Os administradores incluem contas elegíveis e membros de grupos. O total de licenças pagas exclui produtos gratuitos e de capacidade. A autenticação legada só aparece como bloqueada quando todos estão cobertos. A informação que não pôde ser lida aparece como indisponível, nunca como segura.
 * Novas informações: fim de assinaturas e avaliações, licenças atribuídas diretamente ou por grupo com os erros de cada uma, aplicativos com acesso sem usuário e locais das políticas de Acesso Condicional.
-* A busca encontra o texto que aparece na tela. Nomes, versões e números seguem a ordem de leitura. Trocar o idioma mantém busca, ordem e página. A página continua respondendo enquanto o Excel e o CSV são gerados.
+* A busca encontra o texto que aparece na tela. Nomes, versões e números seguem a ordem de leitura. Trocar o idioma mantém busca, ordem e página. A página continua respondendo enquanto o Excel e o CSV são gerados, e o nome do arquivo usa a data local.
+* Os níveis de risco, as detecções e a situação dos convites aparecem por extenso, em vez dos códigos usados pela Microsoft.
 * WordPress: atualização pela tela de Plugins com download verificado, conferência de tarefas agendadas e das tabelas do portal no Diagnóstico e aviso quando uma configuração é recusada.
 
 = 2.0.0 =

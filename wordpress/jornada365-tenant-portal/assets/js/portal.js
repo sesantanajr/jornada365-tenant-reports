@@ -948,7 +948,8 @@
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 4000);
   }
-  const stamp = () => new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
+  /** Clock of the user, for file names: in the evening in Brazil, UTC is already the next day. */
+  const stamp = (now = new Date()) => new Date(now - now.getTimezoneOffset() * 6e4).toISOString().slice(0, 16).replace(/[:T]/g, '-');
 
   /* ------------------------------------------------------------- table */
   /* select: { set: Set, id: (r) => key, can: (r) => bool, why: (r) => tooltip, onChange: () => void } */
