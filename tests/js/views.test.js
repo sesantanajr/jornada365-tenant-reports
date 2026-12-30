@@ -99,9 +99,11 @@ async function inspect(portal, view, panel) {
   return wrong;
 }
 
-for (const scenario of ['complete', 'basic', 'empty']) {
+const ADMINISTRATOR = { manageBrand: true, manageAccess: true, manageApps: true, updateTenantApp: true };
+for (const [scenario, can] of [['complete', ADMINISTRATOR], ['basic', {}], ['empty', ADMINISTRATOR]]) {
   test(`every screen opens, with details, in an organization that is "${scenario}"`, async () => {
     const portal = boot({ fetch: server(payloads(scenario)) }), wrong = [];
+    portal.App.me.user = { ...portal.App.me.user, can };
     for (const view of REPORT_VIEWS) {
       portal.App.cache = {};
       const panel = await show(portal, view);
