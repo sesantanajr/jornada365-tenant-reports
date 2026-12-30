@@ -202,8 +202,15 @@ final class Jobs {
 			if ( isset( $data['failure'] ) && is_array( $data['failure'] ) ) {
 				$view['failure'] = $data['failure'];
 			}
+		} elseif ( 'error' === $row['status'] ) {
+			$view['failure'] = [ 'kind' => 'explained' ]; // written by interrupted()
 		}
 		return $view;
+	}
+
+	/** The portal's own errors carry a text meant for the user; other classes carry PHP internals. */
+	public static function explains( \Throwable $e ): bool {
+		return in_array( get_class( $e ), [ \RuntimeException::class, \InvalidArgumentException::class ], true );
 	}
 
 	/** List metadata only. The encrypted report can be much larger than the list itself. */
@@ -294,7 +301,8 @@ final class Jobs {
 			// An abandoned write might already have reached Microsoft Graph or Exchange. Its lease
 			// is never re-acquired. Stop polling and let the user check the operation remotely.
 			if ( 'running' === $row['status'] && strtotime( $row['updated_at'] . ' UTC' ) < time() - self::LOCK_SECONDS ) {
-				return [ 'status' => 'error', 'message' => self::interrupted( $row, 'killed' ) ] + self::public_view( $row );
+				$message = self::interrupted( $row, 'killed' );
+				return self::public_view( [ 'status' => 'error', 'message' => $message ] + $row );
 			}
 			return self::public_view( $row, $session ) + ( 'running' === $row['status'] ? [ 'retryAfter' => 2 ] : [] );
 		}
@@ -495,6 +503,8 @@ final class Jobs {
 		$sealed = [ 'message' => mb_substr( $e->getMessage(), 0, 2000 ) ];
 		if ( $graph && isset( self::registry()[ $row['job_type'] ] ) ) {
 			$sealed['failure'] = $graph;
+		} elseif ( self::explains( $e ) ) {
+			$sealed['failure'] = [ 'kind' => 'explained' ];
 		}
 		$wpdb->update(
 			Installer::table( 'jobs' ),

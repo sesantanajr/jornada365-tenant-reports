@@ -222,6 +222,8 @@ final class Rest_Api {
 		$data = [ 'status' => 403 === $status ? 424 : $status ];
 		if ( $e instanceof Graph_Exception ) {
 			$data['failure'] = $e->report_issue();
+		} elseif ( Jobs::explains( $e ) ) {
+			$data['failure'] = [ 'kind' => 'explained' ];
 		}
 		return new WP_Error( 'j365_error', $e->getMessage(), $data );
 	}

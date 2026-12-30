@@ -221,18 +221,25 @@
     });
   }
 
+  /** `work` receives the signal and a function that restarts the clock when there was progress. */
   function withDeadline(ms, signal, work, error) {
-    if (!ms) return work(signal);
+    if (!ms) return work(signal, () => {});
     const controller = new AbortController();
     const cancel = () => controller.abort(signal.reason);
     if (signal?.aborted) cancel();
     else signal?.addEventListener('abort', cancel, { once: true });
-    const timer = setTimeout(() => controller.abort(error), ms);
+    let timer, ended = false;
+    const restart = () => {
+      clearTimeout(timer);
+      if (!ended) timer = setTimeout(() => controller.abort(error), ms);
+    };
+    restart();
     const promise = Promise.resolve().then(() => {
       controller.signal.throwIfAborted();
-      return work(controller.signal);
+      return work(controller.signal, restart);
     });
     return waitFor(promise, controller.signal).finally(() => {
+      ended = true;
       clearTimeout(timer);
       signal?.removeEventListener('abort', cancel);
     });

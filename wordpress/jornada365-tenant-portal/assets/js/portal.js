@@ -45,9 +45,12 @@
   };
   const methodName = (id) => (id && Object.prototype.hasOwnProperty.call(METHOD, id) ? METHOD[id] : id);
 
-  /* Job runner: renew the same job after network interruptions. Its result is consumed once. */
-  const REPORT_WAIT_MS = 15 * 60 * 1000;
+  /* Job runner: renew the same job after network interruptions. The result stays on the server until
+     this tab confirms that it arrived. */
+  const REPORT_WAIT_MS = 15 * 60 * 1000; // without progress: a large tenant can need more in total
   const REPORT_REQUEST_MS = 45 * 1000;
+  const REPORT_RESULT_MS = 5 * 60 * 1000;
+  const received = new Set(); // jobs already in this tab, while the server deletes its copy
   const transient = (e) => e && !['unauthenticated', 'reauth'].includes(e.message) && (!e.status || [408, 425, 429, 500, 502, 503, 504, 520, 521, 522, 523, 524].includes(e.status));
 
   async function retryJobRequest(send, onRetry, signal, retries) {
@@ -63,7 +66,7 @@
   }
 
   function runReport(type, params, onProgress, signal) {
-    return withDeadline(REPORT_WAIT_MS, signal, async (deadline) => {
+    return withDeadline(REPORT_WAIT_MS, signal, async (deadline, restart) => {
       const opts = { signal: deadline, timeout: REPORT_REQUEST_MS };
       const requestId = window.crypto?.randomUUID?.();
       const body = requestId ? { params, request_id: requestId } : { params };
@@ -72,20 +75,23 @@
         (seconds) => onProgress({ message: t('Nova tentativa em {n} s…', { n: seconds }) }),
         deadline, requestId ? 3 : 0
       );
-      return followReadJob(start?.job, onProgress, opts);
+      return followReadJob(start?.job, (j) => { if (j.moved) restart(); onProgress(j); }, opts);
     }, new Error(t('O relatório excedeu o tempo de espera. Gere novamente para tentar.')));
   }
 
   async function followJob(job, onProgress = () => {}, opts = {}) {
-    let idle = 0;
+    let idle = 0, seen = null;
     const id = job?.job_id;
     for (;;) {
       if (!id || job?.job_id !== id || !['pending', 'running', 'paused', 'done', 'error'].includes(job.status)) {
         throw new Error(t('O servidor devolveu um estado inválido para o relatório.'));
       }
-      onProgress(job.retryAfter > 0 ? { ...job, resumeAt: Date.now() + job.retryAfter * 1000 } : job);
+      // Progress, or a pause that Microsoft Graph asked for: whoever waits can keep waiting.
+      const moved = !seen || !!job.advanced || job.progress !== seen.progress || job.status === 'done' || (job.status === 'pending' && job.retryAfter > 0);
+      seen = job;
+      onProgress({ ...job, moved, ...(job.retryAfter > 0 ? { resumeAt: Date.now() + job.retryAfter * 1000 } : {}) });
       if (job.status === 'paused') throw Object.assign(new Error(t(job.message)), { checkpoint: true });
-      if (job.status === 'error') throw Object.assign(new Error(t(job.message || 'Falha ao gerar relatório.')), { failure: job.failure });
+      if (job.status === 'error') throw Object.assign(new Error(t(job.message || 'Falha ao gerar relatório.')), { failure: job.failure, ended: true });
       if (job.status === 'done') break;
       if (job.retryAfter > 0) {
         idle = 0;
@@ -101,12 +107,20 @@
       idle = !next?.advanced && next?.status === job.status && next.progress === job.progress ? idle + 1 : 0;
       job = next;
     }
-    const result = await api('jobs/' + id + '/result', opts);
+    onProgress({ ...job, message: t('Recebendo o relatório…') });
+    const result = await retryJobRequest(
+      () => api('jobs/' + id + '/result', { ...opts, timeout: REPORT_RESULT_MS }),
+      (seconds) => onProgress({ ...job, message: t('A conexão falhou durante a entrega. Nova tentativa em {n} s…', { n: seconds }) }),
+      opts.signal, 5
+    );
     if (!result || typeof result !== 'object') throw new Error(t('O servidor devolveu um resultado inválido para o relatório.'));
+    // It arrived: the server can delete its copy now. If this message is lost, the copy expires on its own.
+    received.add(id);
+    api('jobs/' + id + '/discard', { method: 'POST', passive: true, timeout: REPORT_REQUEST_MS }).catch(() => {});
     return result;
   }
 
-  // A report view and the activity page can wait for the same one-time result in this tab.
+  // A report view and the activity page can wait for the same result in this tab.
   // Actions use followJob directly and never enter this registry.
   const readJobs = new Map();
   function followReadJob(job, onProgress, opts) {
@@ -1859,6 +1873,7 @@
 
   function reportNotice(type, issue, detail, graphSource = '') {
     const boxes = {
+      explained: ['Não foi possível concluir a consulta', detail], // text written by the portal itself
       access: ['Acesso recusado pelo Microsoft Graph', 'O serviço recusou esta leitura. Confira os requisitos deste relatório com o administrador do tenant.'],
       license: ['Recurso indisponível para este tenant', 'A Microsoft indicou uma restrição de licença ou de tipo de tenant. Peça ao administrador que verifique a cobertura do recurso.'],
       consent: ['Permissão de leitura ausente', 'O token atual não contém a permissão indicada. Peça ao administrador para verificar o consentimento do aplicativo.'],
@@ -3740,23 +3755,37 @@
       if (retry) body.append(h('div', { class: 'act-foot' }, h('button', { class: 'btn primary', type: 'button', onclick: retry }, icon('bolt'), 'Autorizar e tentar de novo')));
     };
     const setTitle = (txt) => { const el = d.el && d.el.querySelector('.dlg-head h2'); if (el) el.textContent = txt; };
-    let running = false;
-    const execute = async (payloadFn) => {
-      if (running) return; // one job per confirmation
-      running = true;
-      progress({ message: 'Iniciando…', progress: 0, total: 0 });
+    // From here on the commands may have been applied. A retry follows the same job, which sends each one once.
+    const follow = async (job) => {
+      progress(job);
       try {
-        const job = await Actions.start(cap, payloadFn());
         const res = await followJob(job, progress, { exo: cap === 'exchange' });
         setTitle(t('Resultado'));
         body.innerHTML = '';
         body.append(buildBody(res));
         if (onDone) onDone(res);
       } catch (e) {
+        if (e.message === 'unauthenticated') return;
+        const where = cap === 'exchange' ? 'O Exchange pode já ter recebido parte dos comandos. Confira as caixas de correio antes de repetir a ação.' : 'O Intune pode já ter recebido parte dos comandos. Confira os dispositivos antes de repetir a ação.';
+        body.innerHTML = '';
+        body.append(h('div', { class: 'alert danger', role: 'alert' }, h('strong', null, e.ended ? 'Falha: ' : 'O resultado não chegou: '), e.message),
+          h('div', { class: 'alert warn' }, where));
+        if (!e.ended && ![400, 404].includes(e.status)) body.append(h('div', { class: 'act-foot' }, h('button', { class: 'btn primary', type: 'button', onclick: () => follow(job) }, icon('refresh'), 'Buscar o resultado')));
+      }
+    };
+    let running = false;
+    const execute = async (payloadFn) => {
+      if (running) return; // one job per confirmation
+      running = true;
+      progress({ message: 'Iniciando…', progress: 0, total: 0 });
+      let job;
+      try { job = await Actions.start(cap, payloadFn()); } catch (e) {
         running = false;
         if (e.needAuth) fail(e.message, (ev) => { if (ev && ev.currentTarget) ev.currentTarget.disabled = true; Actions.authorize(cap).then(() => { if (!closed) execute(payloadFn); }).catch((p) => { d.close(); Actions.explain(cap, p); }); });
         else if (e.message !== 'unauthenticated') fail(e.message);
+        return;
       }
+      await follow(job);
     };
     return { d, body, go, execute, fail, isClosed: () => closed, busy: false };
   }
@@ -4673,7 +4702,7 @@
       try {
         const { jobs } = await api('jobs', { timeout: REPORT_REQUEST_MS });
         if (!Array.isArray(jobs)) throw new Error(t('O servidor devolveu uma resposta inválida.'));
-        const rows = jobs.filter((j) => supported(j.type) && Object.hasOwn(status, j.status));
+        const rows = jobs.filter((j) => supported(j.type) && Object.hasOwn(status, j.status) && !received.has(j.job_id));
         remote.replaceChildren(...rows.map((j) => {
           const detail = h('div', { class: 'job-meta' }, h('small', null,
             badge(status[j.status], j.status === 'error' ? 'warn' : j.status === 'done' ? 'ok' : 'info'), ' · ', raw(fmtDate(j.updatedAt))));
@@ -4718,10 +4747,10 @@
         } else {
           waitController = new AbortController();
           stop.hidden = false;
-          const payload = await withDeadline(REPORT_WAIT_MS, waitController.signal, async (signal) => {
+          const payload = await withDeadline(REPORT_WAIT_MS, waitController.signal, async (signal, restart) => {
             const opts = { signal, timeout: REPORT_REQUEST_MS };
             const current = job.status === 'paused' ? await api('jobs/' + job.job_id + '/run', { ...opts, method: 'POST', reportOnly: true, body: { resume: true } }) : job;
-            return followReadJob(current, (j) => { notice.textContent = t(j.message || status[j.status]); }, opts);
+            return followReadJob(current, (j) => { if (j.moved) restart(); notice.textContent = t(j.message || status[j.status]); }, opts);
           },
             new Error(t('O relatório excedeu o tempo de espera. Gere novamente para tentar.')));
           if (payload?._meta?.report !== job.type) throw new Error(t('O servidor devolveu um resultado inválido para o relatório.'));

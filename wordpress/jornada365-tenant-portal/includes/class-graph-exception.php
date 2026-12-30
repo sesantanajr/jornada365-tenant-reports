@@ -32,6 +32,7 @@ final class Graph_Exception extends \RuntimeException {
 		$status = $this->getCode();
 		$kind = match ( true ) {
 			'host_budget' === $this->graph_code => 'host_limit',
+			in_array( $this->graph_code, [ 'job_capacity', 'read_retries_exhausted' ], true ) => 'explained', // the text is the portal's own
 			'Authentication_RequestFromNonPremiumTenantOrB2CTenant' === $this->graph_code => 'license',
 			403 === $status => 'access',
 			401 === $status => 'authorization',
