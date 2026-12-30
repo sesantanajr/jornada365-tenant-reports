@@ -12,7 +12,7 @@ $GLOBALS['results'] = null; // not a test file
 $device = [ 'id' => guid( 'intune device 7' ), 'name' => 'NW-LT-007' ];
 $app    = [ 'id' => guid( 'catalog 0' ), 'name' => 'Google Chrome' ];
 $asked  = [];
-foreach ( [ 'overview', 'identity', 'mfa', 'guests', 'privileged', 'risk', 'devices', 'devicescore', 'apps', 'managed_apps', 'intune_assignments', 'ca', 'authpolicies', 'appsec', 'securescore', 'identityscore', 'licensing', 'usage', 'mailboxes', 'storage', 'groups', 'domains' ] as $type ) {
+foreach ( [ 'overview', 'identity', 'mfa', 'guests', 'privileged', 'risk', 'devices', 'devicescore', 'apps', 'managed_apps', 'intune_assignments', 'ca', 'authpolicies', 'appsec', 'securescore', 'identityscore', 'licensing', 'usage', 'mailboxes', 'storage', 'groups', 'domains', 'posture', 'defender', 'health' ] as $type ) {
 	$asked[ $type ] = [ $type, [] ];
 }
 $asked += [

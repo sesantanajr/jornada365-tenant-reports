@@ -240,11 +240,13 @@ fn report_only(facts: &Value) -> Outcome {
 
 fn compliant_device(facts: &Value) -> Outcome {
     let Some(list) = policies(facts) else { return Unknown("ca") };
-    if list.iter().any(|p| p.on() && (p.control("compliantDevice") || p.control("domainJoinedDevice"))) {
-        Pass
-    } else {
-        Fail(vec![])
+    let device = |p: &Policy| p.on() && (p.control("compliantDevice") || p.control("domainJoinedDevice"));
+    // One policy per platform is how this is deployed, so a platform does not count against it.
+    // A policy for some people or some applications leaves everything else open.
+    if list.iter().any(|p| device(p) && p.flag("allUsers") && p.flag("allApps")) {
+        return Pass;
     }
+    Fail(vec![n(list.iter().filter(|p| device(p)).count() as f64)])
 }
 
 /* ------------------------------------------------------------------ identity */
@@ -595,9 +597,9 @@ pub static RULES: &[Rule] = &[
     Rule {
         id: "mfa-all", domain: "identity", severity: Critical, mitre: &["T1078.004", "T1110.003"], kql: "spray", check: mfa_all,
         title: L("MFA exigida de todos os usuários", "MFA required from all users", "MFA exigida a todos los usuarios"),
-        fail: L("Nenhuma política ativa exige MFA de todos os usuários em todos os aplicativos. Políticas equivalentes paradas em somente relatório: {0}.",
-            "No active policy requires MFA from all users in all apps. Equivalent policies left in report-only: {0}.",
-            "Ninguna política activa exige MFA a todos los usuarios en todas las aplicaciones. Políticas equivalentes detenidas en solo informe: {0}."),
+        fail: L("Nenhuma política ativa exige MFA de todos os usuários em todos os aplicativos, sem exceção de local, plataforma ou dispositivo. Políticas equivalentes paradas em somente relatório: {0}.",
+            "No active policy requires MFA from all users in all apps, with no exception of place, platform or device. Equivalent policies left in report-only: {0}.",
+            "Ninguna política activa exige MFA a todos los usuarios en todas las aplicaciones, sin excepción de lugar, plataforma o dispositivo. Políticas equivalentes detenidas en solo informe: {0}."),
         attack: L("Uma senha vazada ou adivinhada basta para entrar. É o alvo padrão de pulverização de senhas e de credenciais compradas.",
             "One leaked or guessed password is enough to sign in. This is the usual target of password spraying and bought credentials.",
             "Una contraseña filtrada o adivinada basta para entrar. Es el objetivo habitual de la pulverización de contraseñas y de las credenciales compradas."),
@@ -1043,9 +1045,9 @@ pub static RULES: &[Rule] = &[
     Rule {
         id: "compliant-device", domain: "devices", severity: Medium, mitre: &["T1550.001", "T1539"], kql: "unmanaged", check: compliant_device,
         title: L("Dispositivo em conformidade exigido no acesso", "Compliant device required for access", "Dispositivo conforme exigido en el acceso"),
-        fail: L("Nenhuma política ativa exige dispositivo em conformidade ou ingressado no domínio.",
-            "No active policy requires a compliant or domain-joined device.",
-            "Ninguna política activa exige un dispositivo conforme o unido al dominio."),
+        fail: L("Nenhuma política ativa exige dispositivo em conformidade ou ingressado no domínio de todos os usuários em todos os aplicativos. Políticas que cobrem só uma parte: {0}.",
+            "No active policy requires a compliant or domain-joined device from all users in all apps. Policies that cover only a part: {0}.",
+            "Ninguna política activa exige un dispositivo conforme o unido al dominio a todos los usuarios en todas las aplicaciones. Políticas que cubren solo una parte: {0}."),
         attack: L("Um token roubado funciona no computador do atacante, porque nada confere de qual dispositivo ele vem.",
             "A stolen token works on the attacker's computer, because nothing checks which device it comes from.",
             "Un token robado funciona en el equipo del atacante, porque nada comprueba de qué dispositivo viene."),

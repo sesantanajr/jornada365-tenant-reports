@@ -143,6 +143,19 @@ fn a_policy_that_is_narrowed_does_not_count_as_mfa_for_all() {
 }
 
 #[test]
+fn a_device_policy_for_one_application_leaves_the_rest_open() {
+    let one_app = EXPOSED.replacen(r#""ca": ["#, r#""ca": [
+    {"state":"enabled","allUsers":true,"allApps":false,"narrowed":true,"controls":["compliantDevice","domainJoinedDevice"],"strength":"","signInRisk":[],"userRisk":[],"clients":["all"],"flows":[],"roles":[]},"#, 1);
+    let answer = run(&one_app, "en");
+    assert_eq!(status(&answer, "compliant-device"), "fail");
+    assert_eq!(path(&answer, "spray"), "open", "a password is still enough everywhere else");
+    let finding = answer.get("findings").items().iter().find(|f| f.get("id").as_str() == Some("compliant-device")).unwrap();
+    assert!(finding.get("evidence").as_str().unwrap().ends_with("only a part: 1."));
+    // one policy per platform, for everybody and everything, is the usual way to require it
+    assert_eq!(status(&run(HARDENED, "en"), "compliant-device"), "pass");
+}
+
+#[test]
 fn a_cloud_only_tenant_is_not_judged_on_synchronization() {
     let answer = run(r#"{"org":{"hybrid":false},"roles":{"globalAdmins":3,"globalAdminsSynced":0,"servicePrincipalsPrivileged":0,"privilegedActive":1,"privilegedEligible":4},"domains":{"federated":0}}"#, "pt");
     assert_eq!(status(&answer, "hash-sync"), "absent");
