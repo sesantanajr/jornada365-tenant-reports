@@ -26,10 +26,13 @@ function boot({ lang = 'pt-BR', fetch, config = {}, scripts = ['core', 'xlsx', '
   dom.document.body.replaceChildren();
   const root = dom.document.createElement('div');
   root.id = 'j365tp-app';
+  // hasOwnProperty() is how core.js looks a text up in the dictionary.
+  let watcher = () => {};
+  const i18n = new Proxy(dictionary(lang), { getOwnPropertyDescriptor(target, key) { watcher(String(key)); return Reflect.getOwnPropertyDescriptor(target, key); } });
   dom.document.body.append(root);
   globalThis.fetch = fetch || (async () => { throw new TypeError('Failed to fetch'); });
   globalThis.J365TP = {
-    lang, intl: INTL[lang], i18n: dictionary(lang), restUrl: 'https://portal.example/wp-json/j365tp/v1/', langBase: 'https://portal.example/languages/',
+    lang, intl: INTL[lang], i18n, restUrl: 'https://portal.example/wp-json/j365tp/v1/', langBase: 'https://portal.example/languages/',
     authenticated: false, version: 'test', assetVersion: 'test', appName: 'Tenant Jornada365', brand: 'Jornada 365', tenancy: 'multi',
     logoutUrl: 'https://portal.example/auth/logout', loginUrl: 'https://portal.example/auth/login', creator: { name: 'X', url: 'https://example.com' },
     privacy: { auditDays: 30, jobTtlMinutes: 15 }, setup: { can: false }, permissions: [],
@@ -48,9 +51,9 @@ function boot({ lang = 'pt-BR', fetch, config = {}, scripts = ['core', 'xlsx', '
     vm.runInThisContext(code, { filename: name + '.js' });
   }
   const inside = globalThis.__inside || {};
-  if (inside.App) inside.App.me = account();
+  if (inside.App && !config.authenticated) inside.App.me = account(); // a signed-in boot reads /me
   globalThis.J365TP.authenticated = true;
-  return { ...inside, J: globalThis.J365, root, document: dom.document, Event: dom.Evt };
+  return { ...inside, J: globalThis.J365, root, document: dom.document, Event: dom.Evt, watch(fn) { watcher = fn; } };
 }
 
 const wait = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -58,4 +61,4 @@ const text = (el) => el.textContent.replace(/\s+/g, ' ').trim();
 /** What the browser gets from the REST API. */
 const answer = (status, body, headers = {}) => ({ ok: status >= 200 && status < 300, status, headers: { get: (k) => headers[k] ?? null }, json: async () => body });
 
-module.exports = { boot, wait, text, answer, read, dictionary, dom, PLUGIN };
+module.exports = { boot, account, wait, text, answer, read, dictionary, dom, PLUGIN };

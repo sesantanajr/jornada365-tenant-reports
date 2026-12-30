@@ -13,7 +13,11 @@
   /* "Inativo 120d · Convidado" → translated parts. */
   const reason = (txt) => String(txt || '').split(' · ').map((x) => { const m = x.match(/^Inativo (\d+)d$/); return m ? t('Inativo {n}d', { n: m[1] }) : t(x); }).join(' · ');
   const bool = (v, okTrue = true) => v === null || v === undefined ? badge('—') : v ? badge('Sim', okTrue ? 'ok' : 'danger') : badge('Não', okTrue ? 'danger' : 'ok');
-  const list = (arr, max = 3) => { arr = arr || []; if (!arr.length) return '—'; const s = arr.slice(0, max).map((x) => t(String(x))).join(', '); return arr.length > max ? s + ` (+${arr.length - max})` : s; };
+  const list = (arr, max = 3, show = (x) => t(String(x))) => { arr = arr || []; if (!arr.length) return '—'; const s = arr.slice(0, max).map(show).join(', '); return arr.length > max ? s + ` (+${arr.length - max})` : s; };
+  /** Data that belongs to the tenant is shown as it is, even when it matches a UI translation. */
+  const own = (v) => raw((Array.isArray(v) ? v.join(', ') : String(v ?? '')) || '—');
+  /** "Grupo: Finance": the label belongs to the portal and the name to the organization. */
+  const labelled = (s) => { const at = s.indexOf(': '); return at < 0 ? t(s) : t(s.slice(0, at + 1)) + ' ' + s.slice(at + 2); };
   const alert = (msg) => toast(t(String(msg)), 'danger', 6000);
   /** 1536 → "1,5 KB" (binary units, like the Microsoft admin centers). */
   const byteFormats = new Map();
@@ -217,7 +221,8 @@
   }
   const textOf = (v) => (v instanceof Node ? v.textContent.trim() : t(String(v ?? '')));
   // Directory names and identifiers belong to the tenant, even when they match a UI translation.
-  const verbatimColumn = (key) => /^(?:id|upn|mail|name|displayName|company|department|jobTitle|domain|owner|ownerUpn|user|primaryUser|publisher|manufacturer|model|serial|url|ip|notes|policy|setting|instance|description|app_name|.*Id)$/.test(key || '');
+  const verbatimColumn = (key) => /^(?:id|upn|mail|name|displayName|company|department|jobTitle|domain|owner|ownerUpn|user|primaryUser|publisher|manufacturer|model|serial|url|ip|notes|policy|setting|instance|description|app_name|appName|groupName|category|enrollmentProfile|via|client|app|from|rule|deviceFilter|(?:include|exclude)(?:Users|Groups|Apps)|locations(?:Inc|Exc)|.*Id)$/.test(key || '');
+  const cellText = (key, v) => (verbatimColumn(key) ? String(v) : t(String(v)));
   /** Value as it goes to a cell: numbers stay numbers, ISO dates become Excel dates, the rest translated text. */
   function cellOf(v, key) {
     if (v === null || v === undefined || v === '' || v === '—') return { v: null, k: '' };
@@ -912,6 +917,10 @@
   /* ------------------------------------------------------------- table */
   /* select: { set: Set, id: (r) => key, can: (r) => bool, why: (r) => tooltip, onChange: () => void } */
   const searchText = (value) => String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  const isoMoment = /^\d{4}-\d{2}-\d{2}(?:T|$)/;
+  /* A language switch draws the screen again. Its tables reopen as the reader left them. */
+  let reopening = null;
+  const keepTables = () => { reopening = new Map([...root.querySelectorAll('.dt')].flatMap((el) => (el.snapshot ? [el.snapshot()] : []))); };
 
   function DataTable({ rows, columns, filters = [], facets = [], segments = null, searchKeys, name, pageSize = 50, onRowClick, emptyText = 'Nenhum registro.', compact = false, select = null, onDraw = null, sheet = '' }) {
     filters = (filters || []).filter(Boolean); // views may pass conditional filters as null
@@ -981,10 +990,10 @@
     wrap.append(...(segBar ? [segBar] : []), toolbar, ...(facetBar ? [facetBar] : []), chips, tablewrap, emptyState, pager);
 
     const keys = searchKeys || columns.map((c) => c.key).filter(Boolean);
-    const searchable = keys.map(key => ({ key, value: columns.find(col => col.key === key)?.value }));
+    const searchable = keys.map((key) => columns.find((col) => col.key === key) || { key });
     const segItem = () => (segments ? segments.items.find((x) => x.id === state.seg) : null);
     function base() { const sg = segItem(); return sg && sg.fn ? rows.filter(sg.fn) : rows; }
-    // Search matches the raw value and its translation ("Híbrido" and "Hybrid").
+    // Search matches what the reader sees (label, translation, localized date) and the raw value behind it.
     // Build localized search terms only when needed. Reuse common labels across large inventories.
     const terms = new Map();
     function hay(value) {
@@ -992,10 +1001,20 @@
       if (value == null || typeof value === 'object' || value === '') return '';
       const key = String(value);
       if (terms.has(key)) return terms.get(key);
+      if (isoMoment.test(key)) return key.toLowerCase();
       const translated = t(key);
       const term = searchText(translated === key ? key : key + ' ' + translated);
       if (terms.size < 2048 && key.length < 96) terms.set(key, term);
       return term;
+    }
+    /** Visits the texts of a cell (raw, shown, exported) until one of them satisfies the test. */
+    function cellSome(col, row, test) {
+      const own = row[col.key];
+      if (own !== null && own !== undefined && typeof own !== 'boolean' && test(hay(own))) return true;
+      const value = col.value ? col.value(row) : own;
+      if (value !== own && typeof value !== 'boolean' && test(hay(value))) return true;
+      const out = col.export ? col.export(row) : own;
+      return out !== own && out !== value && typeof out !== 'boolean' && test(hay(out));
     }
     let indexed = new WeakMap(), indexChars = 0, nextRow = 0, indexPending = false, lastSearch = null;
     // Index only after the reader enters search. Small idle slices keep typing and scrolling responsive.
@@ -1007,12 +1026,9 @@
         if (!wrap.isConnected) return;
         const until = performance.now() + 5;
         while (nextRow < rows.length && indexChars < 8000000 && performance.now() < until) {
-          const row = rows[nextRow++], values = [];
-          for (const col of searchable) {
-            values.push(hay(row[col.key]));
-            if (typeof col.value === 'function') values.push(hay(col.value(row)));
-          }
-          const text = values.join('\u0000');
+          const row = rows[nextRow++];
+          let text = '';
+          for (const col of searchable) cellSome(col, row, (term) => { text += term + '\u0000'; return false; });
           indexed.set(row, text);
           indexChars += text.length;
         }
@@ -1023,15 +1039,19 @@
     }
     search.addEventListener('focus', warmIndex);
     search.addEventListener('input', warmIndex);
+    // Formatting a date for every row is slow, so it waits for something like "28/12".
+    const dateQuery = () => /^\d{1,2}\/[\d/]*$/.test(state.q);
+    const showsDate = (row) => shown.some((col) => isoMoment.test(row[col.key] || '') && fmtDay(row[col.key]).includes(state.q));
     function matchesText(row) {
       const known = indexed.get(row);
+      if (dateQuery() && showsDate(row)) return true;
       if (known !== undefined) return known.includes(state.q);
-      return searchable.some(col =>
-        hay(row[col.key]).includes(state.q) || (typeof col.value === 'function' && hay(col.value(row)).includes(state.q)));
+      const found = (term) => term.includes(state.q);
+      return searchable.some((col) => cellSome(col, row, found));
     }
     function baseMatches() {
       // A longer query can only narrow the previous result within the same segment and chip.
-      const scope = JSON.stringify([state.seg, state.filter, state.match?.key, state.match?.value, rows.length]);
+      const scope = JSON.stringify([state.seg, state.filter, state.match?.key, state.match?.value, rows.length, dateQuery()]);
       if (state.q && lastSearch?.scope === scope && state.q.startsWith(lastSearch.q)) {
         if (state.q !== lastSearch.q) lastSearch = { scope, q: state.q, rows: lastSearch.rows.filter(matchesText) };
         return lastSearch.rows;
@@ -1046,6 +1066,12 @@
       }
       return out;
     }
+    const collator = new Intl.Collator(CFG.intl || 'pt-BR', { numeric: true, sensitivity: 'base' });
+    function compare(x, y) {
+      if (typeof x !== 'string' || typeof y !== 'string') return x < y ? -1 : x > y ? 1 : 0;
+      if (isoMoment.test(x) && isoMoment.test(y)) return x < y ? -1 : x > y ? 1 : 0;
+      return collator.compare(x, y);
+    }
     const facetValue = (row, key) => String(row[key] ?? '');
     function matchesFacets(row, except) {
       for (const [key, value] of selectedFacets) if (key !== except && facetValue(row, key) !== value) return false;
@@ -1055,13 +1081,17 @@
       let out = selectedFacets.size ? pool.filter((row) => matchesFacets(row)) : pool;
       if (state.sort) {
         const col = columns.find((c) => c.key === state.sort);
-        const val = (r) => (col.sortValue ? col.sortValue(r) : (col.value ? col.value(r) : r[col.key]));
+        const val = (r) => {
+          const v = col.sortValue ? col.sortValue(r) : (col.value ? col.value(r) : r[col.key]);
+          if (Array.isArray(v)) return v.map((x) => cellText(col.key, x)).join(', ');
+          return typeof v === 'string' && v && !isoMoment.test(v) ? cellText(col.key, v) : v;
+        };
         const empty = (value) => value === null || value === undefined || value === '';
         out = out.map((row) => ({ row, value: val(row) })).sort(({ value: x }, { value: y }) => {
           if (x === y || (empty(x) && empty(y))) return 0;
           if (empty(x)) return 1;
           if (empty(y)) return -1;
-          return (x > y ? 1 : -1) * state.dir;
+          return compare(x, y) * state.dir;
         }).map(({ row }) => row);
       }
       return out;
@@ -1081,7 +1111,7 @@
         }
         const active = selectedFacets.get(key);
         if (active !== undefined && !counts.has(active)) counts.set(active, 0);
-        const values = [...counts.keys()].sort(new Intl.Collator(CFG.intl || 'pt-BR', { numeric: true }).compare);
+        const values = [...counts.keys()].sort(collator.compare);
         input.replaceChildren(h('option', { value: '' }, 'Todas'), ...values.map((v) =>
           h('option', { value: '=' + v }, raw((v || t('Não informado')) + ' (' + num(counts.get(v)) + ')'))));
         input.value = active === undefined ? '' : '=' + active;
@@ -1114,6 +1144,26 @@
         } }, t(f.label), h('span', { class: 'chip-n' }, raw(num(n)))));
       }
     }
+    /** The numbers outside the table count every row: opening one of them starts from a clean table. */
+    function clearCriteria() {
+      clearTimeout(qTimer);
+      state.q = ''; search.value = ''; state.match = null; state.filter = null; state.page = 0;
+      selectedFacets.clear();
+      if (segments && state.seg !== 'all' && segments.items.some((s) => s.id === 'all')) {
+        state.seg = 'all';
+        segments.onChange?.('all');
+      }
+    }
+    const open = () => { draw(); wrap.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+    const drawn = (data) => { if (onDraw) { try { onDraw(data); } catch (e) { /* the caller's widget is gone */ } } };
+    let paintSelection = () => {};
+    /** A tick changes only the counters around the rows: the table stays where the reader left it. */
+    function ticked(row, data) {
+      const f = filters.find((x) => x.id === state.filter);
+      if (f?.fn && !f.fn(row)) draw();
+      else { drawChips(); paintSelection(); drawn(data); }
+      select.onChange?.();
+    }
     function draw(updateOptions = true) {
       if (updateOptions) {
         drawSegs();
@@ -1129,9 +1179,22 @@
       let selTh = null;
       if (select) {
         const pool = data.filter((r) => select.can(r));
-        const on = pool.filter((r) => select.set.has(select.id(r))).length;
-        const all = h('input', { type: 'checkbox', 'aria-label': 'Selecionar todos os resultados', title: t('Selecionar todos os resultados ({n})', { n: num(pool.length) }), disabled: !pool.length, checked: pool.length > 0 && on === pool.length, onclick: (e) => { e.stopPropagation(); const add = on !== pool.length; for (const r of pool) { if (add) select.set.add(select.id(r)); else select.set.delete(select.id(r)); } draw(); if (select.onChange) select.onChange(); } });
-        all.indeterminate = on > 0 && on < pool.length;
+        const all = h('input', { type: 'checkbox', 'aria-label': 'Selecionar todos os resultados', title: t('Selecionar todos os resultados ({n})', { n: num(pool.length) }), disabled: !pool.length, onclick: (e) => {
+          e.stopPropagation();
+          const add = pool.some((r) => !select.set.has(select.id(r)));
+          for (const r of pool) { if (add) select.set.add(select.id(r)); else select.set.delete(select.id(r)); }
+          const top = tablewrap.scrollTop;
+          draw();
+          tablewrap.scrollTop = top;
+          tablewrap.querySelector('thead input')?.focus({ preventScroll: true });
+          select.onChange?.();
+        } });
+        paintSelection = () => {
+          const on = pool.filter((r) => select.set.has(select.id(r))).length;
+          all.checked = pool.length > 0 && on === pool.length;
+          all.indeterminate = on > 0 && on < pool.length;
+        };
+        paintSelection();
         selTh = h('th', { class: 'sel' }, all);
       }
       const headings = shown.map((c, index) => {
@@ -1153,17 +1216,7 @@
       emptyState.hidden = slice.length > 0;
       if (!slice.length) {
         const filtered = rows.length > 0 && (state.q || state.filter || state.match || state.seg !== 'all' || selectedFacets.size);
-        const reset = () => {
-          clearTimeout(qTimer);
-          state.q = ''; search.value = ''; state.match = null; state.filter = null; state.page = 0;
-          selectedFacets.clear();
-          if (segments && state.seg !== 'all' && segments.items.some((s) => s.id === 'all')) {
-            state.seg = 'all';
-            segments.onChange?.('all');
-          }
-          draw();
-          search.focus();
-        };
+        const reset = () => { clearCriteria(); draw(); search.focus(); };
         emptyState.append(h('p', null, filtered ? 'Nenhum resultado para os filtros atuais.' : emptyText));
         if (filtered) emptyState.append(h('button', { class: 'btn sm', type: 'button', onclick: reset }, 'Limpar filtros'));
       }
@@ -1172,12 +1225,12 @@
         if (select) {
           const ok = select.can(r), key = select.id(r);
           if (ok && select.set.has(key)) tr.classList.add('selected');
-          tr.append(h('td', { class: 'sel', onclick: (e) => e.stopPropagation() }, h('input', { type: 'checkbox', 'aria-label': 'Selecionar', disabled: !ok, title: ok ? null : (select.why ? select.why(r) : null), checked: ok && select.set.has(key), onchange: (e) => { if (e.target.checked) select.set.add(key); else select.set.delete(key); tr.classList.toggle('selected', e.target.checked); draw(); if (select.onChange) select.onChange(); } })));
+          tr.append(h('td', { class: 'sel', onclick: (e) => e.stopPropagation() }, h('input', { type: 'checkbox', 'aria-label': 'Selecionar', disabled: !ok, title: ok ? null : (select.why ? select.why(r) : null), checked: ok && select.set.has(key), onchange: (e) => { if (e.target.checked) select.set.add(key); else select.set.delete(key); tr.classList.toggle('selected', e.target.checked); ticked(r, data); } })));
         }
         for (const c of shown) {
           const td = h('td', { class: c.wrap ? 'wrap' : '' });
           const v = c.render ? c.render(r) : (c.value ? c.value(r) : r[c.key]);
-          if (v instanceof Node) td.append(v); else { td.textContent = v === null || v === undefined || v === '' ? '—' : (Array.isArray(v) ? v.map((x) => t(String(x))).join(', ') : t(String(v))); td.title = td.textContent; }
+          if (v instanceof Node) td.append(v); else { td.textContent = v === null || v === undefined || v === '' ? '—' : (Array.isArray(v) ? v.map((x) => cellText(c.key, x)).join(', ') : cellText(c.key, v)); td.title = td.textContent; }
           tr.append(td);
         }
         tbody.append(tr);
@@ -1190,15 +1243,22 @@
       tablewrap.scrollLeft = horizontalOffset;
       tablewrap.scrollTop = 0;
       pager.innerHTML = '';
+      const turn = (step) => {
+        state.page += step;
+        draw(false);
+        const [back, next] = pager.querySelectorAll('button');
+        const target = step > 0 ? (next.disabled ? back : next) : (back.disabled ? next : back);
+        target.focus({ preventScroll: true });
+      };
       pager.append(
         h('span', null, t('Página {a} de {b}', { a: state.page + 1, b: pages })),
         h('div', { class: 'pager-actions' },
           h('select', { class: 'j365-input', 'aria-label': 'Linhas por página', onchange: (e) => { state.pageSize = +e.target.value; state.page = 0; draw(); pager.querySelector('select')?.focus({ preventScroll: true }); } }, ...pageSizes.map((n) => h('option', { value: n, selected: n === state.pageSize }, t('{n}/página', { n })))),
-          h('button', { class: 'btn sm', disabled: state.page === 0, onclick: () => { state.page--; draw(false); } }, '‹ Anterior'),
-          h('button', { class: 'btn sm', disabled: state.page >= pages - 1, onclick: () => { state.page++; draw(false); } }, 'Próxima ›')
+          h('button', { class: 'btn sm', type: 'button', disabled: state.page === 0, onclick: () => turn(-1) }, '‹ Anterior'),
+          h('button', { class: 'btn sm', type: 'button', disabled: state.page >= pages - 1, onclick: () => turn(1) }, 'Próxima ›')
         )
       );
-      if (onDraw) { try { onDraw(data); } catch (e) { /* the caller's widget is gone */ } }
+      drawn(data);
     }
     /** Human description of what the table shows right now (goes into the Excel file). */
     function describe() {
@@ -1214,9 +1274,18 @@
       if (state.q) parts.push(t('Pesquisa') + ': "' + state.q + '"');
       return parts.length ? parts.join(' · ') : t('Todos os registros');
     }
+    const left = reopening?.get(name);
+    if (left) {
+      reopening.delete(name);
+      Object.assign(state, left.state);
+      search.value = left.text;
+      selectedFacets.clear();
+      for (const [key, value] of left.facets) selectedFacets.set(key, value);
+    }
     draw();
     TABLE_DATA.set(wrap, { rows, columns, name, sheet: sheet ? t(sheet) : '', current: () => current() });
-    wrap.setFilter = (id) => { state.filter = id; state.page = 0; draw(); wrap.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+    wrap.snapshot = () => [name, { state: { ...state }, text: search.value, facets: [...selectedFacets] }];
+    wrap.setFilter = (id) => { clearCriteria(); state.filter = id; open(); };
     wrap.currentRows = () => current();
     wrap.redraw = () => {
       indexed = new WeakMap();
@@ -1227,15 +1296,9 @@
       draw();
       if (state.q) warmIndex();
     };
-    wrap.setSegment = (id) => { state.seg = id; state.page = 0; if (segments && segments.onChange) segments.onChange(id); draw(); wrap.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
-    wrap.setMatch = (key, value, label) => {
-      state.match = { key, value, label: String(label ?? value) };
-      clearTimeout(qTimer);
-      state.filter = null; state.q = ''; search.value = ''; state.page = 0;
-      if (segments && state.seg !== 'all' && segments.items.some((x) => x.id === 'all')) { state.seg = 'all'; if (segments.onChange) segments.onChange('all'); }
-      draw(); wrap.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    };
-    wrap.setSearch = (q) => { clearTimeout(qTimer); state.q = searchText(q); search.value = q || ''; state.page = 0; draw(); wrap.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+    wrap.setSegment = (id) => { clearCriteria(); state.seg = id; segments?.onChange?.(id); open(); };
+    wrap.setMatch = (key, value, label) => { clearCriteria(); state.match = { key, value, label: String(label ?? value) }; open(); };
+    wrap.setSearch = (q) => { clearCriteria(); state.q = searchText(q); search.value = q || ''; open(); };
     return wrap;
   }
 
@@ -1253,8 +1316,8 @@
       // NaN/Infinity (e.g. a sum over fields a partial payload does not carry) count as missing, never as "NaN".
       const missing = k.value === null || k.value === undefined || k.value === '' || (typeof k.value === 'number' && !isFinite(k.value));
       const numeric = !missing && !isNaN(Number(k.value));
-      // Share of a total ("12% do total") when the view says what the total is.
-      const share = numeric && +k.of > 0 ? h('span', { class: 'kpi-of' }, raw(t(k.ofText || '{p} do total', { p: fmtPct(pctOf(Number(k.value), +k.of)) }))) : null;
+      // Share of a total ("12% do total") when the view says what the total is, or a note about the number.
+      const share = k.note && !missing ? h('span', { class: 'kpi-of' }, raw(k.note)) : numeric && +k.of > 0 ? h('span', { class: 'kpi-of' }, raw(t(k.ofText || '{p} do total', { p: fmtPct(pctOf(Number(k.value), +k.of)) }))) : null;
       // Labels may break after "/" ("Enterprise/Education") instead of in the middle of a word.
       const el = h(k.onclick ? 'button' : 'div', { class: 'kpi ' + (missing ? 'unavailable' : k.cls || '') + (k.onclick ? ' link' : ''), type: k.onclick ? 'button' : null, onclick: k.onclick || null, title: k.title || (missing ? 'Não disponível' : null), style: `--i:${i}` },
         h('span', { class: 'l' }, h('i', { class: 'kdot', 'aria-hidden': 'true' }), h('span', null, raw(t(k.label).replace(/\//g, '/\u200b')))), v, share);
@@ -1660,9 +1723,9 @@
     const header = h('header', { class: 'app-header' },
       h('div', { class: 'tenant-block' },
         menuButton,
-        h('div', { class: 'tenant-identity' }, tenantAvatar,
-          h('div', { class: 'tenant-txt' }, h('div', { class: 'tenant-name', title: ten.name || ten.domain || ten.id }, raw(ten.name || ten.domain || ten.id)),
-            h('div', { class: 'tenant-meta', title: ten.id }, raw(ten.domain || ten.id))))),
+        h('div', { class: 'tenant-identity', title: ten.id }, tenantAvatar,
+          h('div', { class: 'tenant-txt' }, h('div', { class: 'tenant-name' }, raw(ten.name || ten.domain || ten.id)),
+            ten.name && ten.domain && ten.name.toLowerCase() !== ten.domain.toLowerCase() ? h('div', { class: 'tenant-meta' }, raw(ten.domain)) : null))),
       h('div', { class: 'head-tools' },
         h('button', { class: 'btn sm hdr-xl', type: 'button', onclick: executiveDialog, title: t('Excel pronto para a diretoria: indicadores, gráficos, destaques e planilhas com filtros de cada área — montado no seu navegador.') }, icon('sheet'), h('span', null, 'Excel executivo')),
         langSwitch(), themeToggle(),
@@ -1763,6 +1826,7 @@
     const go = (v, keepScroll = false, replace = false) => {
       App.onReportSettled = null;
       if (!avail.includes(v)) v = avail.includes('overview') ? 'overview' : 'activity';
+      if (v !== App.view) { reopening = null; J.closeDialogs(); } // a dialog belongs to the screen that opened it
       App.view = v;
       for (const b of side.querySelectorAll('.side-link')) { const on = b.dataset.v === v; b.classList.toggle('active', on); if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }
       content.innerHTML = '';
@@ -1807,6 +1871,7 @@
     if (location.hash === '#identityscore') rememberIdentityScore();
     App.detachMenu?.();
     App.go = null;
+    J.closeDialogs(); // they show data of the session that ended
     resetReportSession();
     App.me = null;
     if (window.J365Landing) window.J365Landing.render(root, message);
@@ -2133,9 +2198,10 @@
     const available = App.me?.reports || [];
     const sources = p.sources || {}, licenses = p.licenses || [];
     const go = view => available.includes(view) ? () => App.go(view) : undefined;
-    box.append(overviewCharts(c, licenses, sources, available));
+    // Conditional Access that protects nobody: every policy is off or only reports.
+    const unprotected = c.caEnabled === 0 && p.securityDefaults !== true;
     const group = (title, ic, items) => h('section', { class: 'kgroup' }, h('h3', null, icon(ic), h('span', null, title)), kpis(items));
-    box.append(h('div', { class: 'kgroups' },
+    const numbers = h('div', { class: 'kgroups' },
       group('Identidade', 'users', [
         { label: 'Usuários', value: c.users, onclick: go('identity') },
         { label: 'Convidados', value: c.guests, of: c.users, onclick: go('guests') },
@@ -2148,11 +2214,11 @@
       ]),
       group('Segurança e aplicativos', 'shield', [
         { label: 'Políticas CA', value: c.caTotal, onclick: go('ca') },
-        { label: 'CA ativas', value: c.caEnabled, cls: 'ok', of: c.caTotal, ofText: '{p} das políticas', onclick: go('ca') },
+        { label: 'CA ativas', value: c.caEnabled, cls: c.caEnabled ? 'ok' : unprotected ? 'danger' : '', of: c.caTotal, ofText: '{p} das políticas', onclick: go('ca') },
         { label: 'CA somente relatório', value: c.caReportOnly, cls: 'warn', onclick: go('ca') },
         { label: 'App registrations', value: c.apps, onclick: go('appsec') },
         { label: 'Service principals', value: c.sps, onclick: go('appsec') },
-      ])));
+      ]));
 
     // Highlights computed from the overview itself (no extra Graph calls).
     const notes = [];
@@ -2169,10 +2235,17 @@
     if (over.length) notes.push(['danger', t('Revise os produtos com mais atribuições que licenças habilitadas ({n}).', { n: over.length }), go('licensing')]);
     if (full.length) notes.push(['warn', t('Revise os produtos com pelo menos 95% das licenças atribuídas ({n}).', { n: full.length }), go('licensing')]);
     if (idle.length) notes.push(['warn', t('{n} licença(s) paga(s) sem nenhum usuário atribuído.', { n: idle.length }), go('licensing')]);
-    if (c.caReportOnly) notes.push(['info', t('{n} política(s) em modo somente relatório. Revise os resultados da simulação antes de decidir pela ativação.', { n: c.caReportOnly }), go('ca')]);
-    if (c.caTotal === 0) notes.push(['danger', t('Nenhuma política de Acesso Condicional foi retornada. Confira os padrões de segurança e a estratégia de MFA do tenant.'), go('authpolicies')]);
+    const renewals = p.renewals || [];
+    if (renewals.length) notes.push(['warn', t('{n} assinatura(s) ou avaliação(ões) chegam ao fim do período nos próximos 30 dias. A primeira é {s}, em {d} dia(s).', { n: num(renewals.length), s: renewals[0].name, d: num(renewals[0].days) }), go('licensing')]);
+    if (unprotected) {
+      const off = p.securityDefaults === false ? ' ' + t('Os padrões de segurança também estão desativados.') : ' ' + t('Confira os padrões de segurança e a estratégia de MFA do tenant.');
+      notes.push(['danger', (c.caTotal === 0 ? t('O tenant não tem políticas de Acesso Condicional.')
+        : t('Nenhuma política de Acesso Condicional está em vigor: {n} só registram o que fariam, sem exigir MFA nem bloquear acessos.', { n: num(c.caReportOnly) })) + off, go(c.caTotal === 0 ? 'authpolicies' : 'ca')]);
+    } else if (c.caReportOnly) notes.push(['info', t('{n} política(s) em modo somente relatório. Revise os resultados da simulação antes de decidir pela ativação.', { n: c.caReportOnly }), go('ca')]);
     if (!notes.length) notes.push(['info', t('As contagens disponíveis não acionaram os critérios de atenção desta visão.')]);
-    box.append(insightList(notes.map(([tone, text, go]) => ({ tone, text, act: go ? ['Ver relatório', go] : null })), 'Pontos de atenção'));
+    notes.sort((a, b) => SEVERITY[a[0]] - SEVERITY[b[0]]);
+    box.append(insightList(notes.map(([tone, text, go]) => ({ tone, text, act: go ? ['Ver relatório', go] : null })), 'Pontos de atenção'),
+      overviewCharts(c, licenses, sources, available), numbers);
 
     const sourceNames = { organization: 'Organização', directory: 'Diretório Microsoft Entra', ca: 'Acesso Condicional', intune: 'Intune', licenses: 'Licenças' };
     const statuses = { ok: 'Consultado', partial: 'Parcial', unavailable: 'Indisponível' };
@@ -2184,13 +2257,12 @@
         { key: 'source', label: 'Fonte' }, { key: 'status', label: 'Estado' }, { key: 'checked', label: 'Consultado em' }] });
       box.append(section);
     }
-    const KIND_BADGE = { free: ['Gratuita', 'ok'], trial: ['Avaliação', 'warn'], nonseat: ['Não por usuário', ''] };
     box.append(h('div', { class: 'grid2 two' },
-      h('div', { class: 'panel' }, h('h3', null, 'Organização'), kv([['Nome', raw(o.name || '—')], ['Tenant ID', h('span', { class: 'mono-val' }, raw(o.id || '—'))], ['País', raw(o.country || '—')], ['Criado em', fmtDay(o.created)], ['Tipo', raw(o.tenantType || '—')], ['Sincronização AD', o.adSync == null ? '—' : o.adSync ? t('Sim — último sync {s}', { s: fmtDate(o.adLastSync) }) : t('Não (cloud-only)')]])),
+      h('div', { class: 'panel' }, h('h3', null, 'Organização'), kv([['Nome', own(o.name)], ['Tenant ID', h('span', { class: 'mono-val' }, own(o.id))], ['País', own(o.country)], ['Criado em', fmtDay(o.created)], ['Tipo', own(o.tenantType)], ['Sincronização AD', o.adSync == null ? '—' : o.adSync ? t('Sim — último sync {s}', { s: fmtDate(o.adLastSync) }) : t('Não (cloud-only)')]])),
       h('div', { class: 'panel' }, h('h3', null, 'Domínios verificados'), p.domains?.length ? h('ul', { class: 'list' }, ...p.domains.map((d) => h('li', null, raw(d.name), d.default ? ' ' : '', d.default ? badge('padrão', 'info') : null))) : h('p', { class: 'muted' }, sources.organization?.status === 'ok' ? 'Nenhum domínio foi retornado.' : 'Indisponível.')),
       h('div', { class: 'panel span2' }, h('h3', null, 'Licenças'), DataTable({ rows: licenses, name: 'licencas-visao-geral', sheet: 'Produtos do tenant', compact: true,
         emptyText: sources.licenses?.status === 'unavailable' ? 'Indisponível.' : 'Nenhum produto foi retornado.', columns: [
-          { key: 'sku', label: 'Produto', render: l => h('div', null, product(l.sku, l.part), KIND_BADGE[l.kind] ? badge(...KIND_BADGE[l.kind]) : null) },
+          { key: 'sku', label: 'Produto', render: l => h('div', null, product(l.sku, l.part), l.kind && l.kind !== 'paid' && KIND[l.kind] ? badge(...KIND[l.kind]) : null) },
           { key: 'part', label: 'SKU', exportOnly: true }, { key: 'consumed', label: 'Atribuídas' }, { key: 'enabled', label: 'Habilitadas' },
           { key: 'occupancy', label: 'Atribuição (%)', render: l => (l.kind || 'paid') === 'paid' && overviewNumber(l.consumed) && l.enabled > 0
             ? meter(Math.round(100 * l.consumed / l.enabled), l.consumed > l.enabled ? 'danger' : l.consumed / l.enabled >= 0.95 ? 'warn' : 'ok') : '—',
@@ -2210,18 +2282,23 @@
     } }); };
 
   /* Identity */
+  /** Active roles, then the ones the account can activate in PIM. */
+  const rolesOf = (r) => [...(r.adminRoles || []), ...(r.eligibleRoles || []).map((x) => t('{s} (elegível)', { s: x }))];
+  const rolesCell = (r) => (rolesOf(r).length ? badge(raw(list(rolesOf(r), 2, String)), r.adminRoles?.length ? 'danger' : 'warn') : '—');
+  /** "Never" is a finding only when Microsoft reports sign-ins for the tenant and the account is not new. */
+  const daysWithout = (r) => (r.siaUnknown ? '—' : r.daysSinceSignIn ?? badge('nunca', r.daysSinceCreated != null && r.daysSinceCreated < 30 ? '' : 'danger'));
   const identityColumns = [
     { key: 'displayName', label: 'Nome' }, { key: 'upn', label: 'UPN' },
     { key: 'userType', label: 'Tipo', render: (r) => badge(r.userType === 'Guest' ? 'Convidado' : 'Membro', r.userType === 'Guest' ? 'warn' : 'info') },
     { key: 'enabled', label: 'Ativo', render: (r) => bool(r.enabled) },
     { key: 'source', label: 'Origem' },
     { key: 'lastSignIn', label: 'Último login', render: (r) => fmtDate(r.lastSignIn), export: (r) => r.lastSignIn },
-    { key: 'daysSinceSignIn', label: 'Dias sem login', render: (r) => (r.siaUnknown ? '—' : r.daysSinceSignIn === null ? badge('nunca', 'danger') : r.daysSinceSignIn) },
+    { key: 'daysSinceSignIn', label: 'Dias sem login', render: daysWithout },
     { key: 'signInState', label: 'Situação do login', exportOnly: true, export: (r) => signInState(r) },
     { key: 'licensed', label: 'Licenciado', render: (r) => bool(r.licensed) },
     { key: 'licenses', label: 'Licenças', render: (r) => r.licenses?.length ? raw(r.licenses.length > 2 ? r.licenses.slice(0, 2).join(', ') + ` (+${r.licenses.length - 2})` : r.licenses.join(', ')) : '—', wrap: true },
     { key: 'licenseCodes', label: 'Códigos das licenças (skuPartNumber)', exportOnly: true },
-    { key: 'adminRoles', label: 'Funções admin', render: (r) => r.adminRoles?.length ? badge(list(r.adminRoles, 2), 'danger') : '—', wrap: true },
+    { key: 'adminRoles', label: 'Funções admin', render: rolesCell, export: rolesOf, wrap: true },
     { key: 'department', label: 'Departamento' }, { key: 'jobTitle', label: 'Cargo' },
     { key: 'created', label: 'Criado em', render: (r) => fmtDay(r.created), export: (r) => r.created },
     { key: 'pwdChanged', label: 'Senha alterada', render: (r) => fmtDay(r.pwdChanged), export: (r) => r.pwdChanged },
@@ -2234,7 +2311,7 @@
     { key: 'lastSync', label: 'Último sync do AD', exportOnly: true, export: (r) => r.lastSync },
     { key: 'id', label: 'Object ID', exportOnly: true },
   ];
-  const userDetail = (r) => modal(r.displayName || r.upn, kv([['UPN', r.upn], ['E-mail', r.mail], ['Object ID', r.id], ['Tipo', r.userType], ['Ativo', yesNo(r.enabled)], ['Origem', r.source], ['Criado em', fmtDate(r.created)], ['Último login (qualquer)', fmtDate(r.lastSignIn)], ['Último login interativo', fmtDate(r.lastInteractive)], ['Último login não interativo', fmtDate(r.lastNonInteractive)], ['Dias sem login', r.daysSinceSignIn ?? 'nunca'], ['Licenças', r.licenses?.length ? raw(r.licenses.join(', ')) : '—'], ['Funções administrativas', r.adminRoles], ['Departamento', r.department], ['Cargo', r.jobTitle], ['Empresa', r.company], ['Localização de uso', r.usageLocation], ['Senha alterada em', fmtDate(r.pwdChanged)], ['Estado do convite', r.guestState]]));
+  const userDetail = (r) => modal(r.displayName || r.upn, kv([['UPN', own(r.upn)], ['E-mail', own(r.mail)], ['Object ID', own(r.id)], ['Tipo', r.userType], ['Ativo', yesNo(r.enabled)], ['Origem', r.source], ['Criado em', fmtDate(r.created)], ['Último login (qualquer)', fmtDate(r.lastSignIn)], ['Último login interativo', fmtDate(r.lastInteractive)], ['Último login não interativo', fmtDate(r.lastNonInteractive)], ['Dias sem login', daysWithout(r)], ['Licenças', own(r.licenses)], ['Funções administrativas', own(rolesOf(r))], ['Departamento', own(r.department)], ['Cargo', own(r.jobTitle)], ['Empresa', own(r.company)], ['Localização de uso', own(r.usageLocation)], ['Senha alterada em', fmtDate(r.pwdChanged)], ['Estado do convite', r.guestState]]));
 
   views.identity = () => reportPanel('identity', {}, 'Identidade — usuários', (p) => {
     const s = p.summary, box = h('div'), sia = !!p._meta.premium;
@@ -2244,7 +2321,7 @@
       { id: 'enabled', label: 'Ativos', fn: (r) => r.enabled }, { id: 'disabled', label: 'Desabilitados', fn: (r) => !r.enabled },
       { id: 'guests', label: 'Convidados', fn: (r) => r.userType === 'Guest' }, { id: 'synced', label: 'AD sincronizados', fn: (r) => r.source !== 'Cloud-only' }, { id: 'cloud', label: 'Cloud-only', fn: (r) => r.source === 'Cloud-only' },
       { id: 'licensed', label: 'Licenciados', fn: (r) => r.licensed }, { id: 'unlicensed', label: 'Sem licença', fn: (r) => !r.licensed },
-      { id: 'admins', label: 'Administradores', fn: (r) => r.adminRoles?.length }, sia ? { id: 'never', label: 'Nunca logaram', fn: (r) => !r.lastSignIn, default: App.params.identityFilter === 'never' } : null,
+      { id: 'admins', label: 'Administradores', fn: (r) => rolesOf(r).length }, sia ? { id: 'never', label: 'Nunca logaram', fn: (r) => !r.lastSignIn, default: App.params.identityFilter === 'never' } : null,
       { id: 'disabledLicensed', label: 'Desabilitados c/ licença', fn: (r) => !r.enabled && r.licensed },
     ] });
     box.append(kpis([
@@ -2283,7 +2360,7 @@
   /** What to do with an inactive account (most specific first; AD-synced accounts are changed on-premises). */
   function inactiveAction(r) {
     const onPrem = r.source !== 'Cloud-only' && r.userType !== 'Guest';
-    if (r.adminRoles && r.adminRoles.length) return onPrem ? 'Remover as funções administrativas e desabilitar no AD local' : 'Remover as funções administrativas e desabilitar';
+    if (rolesOf(r).length) return onPrem ? 'Remover as funções administrativas e desabilitar no AD local' : 'Remover as funções administrativas e desabilitar';
     if (r.userType === 'Guest') return 'Remover o convidado ou revisar o acesso';
     if (!r.enabled) return r.licensed ? 'Remover as licenças (conta já desabilitada)' : 'Excluir após o período de retenção';
     if (r.daysSinceSignIn === null) return r.licensed ? 'Conta nunca usada: remover as licenças e desabilitar' : 'Conta nunca usada: confirmar a necessidade e desabilitar';
@@ -2303,7 +2380,7 @@
     { key: 'paidLicense', label: 'Licença paga', render: (r) => (r.paidLicense ? badge('Sim', 'danger') : '—'), export: (r) => !!r.paidLicense },
     { key: 'licenses', label: 'Licenças', render: (r) => r.licenses?.length ? raw(r.licenses.length > 2 ? r.licenses.slice(0, 2).join(', ') + ` (+${r.licenses.length - 2})` : r.licenses.join(', ')) : '—', wrap: true },
     { key: 'licenseCodes', label: 'Códigos das licenças (skuPartNumber)', exportOnly: true },
-    { key: 'adminRoles', label: 'Funções admin', render: (r) => r.adminRoles?.length ? badge(list(r.adminRoles, 2), 'danger') : '—', wrap: true },
+    { key: 'adminRoles', label: 'Funções admin', render: rolesCell, export: rolesOf, wrap: true },
     { key: 'department', label: 'Departamento' }, { key: 'jobTitle', label: 'Cargo' },
     { key: 'company', label: 'Empresa', exportOnly: true }, { key: 'usageLocation', label: 'Local de uso', exportOnly: true },
     { key: 'created', label: 'Criada em', render: (r) => fmtDay(r.created), export: (r) => r.created },
@@ -2356,13 +2433,13 @@
       }
       rows.sort((a, b) => (b.daysSinceSignIn ?? 1e9) - (a.daysSinceSignIn ?? 1e9));
       const n = (fn) => rows.filter(fn).length;
-      const enabled = n((r) => r.enabled), paid = n((r) => r.paidLicense), admins = n((r) => r.adminRoles?.length), guests = n((r) => r.userType === 'Guest');
+      const enabled = n((r) => r.enabled), paid = n((r) => r.paidLicense), admins = n((r) => rolesOf(r).length), guests = n((r) => r.userType === 'Guest');
       const never = n((r) => r.daysSinceSignIn === null), year = n((r) => r.daysSinceSignIn !== null && r.daysSinceSignIn > 365), onPrem = n((r) => r.source !== 'Cloud-only' && r.userType !== 'Guest');
       const share = pctOf(rows.length, scope.length);
       ctx.setRing(p._meta.premium && scope.length ? { pct: share, label: 'das contas no escopo estão inativas', caption: t('{a} de {b} contas', { a: num(rows.length), b: num(scope.length) }), tone: toneFor(share, 5, 15, true) } : null);
 
       const table = DataTable({ rows, columns: inactiveColumns, name: `inativos-${d}d`, onRowClick: userDetail, emptyText: 'Nenhuma conta inativa com estes critérios.', filters: [
-        { id: 'enabled', label: 'Ainda habilitadas', fn: (r) => r.enabled }, { id: 'paid', label: 'Com licença paga', fn: (r) => r.paidLicense }, { id: 'adm', label: 'Administradores', fn: (r) => r.adminRoles?.length },
+        { id: 'enabled', label: 'Ainda habilitadas', fn: (r) => r.enabled }, { id: 'paid', label: 'Com licença paga', fn: (r) => r.paidLicense }, { id: 'adm', label: 'Administradores', fn: (r) => rolesOf(r).length },
         { id: 'never', label: 'Nunca fizeram login', fn: (r) => r.daysSinceSignIn === null }, { id: 'year', label: 'Mais de 1 ano', fn: (r) => r.daysSinceSignIn !== null && r.daysSinceSignIn > 365 },
         { id: 'guest', label: 'Convidados', fn: (r) => r.userType === 'Guest' }, { id: 'onprem', label: 'Sincronizadas do AD', fn: (r) => r.source !== 'Cloud-only' && r.userType !== 'Guest' },
       ] });
@@ -2389,7 +2466,7 @@
         const bands = Object.entries(BAND).map(([k, [lbl, tone]]) => [lbl, n((r) => r.band === k), () => table.setMatch('band', k, t(lbl)), k === 'b180' ? '#e8b04b' : k === 'b365' ? TONE_HEX.warn : k === 'b999' ? TONE_HEX.danger : '#8d2f2f']);
         out.append(vizRow(
           vizCard('Tempo sem login', donut(bands, { centerLabel: t('inativas'), key: 'band' })),
-          vizCard('Por departamento', barList(countBy(rows, (r) => r.department, { empty: 'Sem departamento' }).map(([l, v, k]) => [l, v, k === null ? null : () => table.setMatch('department', k === '\u0000' ? '' : k, k === '\u0000' ? t('Sem departamento') : k)]), rows.length, { key: 'department' })),
+          vizCard('Por departamento', barList(countBy(rows, (r) => r.department, { empty: 'Sem departamento' }).map(([l, v, k]) => [k && k !== '\u0000' ? raw(k) : l, v, k === null ? null : () => table.setMatch('department', k === '\u0000' ? '' : k, k === '\u0000' ? t('Sem departamento') : k)]), rows.length, { key: 'department' })),
           vizCard('Licenças em contas inativas', paid || rows.some((r) => r.licensed) ? barList(countBy(rows.filter((r) => r.licensed), (r) => r.licenses).map(([l, v, k]) => [l, v, k === null ? null : () => table.setMatch('licenses', k, k)]), rows.length) : h('p', { class: 'muted small' }, 'Nenhuma conta inativa com licença.'))));
       }
       out.append(table);
@@ -2401,6 +2478,8 @@
   /* MFA */
   views.mfa = () => reportPanel('mfa', {}, 'MFA — registro de métodos de autenticação', (p) => {
     const s = p.summary, box = h('div');
+    const STRENGTH = { strong: ['Resistente a phishing', 'ok'], standard: ['MFA padrão', 'info'], weak: ['Somente métodos fracos', 'warn'], none: ['Sem MFA', 'danger'] };
+    for (const r of p.rows) r.strength = !r.mfaRegistered ? 'none' : r.phishingResistant ? 'strong' : r.weakOnly ? 'weak' : 'standard';
     const cols = [
       { key: 'displayName', label: 'Nome' }, { key: 'upn', label: 'UPN' }, { key: 'isAdmin', label: 'Admin', render: (r) => r.isAdmin ? badge('Sim', 'danger') : '—' },
       { key: 'mfaRegistered', label: 'MFA registrado', render: (r) => bool(r.mfaRegistered) }, { key: 'mfaCapable', label: 'MFA capaz', render: (r) => bool(r.mfaCapable) },
@@ -2409,6 +2488,7 @@
       { key: 'defaultMethod', label: 'Método padrão', render: (r) => r.defaultMethod ? t(methodName(r.defaultMethod)) : '—', export: (r) => methodName(r.defaultMethod) },
       { key: 'methods', label: 'Métodos', render: (r) => list((r.methods || []).map(methodName), 3), export: (r) => (r.methods || []).map(methodName), wrap: true },
       { key: 'ssprRegistered', label: 'SSPR registrado', render: (r) => bool(r.ssprRegistered) }, { key: 'userType', label: 'Tipo' }, { key: 'lastUpdated', label: 'Atualizado', render: (r) => fmtDate(r.lastUpdated), export: (r) => r.lastUpdated },
+      { key: 'strength', label: 'Força da autenticação', exportOnly: true, export: (r) => STRENGTH[r.strength][0] },
       { key: 'weakOnly', label: 'Somente métodos fracos', exportOnly: true, export: (r) => !!r.weakOnly },
       { key: 'preferredSecondary', label: 'Método secundário preferido', exportOnly: true, export: (r) => (r.preferredSecondary ? methodName(r.preferredSecondary) : '') },
       { key: 'systemPreferred', label: 'System-preferred MFA', exportOnly: true, export: (r) => !!r.systemPreferred },
@@ -2424,10 +2504,9 @@
       { label: 'Admins sem MFA', value: s.adminsNoMfa, cls: 'danger', onclick: () => table.setFilter('admnomfa') }, { label: 'Resistente a phishing', value: s.phishingResistant, cls: 'ok', onclick: () => table.setFilter('strong') }, { label: 'Passwordless', value: s.passwordless, onclick: () => table.setFilter('pwl') },
       { label: 'Só métodos fracos', value: s.weakOnly, cls: 'warn', onclick: () => table.setFilter('weak') }, { label: 'SSPR registrado', value: s.ssprRegistered },
     ]));
-    const strength = [['Resistente a phishing', 0, () => table.setFilter('strong'), 'ok'], ['MFA padrão', 0, null, 'info'], ['Somente métodos fracos', 0, () => table.setFilter('weak'), 'warn'], ['Sem MFA', 0, () => table.setFilter('nomfa'), 'danger']];
-    for (const r of p.rows) strength[!r.mfaRegistered ? 3 : r.phishingResistant ? 0 : r.weakOnly ? 2 : 1][1]++;
+    const strength = Object.entries(STRENGTH).map(([id, [label, tone]]) => [label, p.rows.filter((r) => r.strength === id).length, () => table.setMatch('strength', id, t(label)), tone]);
     box.append(vizRow(
-      vizCard('Força da autenticação', donut(strength, { centerLabel: t('usuários') })),
+      vizCard('Força da autenticação', donut(strength, { centerLabel: t('usuários'), key: 'strength' })),
       vizCard('Métodos registrados', barList(Object.entries(s.byMethod || {}).sort((a, b) => b[1] - a[1]).map(([k, v]) => [methodName(k), v]), s.total, { limit: 8 })),
       vizCard('Método padrão', barList(Object.entries(s.byDefault || {}).sort((a, b) => b[1] - a[1]).map(([k, v]) => [methodName(k), v]), s.total, { limit: 8 }))));
     box.append(table);
@@ -2486,8 +2565,8 @@
     modal(r.name || r.serial || r.id, h('div', null, complianceControl(r), bar, h('div', { class: 'grid2' },
       h('div', null, h('h3', null, 'Sistema'), kv([['Plataforma', PLATFORM[r.platform] || r.platform], ['Sistema operacional', raw(r.os || '—')], ['Versão', raw(r.osVersion || '—')], ['Release', raw(r.osRelease || '—')], ['Suporte', badge(sup[0], sup[1])], ['Fim do suporte', isoDay(r.supportEnd)], ['Observação', supportNote(r.supportNote) || '—']])),
       h('div', null, h('h3', null, 'Identidade (Entra ID)'), kv([['Classificação', r.classification], ['Ativo', yesNo(r.enabled)], ['Sincronizado do AD', yesNo(r.syncedFromAd)], ['Propriedade', OWNERSHIP[String(r.ownership || '').toLowerCase()] || r.ownership], ['Registrado em', fmtDate(r.registered)], ['Último login (Entra)', fmtDate(r.lastSignInEntra)], ['Dias sem login', r.daysSinceEntra ?? '—'], ['Device ID', raw(r.deviceId || '—')]])),
-      h('div', null, h('h3', null, 'Gerenciamento (Intune)'), kv([['No Intune', yesNo(r.inIntune)], ['Conformidade', r.compliance ? badge(...compliance(r.compliance)) : '—'], ['Último sync', fmtDate(r.lastSyncIntune)], ['Dias sem sync', r.daysSinceSync ?? '—'], ['Usuário primário', raw(r.primaryUser || '—')], ['Agente de gerenciamento', AGENT[r.managementAgent] || r.managementAgent], ['Tipo de registro', ENROLL[r.enrollmentType] || r.enrollmentType], ['Registrado no Intune', fmtDate(r.enrolled)], ['Categoria', r.category]])),
-      h('div', null, h('h3', null, 'Hardware e segurança'), kv([['Fabricante', raw(r.manufacturer || '—')], ['Modelo', raw(r.model || '—')], ['Serial', raw(r.serial || '—')], ['Criptografado', r.encrypted === null ? '—' : yesNo(r.encrypted)], ['Supervisionado', r.supervised === null || r.supervised === undefined ? '—' : yesNo(r.supervised)], ['Autopilot', r.autopilot === null ? '—' : yesNo(r.autopilot)], ['Perfil Autopilot', raw(r.autopilotProfile || '—')]])))));
+      h('div', null, h('h3', null, 'Gerenciamento (Intune)'), kv([['No Intune', yesNo(r.inIntune)], ['Conformidade', r.compliance ? badge(...compliance(r.compliance)) : '—'], ['Último sync', fmtDate(r.lastSyncIntune)], ['Dias sem sync', r.daysSinceSync ?? '—'], ['Usuário primário', raw(r.primaryUser || '—')], ['Agente de gerenciamento', AGENT[r.managementAgent] || r.managementAgent], ['Tipo de registro', ENROLL[r.enrollmentType] || r.enrollmentType], ['Registrado no Intune', fmtDate(r.enrolled)], ['Categoria', own(r.category)]])),
+      h('div', null, h('h3', null, 'Hardware e segurança'), kv([['Fabricante', raw(r.manufacturer || '—')], ['Modelo', raw(r.model || '—')], ['Serial', raw(r.serial || '—')], ['Criptografado', r.encrypted === null ? '—' : yesNo(r.encrypted)], ['Supervisionado', r.supervised === null || r.supervised === undefined ? '—' : yesNo(r.supervised)], ['Autopilot', yesNo(r.autopilot)], ['Perfil de registro', own(r.enrollmentProfile)]])))));
   }
   const DEVICE_SCORE_METRICS = {
     boot: 'Desempenho de inicialização', apps: 'Confiabilidade de aplicativos', work: 'Trabalho de qualquer lugar',
@@ -2686,7 +2765,7 @@
           { key: 'enrolled', label: 'Registrado no Intune em', exportOnly: true, export: (r) => r.enrolled },
           { key: 'daysSinceSync', label: 'Dias sem sync (Intune)', exportOnly: true },
           { key: 'supervised', label: 'Supervisionado', exportOnly: true, export: (r) => (r.supervised === null || r.supervised === undefined ? null : !!r.supervised) },
-          { key: 'autopilotProfile', label: 'Perfil Autopilot', exportOnly: true }, { key: 'profileType', label: 'Tipo de perfil', exportOnly: true },
+          { key: 'enrollmentProfile', label: 'Perfil de registro', exportOnly: true }, { key: 'profileType', label: 'Tipo de perfil', exportOnly: true },
           { key: 'category', label: 'Categoria', exportOnly: true }, { key: 'intuneId', label: 'ID no Intune', exportOnly: true },
         ];
         const table = DataTable({ rows: p.rows, columns: cols, name: 'dispositivos', onRowClick: deviceDetail,
@@ -2923,39 +3002,52 @@
     ]), table);
   }, { subtitle: 'Selecione o aplicativo para ver as atribuições ou a contagem de falhas para consultar os dispositivos. As contagens vêm do Microsoft Graph beta.' });
 
+  /* How far legacy authentication is blocked (Conditional_Access::legacy_block). */
+  const LEGACY = { yes: ['Sim', 'ok'], exceptions: ['Sim, com exceções', 'ok'], partial: ['Parcial', 'warn'], no: ['Não', 'danger'] };
+  const legacyKpi = (level) => ({ label: 'Legacy auth bloqueada', value: LEGACY[level]?.[0] ?? null, cls: LEGACY[level]?.[1] || '' });
+  // Fixed labels of the server share these lists with names of the tenant.
+  const CA_FIXED = new Set(['Todos os usuários', 'Nenhum', 'Convidados ou usuários externos', 'Todos os locais', 'Todos os locais confiáveis', 'Rede compatível (Global Secure Access)', 'Todos os aplicativos na nuvem']);
+  const caName = (x) => (CA_FIXED.has(x) ? t(x) : String(x));
+  const caNames = (arr) => (arr || []).map(caName);
+
   /* Conditional Access */
   views.ca = () => reportPanel('ca', {}, 'Políticas de Acesso Condicional', (p) => {
     const s = p.summary, box = h('div');
+    const people = (r, side) => [...caNames(r[side + 'Users']), ...r[side + 'Groups'].map((g) => 'G: ' + g), ...r[side + 'Roles'].map((x) => 'R: ' + x),
+      ...(r[side + 'Guests'] ? [t('Convidados') + ': ' + r[side + 'Guests']] : [])];
+    const targets = (r) => [...caNames(r.includeApps), ...r.userActions, ...r.authContexts];
     const cols = [
       { key: 'name', label: 'Política', wrap: true }, { key: 'stateLabel', label: 'Estado', render: (r) => badge(r.stateLabel, { enabled: 'ok', disabled: 'danger', enabledForReportingButNotEnforced: 'warn' }[r.state]) },
-      { key: 'includeUsers', label: 'Usuários incl.', render: (r) => list([...r.includeUsers, ...r.includeGroups.map((g) => 'G: ' + g), ...r.includeRoles.map((x) => 'R: ' + x), r.includeGuests && 'Convidados: ' + r.includeGuests].filter(Boolean), 3), export: (r) => [...r.includeUsers, ...r.includeGroups.map((g) => 'G: ' + g), ...r.includeRoles.map((x) => 'R: ' + x)], wrap: true },
-      { key: 'excludeUsers', label: 'Exclusões', render: (r) => list([...r.excludeUsers, ...r.excludeGroups.map((g) => 'G: ' + g), ...r.excludeRoles.map((x) => 'R: ' + x), r.excludeGuests && 'Convidados: ' + r.excludeGuests].filter(Boolean), 3), export: (r) => [...r.excludeUsers, ...r.excludeGroups.map((g) => 'G: ' + g), ...r.excludeRoles.map((x) => 'R: ' + x)], wrap: true },
-      { key: 'includeApps', label: 'Aplicativos', render: (r) => list([...r.includeApps, ...r.userActions, ...r.authContexts], 3), wrap: true },
+      { key: 'includeUsers', label: 'Usuários incl.', render: (r) => raw(list(people(r, 'include'), 3, String)), export: (r) => people(r, 'include'), wrap: true },
+      { key: 'excludeUsers', label: 'Exclusões', render: (r) => raw(list(people(r, 'exclude'), 3, String)), export: (r) => people(r, 'exclude'), wrap: true },
+      { key: 'includeApps', label: 'Aplicativos', render: (r) => raw(list(targets(r), 3, String)), export: targets, wrap: true },
       { key: 'grantControls', label: 'Controles (grant)', render: (r) => list(r.grantControls, 3) + (r.grantControls.length > 1 ? ` [${r.grantOperator}]` : ''), wrap: true },
       { key: 'sessionControls', label: 'Sessão', render: (r) => list(r.sessionControls, 2), wrap: true },
-      { key: 'clientAppTypes', label: 'Client apps', render: (r) => list(r.clientAppTypes, 2) }, { key: 'platformsInc', label: 'Plataformas', render: (r) => list(r.platformsInc, 3) }, { key: 'locationsInc', label: 'Locais', render: (r) => list(r.locationsInc, 2) + (r.locationsExc.length ? ` (excl: ${list(r.locationsExc, 2)})` : '') },
-      { key: 'signInRisk', label: 'Risco login', render: (r) => list(r.signInRisk) }, { key: 'userRisk', label: 'Risco usuário', render: (r) => list(r.userRisk) }, { key: 'modified', label: 'Modificada', render: (r) => fmtDate(r.modified || r.created), export: (r) => r.modified },
+      { key: 'clientAppTypes', label: 'Client apps', render: (r) => list(r.clientAppTypes, 2) }, { key: 'platformsInc', label: 'Plataformas', render: (r) => list(r.platformsInc, 3) }, { key: 'locationsInc', label: 'Locais', render: (r) => raw(list(r.locationsInc, 2, caName) + (r.locationsExc.length ? ` (excl: ${list(r.locationsExc, 2, caName)})` : '')), export: (r) => caNames(r.locationsInc) },
+      { key: 'signInRisk', label: 'Risco login', render: (r) => list(r.signInRisk) }, { key: 'userRisk', label: 'Risco usuário', render: (r) => list(r.userRisk) }, { key: 'modified', label: 'Modificada', render: (r) => fmtDate(r.modified || r.created), export: (r) => r.modified || r.created, sortValue: (r) => r.modified || r.created },
       { key: 'includeGroups', label: 'Grupos incluídos', exportOnly: true }, { key: 'includeRoles', label: 'Funções incluídas', exportOnly: true }, { key: 'includeGuests', label: 'Convidados incluídos', exportOnly: true },
       { key: 'excludeGroups', label: 'Grupos excluídos', exportOnly: true }, { key: 'excludeRoles', label: 'Funções excluídas', exportOnly: true }, { key: 'excludeGuests', label: 'Convidados excluídos', exportOnly: true },
-      { key: 'excludeApps', label: 'Aplicativos excluídos', exportOnly: true }, { key: 'userActions', label: 'Ações de usuário', exportOnly: true }, { key: 'authContexts', label: 'Authentication context', exportOnly: true },
-      { key: 'grantOperator', label: 'Operador (grant)', exportOnly: true }, { key: 'platformsExc', label: 'Plataformas excluídas', exportOnly: true }, { key: 'locationsExc', label: 'Locais excluídos', exportOnly: true },
+      { key: 'excludeApps', label: 'Aplicativos excluídos', exportOnly: true, export: (r) => caNames(r.excludeApps) }, { key: 'userActions', label: 'Ações de usuário', exportOnly: true }, { key: 'authContexts', label: 'Authentication context', exportOnly: true },
+      { key: 'grantOperator', label: 'Operador (grant)', exportOnly: true }, { key: 'platformsExc', label: 'Plataformas excluídas', exportOnly: true }, { key: 'locationsExc', label: 'Locais excluídos', exportOnly: true, export: (r) => caNames(r.locationsExc) },
       { key: 'deviceFilter', label: 'Filtro de dispositivos', exportOnly: true }, { key: 'insiderRisk', label: 'Risco interno', exportOnly: true },
       { key: 'created', label: 'Criada', exportOnly: true, export: (r) => r.created }, { key: 'id', label: 'ID da política', exportOnly: true },
     ];
     const table = DataTable({ rows: p.rows, columns: cols, name: 'acesso-condicional', onRowClick: (r) => modal(r.name, h('div', null, kv([['Estado', r.stateLabel], ['Criada', fmtDate(r.created)], ['Modificada', fmtDate(r.modified)], ['ID', r.id]]), h('div', { class: 'grid2', style: 'margin-top:12px' },
-      h('div', null, h('h3', null, 'Atribuições'), kv([['Usuários incluídos', r.includeUsers], ['Grupos incluídos', r.includeGroups], ['Funções incluídas', r.includeRoles], ['Convidados incluídos', r.includeGuests], ['Usuários excluídos', r.excludeUsers], ['Grupos excluídos', r.excludeGroups], ['Funções excluídas', r.excludeRoles], ['Convidados excluídos', r.excludeGuests]])),
-      h('div', null, h('h3', null, 'Recursos e condições'), kv([['Aplicativos incluídos', r.includeApps], ['Aplicativos excluídos', r.excludeApps], ['Ações de usuário', r.userActions], ['Authentication context', r.authContexts], ['Client app types', r.clientAppTypes], ['Plataformas', r.platformsInc.length ? r.platformsInc.join(', ') + (r.platformsExc.length ? ` (excl: ${r.platformsExc.join(', ')})` : '') : '—'], ['Locais incluídos', r.locationsInc], ['Locais excluídos', r.locationsExc], ['Risco de login', r.signInRisk], ['Risco de usuário', r.userRisk], ['Risco interno', r.insiderRisk], ['Filtro de dispositivos', r.deviceFilter]])),
+      h('div', null, h('h3', null, 'Atribuições'), kv([['Usuários incluídos', own(caNames(r.includeUsers))], ['Grupos incluídos', own(r.includeGroups)], ['Funções incluídas', r.includeRoles], ['Convidados incluídos', r.includeGuests], ['Usuários excluídos', own(caNames(r.excludeUsers))], ['Grupos excluídos', own(r.excludeGroups)], ['Funções excluídas', r.excludeRoles], ['Convidados excluídos', r.excludeGuests]])),
+      h('div', null, h('h3', null, 'Recursos e condições'), kv([['Aplicativos incluídos', own(caNames(r.includeApps))], ['Aplicativos excluídos', own(caNames(r.excludeApps))], ['Ações de usuário', r.userActions], ['Authentication context', r.authContexts], ['Client app types', r.clientAppTypes], ['Plataformas', r.platformsInc.length ? r.platformsInc.join(', ') + (r.platformsExc.length ? ` (excl: ${r.platformsExc.join(', ')})` : '') : '—'], ['Locais incluídos', own(caNames(r.locationsInc))], ['Locais excluídos', own(caNames(r.locationsExc))], ['Risco de login', r.signInRisk], ['Risco de usuário', r.userRisk], ['Risco interno', r.insiderRisk], ['Filtro de dispositivos', own(r.deviceFilter)]])),
       h('div', null, h('h3', null, 'Controles'), kv([['Operador', r.grantOperator], ['Grant', r.grantControls], ['Sessão', r.sessionControls]]))
     ))), filters: [
       { id: 'enabled', label: 'Ativadas', fn: (r) => r.state === 'enabled' }, { id: 'report', label: 'Somente relatório', fn: (r) => r.state === 'enabledForReportingButNotEnforced' }, { id: 'disabled', label: 'Desativadas', fn: (r) => r.state === 'disabled' },
-      { id: 'mfa', label: 'Exigem MFA', fn: (r) => r.grantControls.some((c) => /MFA|Strength/.test(c)) }, { id: 'block', label: 'Bloqueio', fn: (r) => r.grantControls.includes('Bloquear') }, { id: 'excl', label: 'Com exclusões', fn: (r) => r.excludeUsers.length || r.excludeGroups.length || r.excludeRoles.length },
+      { id: 'mfa', label: 'Exigem MFA', fn: (r) => r.grantControls.some((c) => /MFA|Strength/.test(c)) }, { id: 'block', label: 'Bloqueio', fn: (r) => r.grantControls.includes('Bloquear') }, { id: 'excl', label: 'Com exclusões', fn: (r) => people(r, 'exclude').length },
       { id: 'risk', label: 'Baseadas em risco', fn: (r) => r.signInRisk.length || r.userRisk.length }, { id: 'legacy', label: 'Legacy auth', fn: (r) => r.clientAppTypes.some((c) => /exchangeActiveSync|other/.test(c)) },
     ] });
     box.append(kpis([
       { label: 'Políticas', value: s.total }, { label: 'Ativadas', value: s.enabled, cls: 'ok', onclick: () => table.setFilter('enabled') }, { label: 'Somente relatório', value: s.reportOnly, cls: 'warn', onclick: () => table.setFilter('report') }, { label: 'Desativadas', value: s.disabled, cls: 'danger', onclick: () => table.setFilter('disabled') },
-      { label: 'Exigem MFA (ativas)', value: s.requireMfa }, { label: 'Authentication Strength', value: s.authStrength, cls: 'ok' }, { label: 'Dispositivo conforme', value: s.requireCompliant }, { label: 'Bloqueiam legacy auth', value: s.blockLegacy, cls: s.blockLegacy ? 'ok' : 'danger' }, { label: 'Sem exclusões', value: s.noExclusions },
+      { label: 'Exigem MFA (ativas)', value: s.requireMfa }, { label: 'Authentication Strength', value: s.authStrength, cls: 'ok' }, { label: 'Dispositivo conforme', value: s.requireCompliant }, legacyKpi(s.legacy), { label: 'Sem exclusões (ativas)', value: s.noExclusions },
     ]));
-    if (!s.blockLegacy) box.append(h('div', { class: 'alert warn' }, 'Nenhuma política ativa bloqueando autenticação legada (Exchange ActiveSync / Other clients). Recomendação Zero Trust: criar política de bloqueio.'));
+    if (s.total && !s.enabled) box.append(h('div', { class: 'alert danger' }, 'Nenhuma política está em vigor. As que estão em modo somente relatório registram o resultado, mas não exigem MFA nem bloqueiam acessos.'));
+    if (s.legacy === 'no') box.append(h('div', { class: 'alert warn' }, 'Nenhuma política ativa bloqueando autenticação legada (Exchange ActiveSync / Other clients). Recomendação Zero Trust: criar política de bloqueio.', ' ', 'Os padrões de segurança (Security Defaults), quando ativados, já fazem esse bloqueio.'));
+    if (s.legacy === 'partial') box.append(h('div', { class: 'alert warn' }, 'As políticas ativas bloqueiam só parte da autenticação legada. A Microsoft recomenda uma política para todos os usuários e todos os recursos, com os clientes Exchange ActiveSync e Outros clientes.'));
     if (!s.authStrength) box.append(h('div', { class: 'alert warn' }, 'Nenhuma política ativa usa Authentication Strength. Considere exigir MFA resistente a phishing para administradores.'));
     if (p.rows.length) {
       const on = p.rows.filter((r) => r.state === 'enabled');
@@ -2967,7 +3059,7 @@
     return box;
   }, { subtitle: 'Veja a quem cada política se aplica, quais aplicativos ela protege, quem está excluído e quais condições de acesso ela exige.', graphSource: '/identity/conditionalAccess/policies /identity/conditionalAccess/namedLocations /policies/authenticationStrengthPolicies', ring: (p) => {
     const s = p.summary, pc = pctOf(s.enabled, s.total);
-    return s.total ? { pct: pc, label: 'das políticas ativadas', caption: t('{n} exigem MFA', { n: num(s.requireMfa) }), tone: s.blockLegacy && s.requireMfa ? toneFor(pc, 70, 40) : 'warn' } : { pct: 0, label: 'das políticas ativadas', caption: t('Nenhuma política de Acesso Condicional'), tone: 'danger' };
+    return s.total ? { pct: pc, label: 'das políticas ativadas', caption: t('{n} exigem MFA', { n: num(s.requireMfa) }), tone: !s.enabled ? 'danger' : ['yes', 'exceptions'].includes(s.legacy) && s.requireMfa ? toneFor(pc, 70, 40) : 'warn' } : { pct: 0, label: 'das políticas ativadas', caption: t('Nenhuma política de Acesso Condicional'), tone: 'danger' };
   } });
 
   /* Groups */
@@ -2980,8 +3072,8 @@
     }));
   }
   function groupDetail(r, countsRequested) {
-    const fields = [['Object ID', r.id], ['Descrição', r.description], ['Tipo', r.type], ['Origem', r.source + (r.onPremDomain ? ` (${r.onPremDomain})` : '')], ['Associação', r.membership], ['Regra', r.rule], ['Estado da regra', r.ruleState],
-      ['Atribuível a função', yesNo(r.roleAssignable)], ['Team', yesNo(r.isTeam)], ['Visibilidade', r.visibility], ['E-mail', r.mail], ['Criado', fmtDate(r.created)], ['Último sync AD', fmtDate(r.lastSync)], ['Expiração', fmtDate(r.expiration)]];
+    const fields = [['Object ID', own(r.id)], ['Descrição', own(r.description)], ['Tipo', r.type], ['Origem', r.source + (r.onPremDomain ? ` (${r.onPremDomain})` : '')], ['Associação', r.membership], ['Regra', own(r.rule)], ['Estado da regra', r.ruleState],
+      ['Atribuível a função', yesNo(r.roleAssignable)], ['Team', yesNo(r.isTeam)], ['Visibilidade', r.visibility], ['E-mail', own(r.mail)], ['Criado', fmtDate(r.created)], ['Último sync AD', fmtDate(r.lastSync)], ['Expiração', fmtDate(r.expiration)]];
     const body = h('div');
     if (countsRequested) fields.push(...Object.entries(groupCountFields).map(([key, label]) => [label, key === 'composition' ? r[key] : num(r[key])]));
     body.append(kv(fields));
@@ -3039,13 +3131,18 @@
   };
 
   /* Licensing */
-  const KIND = { paid: ['Paga', 'info'], free: ['Gratuita', 'ok'], trial: ['Avaliação', 'warn'], nonseat: ['Não por usuário', ''] };
+  const KIND = { paid: ['Paga', 'info'], free: ['Gratuita', 'ok'], trial: ['Avaliação', 'warn'], nonseat: ['Não por usuário', ''], review: ['A classificar', 'warn'] };
+  /* Group-based licensing: what stopped the assignment (licenseAssignmentState.error). */
+  const LICENSE_ERROR = {
+    CountViolation: 'Sem licenças disponíveis', MutuallyExclusiveViolation: 'Conflito com um plano que o usuário já tem', DependencyViolation: 'Outro produto do usuário depende deste plano',
+    ProhibitedInUsageLocationViolation: 'Plano não permitido no local de uso', UniquenessViolation: 'Endereço de proxy duplicado', Other: 'Outro motivo',
+  };
   const SKU_STATUS_CLS = { Enabled: 'ok', Warning: 'warn', Suspended: 'danger', Deleted: 'danger', LockedOut: 'danger' };
   const product = (name, code) => h('div', { class: 'prod' }, h('span', { class: 'prod-name' }, raw(name)), code && code !== name ? h('span', { class: 'prod-code' }, raw(code)) : null);
   views.licensing = () => reportPanel('licensing', {}, 'Licenciamento & custo', (p) => {
     const s = p.summary, box = h('div');
     const skuTable = DataTable({ rows: p.rows, name: 'licencas-sku', sheet: 'Licenças', pageSize: 25, onRowClick: (r) => modal(r.name, h('div', null,
-      kv([['Produto', raw(r.name)], ['Código (skuPartNumber)', raw(r.part)], ['SKU ID', raw(r.skuId)], ['Tipo', (KIND[r.kind] || [r.kind])[0]], ['Status', r.statusLabel], ['Compradas', num(r.enabled)], ['Consumidas', num(r.consumed)], ['Disponíveis', num(r.available)], ['Em aviso', num(r.warning)], ['Suspensas', num(r.suspended)], ['Aplica-se a', r.appliesTo === 'Company' ? 'Organização' : 'Usuário']]),
+      kv([['Produto', raw(r.name)], ['Código (skuPartNumber)', raw(r.part)], ['SKU ID', raw(r.skuId)], ['Tipo', (KIND[r.kind] || [r.kind])[0]], ['Status', r.statusLabel], ['Compradas', num(r.enabled)], ['Consumidas', num(r.consumed)], ['Disponíveis', num(r.available)], ['Em aviso', num(r.warning)], ['Suspensas', num(r.suspended)], ['Atribuídas diretamente', num(r.direct)], ['Atribuídas por grupo', num(r.group)], ['Aplica-se a', r.appliesTo === 'Company' ? 'Organização' : 'Usuário']]),
       h('h3', { style: 'margin-top:14px' }, t('Planos de serviço ({n})', { n: num(r.plans) })),
       h('ul', { class: 'list cols' }, ...(r.planNames || []).map((n) => h('li', null, raw(n)))))), columns: [
       { key: 'name', label: 'Produto', render: (r) => product(r.name, r.part), export: (r) => r.name, wrap: true },
@@ -3056,45 +3153,75 @@
       { key: 'pctUsed', label: '% uso', render: (r) => meter(r.pctUsed, r.pctUsed > 100 ? 'danger' : (r.pctUsed >= 95 ? 'warn' : 'ok')), export: (r) => r.pctUsed },
       { key: 'warning', label: 'Em aviso', render: (r) => r.warning ? badge(num(r.warning), 'warn') : '—' },
       { key: 'statusLabel', label: 'Status', render: (r) => badge(r.statusLabel || '—', SKU_STATUS_CLS[r.status] || '') },
+      { key: 'direct', label: 'Diretas', render: (r) => num(r.direct) }, { key: 'group', label: 'Por grupo', render: (r) => num(r.group) },
       { key: 'plans', label: 'Planos de serviço', render: (r) => num(r.plans) },
       { key: 'planNames', label: 'Planos de serviço (códigos)', exportOnly: true },
       { key: 'suspended', label: 'Suspensas', exportOnly: true }, { key: 'appliesTo', label: 'Aplica-se a', exportOnly: true, export: (r) => (r.appliesTo === 'Company' ? 'Organização' : 'Usuário') },
       { key: 'skuId', label: 'SKU ID', exportOnly: true },
     ], filters: [
-      { id: 'paid', label: 'Pagas', fn: (r) => r.kind === 'paid' }, { id: 'free', label: 'Gratuitas/avaliação', fn: (r) => r.kind !== 'paid' },
-      { id: 'near', label: 'Quase esgotadas (≥ 95%)', fn: (r) => r.kind === 'paid' && r.enabled > 0 && r.available >= 0 && r.pctUsed >= 95 }, { id: 'over', label: 'Excedidas', fn: (r) => r.available < 0 },
+      { id: 'paid', label: 'Pagas', fn: (r) => r.kind === 'paid' }, { id: 'free', label: 'Gratuitas/avaliação', fn: (r) => !['paid', 'review'].includes(r.kind) },
+      s.reviewSkus ? { id: 'review', label: 'A classificar', fn: (r) => r.kind === 'review' } : null, { id: 'direct', label: 'Com atribuição direta', fn: (r) => r.direct > 0 },
+      { id: 'near', label: 'Quase esgotadas (≥ 95%)', fn: (r) => r.kind === 'paid' && r.enabled > 0 && r.available >= 0 && r.pctUsed >= 95 }, { id: 'over', label: 'Excedidas', fn: (r) => r.kind === 'paid' && r.available < 0 },
       { id: 'unused', label: 'Sem atribuição', fn: (r) => r.kind === 'paid' && r.enabled > 0 && r.consumed === 0 }, { id: 'status', label: 'Em aviso/suspensas', fn: (r) => ['Warning', 'Suspended', 'LockedOut'].includes(r.status) },
     ] });
-    const wasteTitle = h('h3', { style: 'margin-top:18px' }, 'Licenças desperdiçadas (candidatas a recuperação)');
-    const overlapTitle = h('h3', { style: 'margin-top:18px' }, 'Licenças sobrepostas');
+    const tables = {}; // built below the numbers that open them
+    const show = (name, filter = null) => () => tables[name].setFilter(filter);
+    const accounts = (rows) => (rows?.length ? t('em {n} contas', { n: num(rows.length) }) : null);
     box.append(kpis([
       { label: 'SKUs pagos', value: s.skus, onclick: () => skuTable.setFilter('paid') }, { label: 'Lugares pagos', value: s.totalEnabled }, { label: 'Consumidos', value: s.totalConsumed }, { label: 'Disponíveis', value: s.totalAvailable, cls: 'ok' },
       { label: 'Quase esgotados (≥ 95%)', value: s.nearCapacity, cls: s.nearCapacity ? 'warn' : '', onclick: () => skuTable.setFilter('near') }, { label: 'Excedidos', value: s.overAssigned, cls: s.overAssigned ? 'danger' : '', onclick: () => skuTable.setFilter('over') },
-      { label: 'Desperdício (lugares)', value: s.wasteSeats, cls: 'danger', onclick: () => wasteTitle.scrollIntoView({ behavior: 'smooth', block: 'start' }) },
-      { label: 'Sobreposições (lugares)', value: s.overlapSeats ?? 0, cls: s.overlapSeats ? 'danger' : 'ok', onclick: () => overlapTitle.scrollIntoView({ behavior: 'smooth', block: 'start' }) },
-      { label: 'Desabilitados c/ licença', value: s.disabledLicensed, cls: 'warn' }, { label: 'Inativos c/ licença', value: s.inactiveLicensed, cls: 'warn' }, { label: 'Convidados c/ licença', value: s.guestsLicensed },
+      { label: 'Desperdício (lugares)', value: s.wasteSeats, cls: s.wasteSeats ? 'danger' : 'ok', note: accounts(p.waste), onclick: show('waste') },
+      { label: 'Sobreposições (lugares)', value: s.overlapSeats ?? 0, cls: s.overlapSeats ? 'danger' : 'ok', note: accounts(p.overlaps), onclick: show('overlaps') },
+      { label: 'Falhas em grupos', value: s.failed, cls: s.failed ? 'danger' : 'ok', onclick: s.failed ? show('failed') : null },
+      { label: 'Direta e por grupo', value: s.bothOrigins, cls: s.bothOrigins ? 'warn' : '', title: 'Usuários com o mesmo produto atribuído diretamente e por um grupo.' },
+      { label: 'Desabilitados c/ licença', value: s.disabledLicensed, cls: s.disabledLicensed ? 'warn' : 'ok', onclick: show('waste', 'disabled') },
+      { label: 'Inativos c/ licença', value: p._meta.premium ? s.inactiveLicensed : null, cls: s.inactiveLicensed ? 'warn' : 'ok', onclick: p._meta.premium ? show('waste', 'inactive') : null },
+      { label: 'Convidados c/ licença', value: s.guestsLicensed, onclick: show('waste', 'guest') },
       { label: 'Gratuitas/avaliação', value: s.freeSkus ?? 0, onclick: () => skuTable.setFilter('free') },
+      s.reviewSkus ? { label: 'A classificar', value: s.reviewSkus, cls: 'warn', onclick: () => skuTable.setFilter('review') } : null,
     ]));
     if (s.overAssigned) box.append(h('div', { class: 'alert danger' }, t('{n} produto(s) com mais licenças atribuídas do que compradas. Regularize a compra ou remova atribuições.', { n: num(s.overAssigned) })));
     if (s.expiring) box.append(h('div', { class: 'alert warn' }, t('{n} assinatura(s) em aviso, suspensas ou bloqueadas — confira a renovação no Centro de administração do Microsoft 365.', { n: num(s.expiring) })));
     if (s.freeSkus) box.append(h('p', { class: 'muted small' }, 'Licenças gratuitas, de avaliação e as que não são vendidas por usuário (ex.: Microsoft Power Automate Free) ficam fora dos totais pagos e do desperdício.'));
+    if (s.reviewSkus) box.append(h('p', { class: 'muted small' }, 'Produtos "A classificar" não estão no catálogo da Microsoft ou têm milhares de unidades quase sem uso, típico de ofertas gratuitas. Eles também ficam fora dos totais pagos: confira a cobrança no Centro de administração do Microsoft 365.'));
     const paidRows = p.rows.filter((r) => r.kind === 'paid');
     if (paidRows.length) {
       const waste = Math.min(s.wasteSeats || 0, s.totalConsumed || 0);
       box.append(vizRow(
-        vizCard('Lugares pagos', donut([['Em uso', Math.max(0, (s.totalConsumed || 0) - waste), null, 'info'], ['Desperdício (recuperável)', waste, () => wasteTitle.scrollIntoView({ behavior: 'smooth', block: 'start' }), 'danger'], ['Disponíveis', Math.max(0, s.totalAvailable || 0), null, 'muted']], { centerLabel: t('lugares') })),
-        vizCard('Consumo por produto', barList([...paidRows].sort((a, b) => b.consumed - a.consumed).map((r) => [raw(r.name), r.consumed, () => skuTable.setSearch(r.name)]), s.totalConsumed, { limit: 8 }))));
+        vizCard('Lugares pagos', donut([['Em uso', Math.max(0, (s.totalConsumed || 0) - waste), null, 'info'], ['Desperdício (recuperável)', waste, show('waste'), 'danger'], ['Disponíveis', Math.max(0, s.totalAvailable || 0), null, 'muted']], { centerLabel: t('lugares') })),
+        vizCard('Consumo por produto', barList([...paidRows].sort((a, b) => b.consumed - a.consumed).map((r) => [raw(r.name), r.consumed, () => skuTable.setMatch('skuId', r.skuId, r.name)]), s.totalConsumed, { limit: 8 }))));
     }
     box.append(h('h3', null, 'Produtos (SKUs)'), skuTable);
 
-    box.append(wasteTitle);
+    if (p.subscriptions?.length) {
+      const soon = (r) => r.days !== null && r.days >= 0 && r.days <= 30;
+      box.append(h('h3', { style: 'margin-top:18px' }, 'Assinaturas e avaliações'), h('p', { class: 'muted small' }, 'A data indica quando a assinatura muda de estado se não for renovada. A Microsoft não informa aqui se a renovação automática está ligada.'));
+      box.append(DataTable({ rows: p.subscriptions, name: 'assinaturas', sheet: 'Licenças · Assinaturas', pageSize: 25, columns: [
+        { key: 'name', label: 'Produto', render: (r) => product(r.name, r.part), export: (r) => r.name, wrap: true }, { key: 'part', label: 'Código (skuPartNumber)', exportOnly: true },
+        { key: 'trial', label: 'Contrato', value: (r) => (r.trial ? 'Avaliação' : 'Assinatura'), render: (r) => badge(r.trial ? 'Avaliação' : 'Assinatura', r.trial ? 'warn' : 'info') },
+        { key: 'units', label: 'Unidades', render: (r) => num(r.units) },
+        { key: 'statusLabel', label: 'Status', render: (r) => badge(r.statusLabel || '—', SKU_STATUS_CLS[r.status] || '') },
+        { key: 'next', label: 'Fim do período', render: (r) => fmtDay(r.next), export: (r) => r.next },
+        { key: 'days', label: 'Dias restantes', render: (r) => (r.days === null ? '—' : soon(r) || r.days < 0 ? badge(raw(num(r.days)), r.days < 8 ? 'danger' : 'warn') : num(r.days)) },
+        { key: 'created', label: 'Criada em', render: (r) => fmtDay(r.created), export: (r) => r.created },
+      ], filters: [{ id: 'soon', label: 'Terminam em até 30 dias', fn: soon }, { id: 'trial', label: 'Avaliações', fn: (r) => r.trial }, { id: 'off', label: 'Em aviso/suspensas', fn: (r) => r.status !== 'Enabled' }] }));
+    }
+    if (p.failed?.length) {
+      box.append(h('h3', { style: 'margin-top:18px' }, 'Licenças que o grupo não conseguiu atribuir'), h('p', { class: 'muted small' }, 'O usuário está no grupo, mas não recebeu a licença. Corrija a causa e reprocesse o usuário no Entra ID.'));
+      box.append(tables.failed = DataTable({ rows: p.failed, name: 'licencas-falhas', sheet: 'Licenças · Falhas em grupos', pageSize: 25, columns: [
+        { key: 'displayName', label: 'Usuário' }, { key: 'upn', label: 'UPN' }, { key: 'product', label: 'Produto', render: (r) => own(r.product), wrap: true }, { key: 'group', label: 'Grupo', render: (r) => own(r.group), wrap: true },
+        { key: 'error', label: 'Motivo', value: (r) => LICENSE_ERROR[r.error] || r.error, wrap: true }, { key: 'since', label: 'Desde', render: (r) => fmtDate(r.since), export: (r) => r.since },
+      ] }));
+    }
+
+    box.append(h('h3', { style: 'margin-top:18px' }, 'Licenças desperdiçadas (candidatas a recuperação)'));
     if (!p._meta.premium) box.append(h('div', { class: 'alert warn' }, 'Sem Entra ID P1/P2: o critério de inatividade não é avaliado (só desabilitados e convidados).'));
-    box.append(DataTable({ rows: p.waste, name: 'licencas-desperdicio', sheet: 'Licenças · Desperdício', onRowClick: (r) => modal(r.displayName || r.upn, kv([['UPN', raw(r.upn || '—')], ['Motivo', reason(r.reason)], ['Licenças', r.licenses], ['Lugares', r.seats], ['Ativo', yesNo(r.enabled)], ['Último login', fmtDate(r.lastSignIn)]])), columns: [
+    box.append(tables.waste = DataTable({ rows: p.waste, name: 'licencas-desperdicio', sheet: 'Licenças · Desperdício', onRowClick: (r) => modal(r.displayName || r.upn, kv([['UPN', own(r.upn)], ['Motivo', reason(r.reason)], ['Licenças', own(r.licenses)], ['Lugares', r.seats], ['Ativo', yesNo(r.enabled)], ['Último login', fmtDate(r.lastSignIn)]])), columns: [
       { key: 'displayName', label: 'Usuário' }, { key: 'upn', label: 'UPN' }, { key: 'reason', label: 'Motivo', render: (r) => badge(reason(r.reason), 'warn'), export: (r) => reason(r.reason), wrap: true }, { key: 'seats', label: 'Lugares' }, { key: 'licenses', label: 'Licenças', render: (r) => list(r.licenses, 3), wrap: true }, { key: 'lastSignIn', label: 'Último login', render: (r) => fmtDate(r.lastSignIn), export: (r) => r.lastSignIn },
     ], filters: [{ id: 'disabled', label: 'Desabilitados', fn: (r) => !r.enabled }, { id: 'guest', label: 'Convidados', fn: (r) => /Convidado/.test(r.reason) }, { id: 'inactive', label: 'Inativos/nunca logaram', fn: (r) => /Inativo|Nunca/.test(r.reason) }] }));
 
-    box.append(overlapTitle, h('p', { class: 'muted small' }, 'O usuário tem um produto que já está incluído em outro produto dele (ex.: Enterprise Mobility + Security E3 junto com Microsoft 365 E3). Remover o redundante libera o lugar sem perda de serviço — confira antes se há planos desabilitados no produto maior.'));
-    box.append(DataTable({ rows: p.overlaps || [], name: 'licencas-sobrepostas', sheet: 'Licenças · Sobreposições', emptyText: 'Nenhuma sobreposição encontrada.', columns: [
+    box.append(h('h3', { style: 'margin-top:18px' }, 'Licenças sobrepostas'), h('p', { class: 'muted small' }, 'O usuário tem um produto que já está incluído em outro produto dele (ex.: Enterprise Mobility + Security E3 junto com Microsoft 365 E3). Remover o redundante libera o lugar sem perda de serviço — confira antes se há planos desabilitados no produto maior.'));
+    box.append(tables.overlaps = DataTable({ rows: p.overlaps || [], name: 'licencas-sobrepostas', sheet: 'Licenças · Sobreposições', emptyText: 'Nenhuma sobreposição encontrada.', columns: [
       { key: 'displayName', label: 'Usuário' }, { key: 'upn', label: 'UPN' },
       { key: 'redundant', label: 'Licença redundante', render: (r) => list(r.redundant, 3), wrap: true }, { key: 'coveredBy', label: 'Já incluída em', render: (r) => list(r.coveredBy, 2), wrap: true },
       { key: 'seats', label: 'Lugares' }, { key: 'check', label: 'Verificar', render: (r) => r.check ? badge('Planos desabilitados', 'warn') : '—', export: (r) => (r.check ? 'Planos desabilitados' : '') },
@@ -3102,7 +3229,7 @@
     ] }));
     if (p._meta.catalog) box.append(h('p', { class: 'muted small foot-note' }, t('Nomes oficiais da Microsoft (catálogo de {s}).', { s: /^\d{4}-\d{2}-\d{2}$/.test(p._meta.catalog) ? isoDay(p._meta.catalog) : p._meta.catalog })));
     return box;
-  }, { subtitle: 'Compare as licenças disponíveis e atribuídas. Revise contas desabilitadas ou inativas, convidados licenciados e usuários com produtos sobrepostos.', graphSource: '/subscribedSkus /users', ring: (p) => {
+  }, { subtitle: 'Compare as licenças disponíveis e atribuídas. Revise contas desabilitadas ou inativas, convidados licenciados e usuários com produtos sobrepostos.', graphSource: '/subscribedSkus /directory/subscriptions /users /groups', ring: (p) => {
     const s = p.summary, pc = pctOf(s.totalConsumed, s.totalEnabled);
     return s.totalEnabled ? { pct: Math.min(100, pc), label: 'dos lugares pagos em uso', caption: t('{n} lugares recuperáveis', { n: num(s.wasteSeats || 0) }), tone: pc > 100 ? 'danger' : pc >= 80 ? ((s.wasteSeats || 0) > (s.totalConsumed || 0) * 0.15 ? 'warn' : 'ok') : 'warn' } : null;
   } });
@@ -3110,8 +3237,9 @@
   /* Guests */
   views.guests = () => reportPanel('guests', {}, 'Colaboração externa (convidados)', (p) => {
     const s = p.summary, box = h('div');
-    const table = DataTable({ rows: p.rows, name: 'convidados', onRowClick: (r) => modal(r.displayName || r.upn, kv([['UPN', r.upn], ['E-mail', r.mail], ['Domínio', r.domain], ['Estado', r.state], ['Ativo', yesNo(r.enabled)], ['Criado', fmtDate(r.created)], ['Último login', fmtDate(r.lastSignIn)], ['Dias sem login', r.daysSinceSignIn ?? 'nunca'], ['Empresa', r.company]])), columns: [
-      { key: 'displayName', label: 'Nome' }, { key: 'upn', label: 'UPN' }, { key: 'domain', label: 'Domínio' }, { key: 'state', label: 'Convite', render: (r) => badge(r.state || '—', r.state === 'Accepted' ? 'ok' : r.pending ? 'warn' : '') }, { key: 'enabled', label: 'Ativo', render: (r) => bool(r.enabled) }, { key: 'lastSignIn', label: 'Último login', render: (r) => fmtDate(r.lastSignIn), export: (r) => r.lastSignIn }, { key: 'daysSinceSignIn', label: 'Dias', render: (r) => r.daysSinceSignIn === null ? badge('nunca', 'danger') : r.daysSinceSignIn }, { key: 'stale', label: 'Obsoleto', render: (r) => r.stale ? badge('Sim', 'danger') : '—' }, { key: 'created', label: 'Criado', render: (r) => fmtDay(r.created), export: (r) => r.created },
+    if (!p._meta.premium) for (const r of p.rows) r.siaUnknown = true;
+    const table = DataTable({ rows: p.rows, name: 'convidados', onRowClick: (r) => modal(r.displayName || r.upn, kv([['UPN', own(r.upn)], ['E-mail', own(r.mail)], ['Domínio', own(r.domain)], ['Estado', r.state], ['Ativo', yesNo(r.enabled)], ['Criado', fmtDate(r.created)], ['Último login', fmtDate(r.lastSignIn)], ['Dias sem login', daysWithout(r)], ['Empresa', own(r.company)]])), columns: [
+      { key: 'displayName', label: 'Nome' }, { key: 'upn', label: 'UPN' }, { key: 'domain', label: 'Domínio' }, { key: 'state', label: 'Convite', render: (r) => badge(r.state || '—', r.state === 'Accepted' ? 'ok' : r.pending ? 'warn' : '') }, { key: 'enabled', label: 'Ativo', render: (r) => bool(r.enabled) }, { key: 'lastSignIn', label: 'Último login', render: (r) => fmtDate(r.lastSignIn), export: (r) => r.lastSignIn }, { key: 'daysSinceSignIn', label: 'Dias', render: daysWithout }, { key: 'stale', label: 'Obsoleto', render: (r) => r.stale ? badge('Sim', 'danger') : '—' }, { key: 'created', label: 'Criado', render: (r) => fmtDay(r.created), export: (r) => r.created },
       { key: 'mail', label: 'E-mail', exportOnly: true }, { key: 'company', label: 'Empresa', exportOnly: true },
       { key: 'stateChanged', label: 'Convite atualizado em', exportOnly: true, export: (r) => r.stateChanged }, { key: 'id', label: 'Object ID', exportOnly: true },
     ], filters: [{ id: 'pending', label: 'Pendentes', fn: (r) => r.pending }, { id: 'stale', label: 'Obsoletos', fn: (r) => r.stale }, { id: 'disabled', label: 'Desabilitados', fn: (r) => !r.enabled }, { id: 'never', label: 'Nunca logaram', fn: (r) => !!p._meta.premium && r.daysSinceSignIn === null }] });
@@ -3122,7 +3250,7 @@
     if (s.total) {
       box.append(vizRow(
         vizCard('Situação do convite', donut([['Aceitos', s.accepted, null, 'ok'], ['Pendentes', s.pending, () => table.setFilter('pending'), 'warn']], { total: s.total, centerLabel: t('convidados'), key: 'state' })),
-        vizCard('Por domínio de origem', barList(Object.entries(s.byDomain || {}).sort((a, b) => b[1] - a[1]).map(([k, v]) => [raw(k), v, () => table.setMatch('domain', k, k)]), s.total, { limit: 8, key: 'domain' }))));
+        vizCard('Por domínio de origem', barList(Object.entries(s.byDomain || {}).sort((a, b) => b[1] - a[1]).map(([k, v]) => (k === '(desconhecido)' ? ['Não informado', v, () => table.setMatch('domain', '', t('Não informado'))] : [raw(k), v, () => table.setMatch('domain', k, k)])), s.total, { limit: 8, key: 'domain' }))));
     }
     box.append(table);
     return box;
@@ -3138,7 +3266,7 @@
     box.append(DataTable({ rows: p.rows, name: 'dominios', columns: [
       { key: 'name', label: 'Domínio' }, { key: 'isDefault', label: 'Padrão', render: (r) => r.isDefault ? badge('padrão', 'info') : '—' }, { key: 'isVerified', label: 'Verificado', render: (r) => bool(r.isVerified) }, { key: 'authType', label: 'Autenticação', render: (r) => badge(r.authType, r.authType === 'Federated' ? 'warn' : 'ok') }, { key: 'supportedServices', label: 'Serviços', render: (r) => list(r.supportedServices, 4), wrap: true }, { key: 'isInitial', label: 'Inicial (onmicrosoft)', render: (r) => r.isInitial ? 'Sim' : '—' },
       { key: 'isRoot', label: 'Domínio raiz', exportOnly: true, export: (r) => !!r.isRoot }, { key: 'adminManaged', label: 'Gerenciado pelo administrador', exportOnly: true, export: (r) => !!r.adminManaged },
-      { key: 'passwordValidity', label: 'Validade da senha (dias)', exportOnly: true, export: (r) => (r.passwordValidity && r.passwordValidity < 2147483647 ? r.passwordValidity : t('Nunca expira')) },
+      { key: 'passwordValidity', label: 'Validade da senha (dias)', value: (r) => (r.passwordValidity == null ? 'Não informada (padrão: 90)' : r.passwordValidity >= 2147483647 ? 'Nunca expira' : r.passwordValidity) },
     ] }));
     return box;
   }, { subtitle: 'Identifique o domínio padrão e confira a verificação, o tipo de autenticação e os serviços associados a cada domínio.', graphSource: '/domains', ring: (p) => {
@@ -3150,27 +3278,29 @@
   views.authpolicies = () => reportPanel('authpolicies', {}, 'Postura de autenticação do tenant', (p) => {
     const box = h('div');
     const sd = p.securityDefaults, a = p.authorization || {};
-    const flag = (ok, t, f) => badge(ok ? t : f, ok ? 'ok' : 'danger');
+    // A setting Microsoft did not return is unknown, not "off".
+    const flag = (value, off, on) => (value == null ? '—' : badge(value ? on : off, value ? 'danger' : 'ok'));
     box.append(kpis([
-      { label: 'Security Defaults', value: sd ? (sd.enabled ? 'Ativado' : 'Desativado') : '—', cls: sd && sd.enabled ? 'ok' : 'warn' },
-      { label: 'Legacy auth bloqueada', value: p.legacyAuthBlocked === null ? '—' : (p.legacyAuthBlocked ? 'Sim' : 'Não'), cls: p.legacyAuthBlocked ? 'ok' : 'danger' },
-      { label: 'SSPR habilitado', value: a.allowedToUseSSPR ? 'Sim' : 'Não', cls: a.allowedToUseSSPR ? 'ok' : 'warn' },
-      { label: 'Métodos configurados', value: (p.methods || []).length },
+      { label: 'Security Defaults', value: sd ? (sd.enabled ? 'Ativado' : 'Desativado') : null, cls: sd && sd.enabled ? 'ok' : 'warn' },
+      legacyKpi(p.legacyAuth),
+      { label: 'SSPR para administradores', value: a.allowedToUseSSPR == null ? null : a.allowedToUseSSPR ? 'Sim' : 'Não', title: 'A Microsoft informa aqui só se os administradores podem redefinir a própria senha. Para os usuários, consulte o relatório de MFA.' },
+      { label: 'Métodos habilitados', value: p.methods?.length ? p.methods.filter((m) => m.state === 'enabled').length : null, of: (p.methods || []).length, ofText: '{p} dos métodos' },
     ]));
+    if (p.legacyAuth === 'partial') box.append(h('div', { class: 'alert warn' }, 'As políticas ativas bloqueiam só parte da autenticação legada. A Microsoft recomenda uma política para todos os usuários e todos os recursos, com os clientes Exchange ActiveSync e Outros clientes.'));
     box.append(h('div', { class: 'grid2' },
       h('div', { class: 'panel' }, h('h3', null, 'Configurações de diretório (authorizationPolicy)'), kv([
-        ['Usuários podem consentir apps', flag(!a.allowUserConsentForApps, 'Bloqueado', 'Permitido (risco)')],
-        ['Usuários podem criar apps', flag(!a.allowedToCreateApps, 'Não', 'Sim (risco)')],
-        ['Usuários podem criar grupos de segurança', a.allowedToCreateSecurityGroups ? 'Sim' : 'Não'],
-        ['Usuários leem outros usuários', a.allowedToReadOtherUsers ? 'Sim' : 'Não'],
+        ['Usuários podem consentir apps', flag(a.allowUserConsentForApps, 'Bloqueado', 'Permitido (risco)')],
+        ['Usuários podem criar apps', flag(a.allowedToCreateApps, 'Não', 'Sim (risco)')],
+        ['Usuários podem criar grupos de segurança', yesNo(a.allowedToCreateSecurityGroups)],
+        ['Usuários leem outros usuários', yesNo(a.allowedToReadOtherUsers)],
         ['Acesso de convidados', a.guestAccessLabel || '—'],
-        ['Email verificado pode ingressar', flag(!a.allowEmailVerifiedToJoin, 'Não', 'Sim (risco)')],
-        ['MSOL PowerShell bloqueado', a.blockMsolPowerShell ? 'Sim' : 'Não'],
+        ['Email verificado pode ingressar', flag(a.allowEmailVerifiedToJoin, 'Não', 'Sim (risco)')],
+        ['MSOL PowerShell bloqueado', yesNo(a.blockMsolPowerShell)],
       ])),
       h('div', { class: 'panel' }, h('h3', null, 'Métodos de autenticação (policy)'), (p.methods || []).length ? DataTable({ rows: p.methods, name: 'metodos-auth', pageSize: 25, columns: [
         { key: 'id', label: 'Método', render: (r) => t(methodName(r.id)), export: (r) => methodName(r.id), sortValue: (r) => t(methodName(r.id)) },
         { key: 'state', label: 'Estado', render: (r) => badge(r.state === 'enabled' ? 'Habilitado' : 'Desabilitado', r.state === 'enabled' ? 'ok' : 'muted'), export: (r) => (r.state === 'enabled' ? 'Habilitado' : 'Desabilitado') },
-        { key: 'targets', label: 'Alvos', render: (r) => r.state === 'enabled' ? list(r.targets, 2) : '—', wrap: true },
+        { key: 'targets', label: 'Alvos', render: (r) => (r.state === 'enabled' ? raw(list(r.targets, 2, labelled)) : '—'), export: (r) => (r.state === 'enabled' ? r.targets.map(labelled) : ''), wrap: true },
       ], compact: true, filters: [{ id: 'on', label: 'Habilitados', fn: (r) => r.state === 'enabled' }, { id: 'off', label: 'Desabilitados', fn: (r) => r.state !== 'enabled' }] }) : h('p', { class: 'muted' }, 'Indisponível.'))
     ));
     if (sd && sd.enabled) box.append(h('div', { class: 'alert warn' }, 'Security Defaults ON: ideal para tenants simples, mas impede políticas de Acesso Condicional granulares. Em ambientes enterprise, desative e use CA com Authentication Strength.'));
@@ -3178,21 +3308,27 @@
   }, { subtitle: 'Confira os padrões de segurança do diretório, os métodos de autenticação configurados e se os usuários podem consentir com aplicativos ou redefinir a própria senha.', graphSource: '/policies/identitySecurityDefaultsEnforcementPolicy /policies/authenticationMethodsPolicy /policies/authorizationPolicy' });
 
   /* Privileged access */
+  const GLOBAL_ADMIN = '62e90394-69f5-4237-9190-012177145e10'; // role template, the same in every tenant
+  const PRINCIPAL = { user: 'Usuário', group: 'Grupo', servicePrincipal: 'Aplicativo', unknown: 'Desconhecido' };
   views.privileged = () => reportPanel('privileged', {}, 'Acessos privilegiados (RBAC/PIM)', (p) => {
     const s = p.summary, box = h('div');
-    const table = DataTable({ rows: p.rows, name: 'acessos-privilegiados', onRowClick: (r) => modal(r.name || r.upn, kv([['Função', r.role], ['Tipo de atribuição', r.kind], ['Privilegiada', yesNo(r.privileged)], ['Principal', r.name], ['UPN', r.upn], ['Tipo de principal', r.principalType], ['MFA registrado', r.mfa === null ? 'n/a' : yesNo(r.mfa)], ['Início', fmtDate(r.start)], ['Fim', fmtDate(r.end)], ['Member type', r.memberType]])), columns: [
-      { key: 'role', label: 'Função', render: (r) => r.privileged ? badge(r.role, 'danger') : r.role, wrap: true }, { key: 'name', label: 'Principal' }, { key: 'principalType', label: 'Tipo', render: (r) => badge(r.principalType, r.principalType === 'user' ? 'info' : 'warn') }, { key: 'kind', label: 'Atribuição', render: (r) => badge(r.kind, r.kind.startsWith('Permanente') ? 'warn' : 'ok') }, { key: 'mfa', label: 'MFA', render: (r) => r.principalType !== 'user' ? '—' : bool(r.mfa) }, { key: 'upn', label: 'UPN' }, { key: 'end', label: 'Expira', render: (r) => r.end ? fmtDate(r.end) : '—', export: (r) => r.end },
+    const table = DataTable({ rows: p.rows, name: 'acessos-privilegiados', onRowClick: (r) => modal(r.name || r.upn, kv([['Função', r.role], ['Tipo de atribuição', r.kind], ['Privilegiada', yesNo(r.privileged)], ['Principal', own(r.name)], ['Pelo grupo', own(r.via)], ['UPN', own(r.upn)], ['Tipo de principal', PRINCIPAL[r.principalType] || r.principalType], ['Escopo', r.scope === '/' ? 'Diretório inteiro' : own(r.scope)], ['MFA registrado', r.mfa === null ? 'n/a' : yesNo(r.mfa)], ['Início', fmtDate(r.start)], ['Fim', fmtDate(r.end)], ['Member type', r.memberType]])), columns: [
+      { key: 'role', label: 'Função', render: (r) => r.privileged ? badge(r.role, 'danger') : r.role, wrap: true }, { key: 'name', label: 'Principal' }, { key: 'via', label: 'Pelo grupo', render: (r) => own(r.via) }, { key: 'principalType', label: 'Tipo', value: (r) => PRINCIPAL[r.principalType] || r.principalType, render: (r) => badge(PRINCIPAL[r.principalType] || r.principalType, r.principalType === 'user' ? 'info' : 'warn') }, { key: 'kind', label: 'Atribuição', render: (r) => badge(r.kind, r.kind.startsWith('Permanente') ? 'warn' : 'ok') }, { key: 'mfa', label: 'MFA', render: (r) => r.principalType !== 'user' ? '—' : bool(r.mfa) }, { key: 'upn', label: 'UPN' }, { key: 'end', label: 'Expira', render: (r) => r.end ? fmtDate(r.end) : '—', export: (r) => r.end },
       { key: 'privileged', label: 'Função privilegiada', exportOnly: true, export: (r) => !!r.privileged }, { key: 'start', label: 'Início', exportOnly: true, export: (r) => r.start },
       { key: 'scope', label: 'Escopo', exportOnly: true, export: (r) => (r.scope === '/' ? t('Diretório inteiro') : r.scope) }, { key: 'memberType', label: 'Tipo de associação', exportOnly: true },
       { key: 'roleId', label: 'ID da função', exportOnly: true }, { key: 'principalId', label: 'ID do principal', exportOnly: true },
     ], filters: [
-      { id: 'standing', label: 'Permanentes', fn: (r) => r.kind.startsWith('Permanente') }, { id: 'eligible', label: 'Elegíveis (PIM)', fn: (r) => r.kind.startsWith('Elegível') }, { id: 'activated', label: 'Ativados (PIM)', fn: (r) => r.kind.startsWith('Ativado') }, { id: 'priv', label: 'Funções privilegiadas', fn: (r) => r.privileged }, { id: 'privstanding', label: 'Permanentes privilegiadas', fn: (r) => r.privileged && r.kind.startsWith('Permanente') }, { id: 'ga', label: 'Global Administrators', fn: (r) => r.roleId === '62e90394-69f5-4237-9190-012177145e10' && !r.kind.startsWith('Elegível') }, { id: 'nomfa', label: 'Admins sem MFA', fn: (r) => r.principalType === 'user' && r.mfa === false }, { id: 'nonuser', label: 'Grupos/SPs', fn: (r) => r.principalType !== 'user' },
+      { id: 'standing', label: 'Permanentes', fn: (r) => r.kind.startsWith('Permanente') }, { id: 'eligible', label: 'Elegíveis (PIM)', fn: (r) => r.kind.startsWith('Elegível') }, { id: 'activated', label: 'Ativados (PIM)', fn: (r) => r.kind.startsWith('Ativado') }, { id: 'priv', label: 'Funções privilegiadas', fn: (r) => r.privileged }, { id: 'privstanding', label: 'Permanentes privilegiadas', fn: (r) => r.privileged && r.kind.startsWith('Permanente') }, { id: 'ga', label: 'Global Administrators', fn: (r) => r.roleId === GLOBAL_ADMIN && !r.kind.startsWith('Elegível') }, { id: 'nomfa', label: 'Admins sem MFA', fn: (r) => r.principalType === 'user' && r.mfa === false }, { id: 'group', label: 'Por grupo', fn: (r) => r.via || r.principalType === 'group' }, { id: 'sp', label: 'Aplicativos', fn: (r) => r.principalType === 'servicePrincipal' },
     ] });
     const standing = s.standing ?? s.active;
+    // People are counted once; the table has one row per assignment.
+    const spread = (people, fn) => { const n = p.rows.filter(fn).length; return people && n > people ? t('em {n} atribuições', { n: num(n) }) : null; };
+    const isGa = (r) => r.principalType === 'user' && r.roleId === GLOBAL_ADMIN && !r.kind.startsWith('Elegível');
     box.append(kpis([
       { label: 'Atribuições', value: s.active + s.eligible }, { label: 'Permanentes', value: standing, cls: 'warn', onclick: () => table.setFilter('standing') }, { label: 'Elegíveis (PIM)', value: s.eligible, cls: 'ok', onclick: () => table.setFilter('eligible') }, { label: 'Permanentes privilegiadas', value: s.standingPrivileged, cls: 'danger', onclick: () => table.setFilter('privstanding') },
-      { label: 'Global Administrators', value: s.globalAdmins ?? 0, cls: (s.globalAdmins || 0) > 4 ? 'danger' : ((s.globalAdmins || 0) < 2 ? 'warn' : 'ok'), onclick: () => table.setFilter('ga'), title: 'A Microsoft recomenda de 2 a 4 Global Administrators.' },
-      { label: 'Admins sem MFA', value: s.adminsNoMfa, cls: 'danger', onclick: () => table.setFilter('nomfa') }, { label: 'Principals únicos', value: s.uniquePrincipals }, { label: 'Grupos atribuídos', value: s.groupsAssigned, onclick: () => table.setFilter('nonuser') }, { label: 'SPs atribuídos', value: s.spAssigned },
+      { label: 'Global Administrators', value: s.globalAdmins ?? 0, cls: (s.globalAdmins || 0) > 4 ? 'danger' : ((s.globalAdmins || 0) < 2 ? 'warn' : 'ok'), note: spread(s.globalAdmins, isGa), onclick: () => table.setFilter('ga'), title: 'A Microsoft recomenda de 2 a 4 Global Administrators.' },
+      { label: 'Admins sem MFA', value: s.adminsNoMfa, cls: s.adminsNoMfa ? 'danger' : 'ok', note: spread(s.adminsNoMfa, (r) => r.principalType === 'user' && r.mfa === false), onclick: () => table.setFilter('nomfa') }, { label: 'Principals únicos', value: s.uniquePrincipals },
+      { label: 'Grupos atribuídos', value: s.groupsAssigned, note: spread(s.groupsAssigned, (r) => r.via || r.principalType === 'group'), onclick: () => table.setFilter('group') }, { label: 'Atribuições a aplicativos', value: s.spAssigned, onclick: () => table.setFilter('sp') },
     ]));
     if (s.pim === false) box.append(h('div', { class: 'alert warn' }, 'PIM indisponível neste tenant (requer Entra ID P2 ou Governance) — todas as atribuições são permanentes. Zero Trust recomenda PIM just-in-time para funções privilegiadas.'));
     else if (s.eligible === 0) box.append(h('div', { class: 'alert warn' }, 'Nenhuma atribuição elegível (PIM) encontrada — o tenant pode não ter Entra ID P2 ou usa apenas atribuições permanentes. Zero Trust recomenda PIM just-in-time para funções privilegiadas.'));
@@ -3203,6 +3339,7 @@
         vizCard('Por função', barList(Object.entries(s.byRole || {}).sort((a, b) => b[1] - a[1]).map(([k, v]) => [raw(k), v, () => table.setMatch('role', k, k)]), p.rows.length, { limit: 8 }))));
     }
     box.append(table);
+    if (s.groupsAssigned) box.append(h('p', { class: 'muted small foot-note' }, 'Quem recebe a função por um grupo aparece com o nome do grupo ao lado. O relatório não mostra quem é apenas elegível a entrar no grupo (PIM para grupos).'));
     return box;
   }, { subtitle: 'Veja quem tem acesso administrativo ativo ou elegível. A Microsoft classifica as funções privilegiadas. A elegibilidade via PIM depende de uma licença compatível.', graphSource: '/roleManagement/directory/roleAssignmentScheduleInstances /roleManagement/directory/roleEligibilityScheduleInstances /roleManagement/directory/roleDefinitions', ring: (p) => {
     if (p.summary.pim === false) return null;
@@ -3232,13 +3369,23 @@
   }, { subtitle: 'Confira os usuários em risco com Entra ID P2 e as detecções dos últimos 30 dias com Entra ID P1 ou P2. As duas consultas usam permissões distintas.', graphSource: '/identityProtection/riskyUsers /identityProtection/riskDetections' });
 
   /* App security */
+  const APP_SOURCE = { tenant: 'Do tenant', microsoft: 'Microsoft', external: 'De terceiros', managed: 'Identidade gerenciada' };
   views.appsec = () => reportPanel('appsec', {}, 'Aplicativos, consentimentos & credenciais', (p) => {
     const s = p.summary, box = h('div');
     const objectType = (r) => t(({ 'App Registration': 'Registro de aplicativo', 'Service Principal': 'Entidade de serviço' })[r.ownerType] || r.ownerType);
     const credentialType = (r) => t(({ Secret: 'Segredo', Certificado: 'Certificado' })[r.credType] || r.credType);
+    const source = (r) => t(APP_SOURCE[r.from] || '—');
+    const permissions = DataTable({ rows: p.permissions || [], name: 'permissoes-aplicativo', emptyText: s.appPermissions === null ? 'Indisponível.' : 'Nenhum registro.', sheet: 'Permissões de aplicativo',
+      onRowClick: (r) => modal(r.app, kv([['Aplicativo', own(r.app)], ['Origem', source(r)], ['Permissões de alto impacto', own(r.risky)], [t('Todas as permissões ({n})', { n: r.permissions.length }), own(r.permissions)], ['Permissão mais recente', fmtDate(r.since)], ['ID do objeto', own(r.objectId)]])), columns: [
+        { key: 'app', label: 'Aplicativo', wrap: true }, { key: 'from', label: 'Origem', value: source },
+        { key: 'risky', label: 'Permissões de alto impacto', render: (r) => (r.risky.length ? badge(raw(list(r.risky, 2, String)), 'danger') : '—'), wrap: true },
+        { key: 'count', label: 'Permissões', value: (r) => r.permissions.length }, { key: 'permissions', label: 'Todas as permissões', exportOnly: true },
+        { key: 'since', label: 'Permissão mais recente', render: (r) => fmtDate(r.since), export: (r) => r.since }, { key: 'objectId', label: 'ID do objeto', exportOnly: true },
+      ], filters: [{ id: 'risky', label: 'Alto impacto', fn: (r) => r.risky.length }, { id: 'ext', label: 'De terceiros', fn: (r) => r.from === 'external' }, { id: 'own', label: 'Do tenant', fn: (r) => r.from === 'tenant' }] });
     const expiry = (r) => t(({ 'expirado': 'Expirada', 'expira <30d': 'Expira em até 30 dias', 'expira <90d': 'Expira entre 31 e 90 dias', 'sem validade': 'Validade desconhecida', ok: 'Mais de 90 dias' })[r.status] || r.status);
     box.append(kpis([
       { label: 'Enterprise apps', value: s.enterpriseApps }, { label: 'De terceiros', value: s.thirdParty, cls: 'warn' }, { label: 'Credenciais', value: s.credsTotal }, { label: 'Expiradas', value: s.credsExpired, cls: 'danger' }, { label: 'Expiram <30d', value: s.creds30, cls: 'warn' }, { label: 'Consentimentos', value: s.consents }, { label: 'Consentimentos de risco', value: s.riskyConsents, cls: s.riskyConsents ? 'danger' : 'ok' }, { label: 'Tenant-wide', value: s.tenantWideConsents, cls: 'warn' },
+      { label: 'Apps com acesso sem usuário', value: s.appPermissions, onclick: () => permissions.setFilter(null) }, { label: 'Com permissão de alto impacto', value: s.riskyAppPermissions, cls: s.riskyAppPermissions ? 'danger' : 'ok', onclick: () => permissions.setFilter('risky') },
     ]));
     if (s.credsTotal) {
       const undated = s.credsUndated ?? p.rows.filter((r) => r.daysToExpiry == null).length;
@@ -3270,12 +3417,14 @@
     ], filters: [{ id: 'exp', label: 'Expiradas', fn: (r) => r.daysToExpiry !== null && r.daysToExpiry < 0 }, { id: 'soon', label: 'Expiram em até 30 dias', fn: (r) => r.daysToExpiry !== null && r.daysToExpiry >= 0 && r.daysToExpiry <= 30 }, { id: 'later', label: 'Mais de 30 dias', fn: (r) => r.daysToExpiry > 30 }, { id: 'noexp', label: 'Sem validade', fn: (r) => r.daysToExpiry === null }] });
     box.append(credentials);
     box.append(h('h3', { style: 'margin-top:16px' }, 'Consentimentos OAuth (delegados)'));
-    box.append(DataTable({ rows: p.consents, name: 'consentimentos', emptyText: s.consents === null ? 'Indisponível.' : 'Nenhum registro.', sheet: 'Consentimentos OAuth', onRowClick: (r) => modal(r.client || r.clientId, kv([['Cliente', r.client], [t('Escopos ({n})', { n: r.scopeCount }), r.scopes], ['Escopos de risco', r.risky.length ? r.risky : '—'], ['Tenant-wide', yesNo(r.tenantWide)], ['Concessões por usuário', r.userGrants]])), columns: [
-      { key: 'client', label: 'Aplicativo', wrap: true }, { key: 'scopeCount', label: 'Escopos' }, { key: 'risky', label: 'Escopos de risco', render: (r) => r.risky.length ? badge(list(r.risky, 2), 'danger') : '—', wrap: true }, { key: 'tenantWide', label: 'Tenant-wide', render: (r) => r.tenantWide ? badge('Sim', 'warn') : 'Usuário' }, { key: 'userGrants', label: 'Usuários' },
+    box.append(DataTable({ rows: p.consents, name: 'consentimentos', emptyText: s.consents === null ? 'Indisponível.' : 'Nenhum registro.', sheet: 'Consentimentos OAuth', onRowClick: (r) => modal(r.client || r.clientId, kv([['Cliente', own(r.client)], ['Origem', source(r)], [t('Escopos ({n})', { n: r.scopeCount }), own(r.scopes)], ['Escopos de risco', own(r.risky)], ['Tenant-wide', yesNo(r.tenantWide)], ['Concessões por usuário', r.userGrants]])), columns: [
+      { key: 'client', label: 'Aplicativo', wrap: true }, { key: 'from', label: 'Origem', value: source }, { key: 'scopeCount', label: 'Escopos' }, { key: 'risky', label: 'Escopos de risco', render: (r) => r.risky.length ? badge(raw(list(r.risky, 2, String)), 'danger') : '—', wrap: true }, { key: 'tenantWide', label: 'Tenant-wide', render: (r) => r.tenantWide ? badge('Sim', 'warn') : 'Usuário' }, { key: 'userGrants', label: 'Usuários' },
       { key: 'scopes', label: 'Todos os escopos', exportOnly: true }, { key: 'clientId', label: 'ID do cliente', exportOnly: true },
-    ], filters: [{ id: 'risky', label: 'Com escopo de risco', fn: (r) => r.risky.length }, { id: 'tw', label: 'Tenant-wide', fn: (r) => r.tenantWide }] }));
+    ], filters: [{ id: 'risky', label: 'Com escopo de risco', fn: (r) => r.risky.length }, { id: 'tw', label: 'Tenant-wide', fn: (r) => r.tenantWide }, { id: 'ext', label: 'De terceiros', fn: (r) => r.from === 'external' }] }));
+    box.append(h('h3', { style: 'margin-top:16px' }, 'Permissões de aplicativo (sem usuário)'),
+      h('p', { class: 'muted' }, 'Estes aplicativos acessam o tenant com a própria identidade, sem um usuário conectado e sem passar pelas políticas de MFA dos usuários. Revise primeiro os que leem ou alteram dados de toda a organização.'), permissions);
     return box;
-  }, { subtitle: 'Encontre credenciais expiradas ou próximas do vencimento e confira quais aplicativos receberam consentimento para acessar dados sensíveis.', graphSource: '/applications /servicePrincipals /oauth2PermissionGrants', ring: (p) => {
+  }, { subtitle: 'Encontre credenciais expiradas ou próximas do vencimento e confira quais aplicativos receberam consentimento para acessar dados sensíveis.', graphSource: '/applications /servicePrincipals /oauth2PermissionGrants /servicePrincipals/{id}/appRoleAssignedTo', ring: (p) => {
     const s = p.summary, undated = s.credsUndated ?? p.rows.filter((r) => r.daysToExpiry == null).length;
     const ok = Math.max(0, s.credsTotal - s.credsExpired - s.creds30 - undated), pc = pctOf(ok, s.credsTotal);
     return s.credsTotal ? { pct: pc, label: 'das credenciais de apps em dia', caption: t('{n} expiradas', { n: num(s.credsExpired) }), tone: s.credsExpired ? 'danger' : toneFor(pc, 90, 75) } : null;
@@ -4855,7 +5004,7 @@
   if (!CFG.authenticated) renderLanding(new URLSearchParams(location.search).get('j365_msg') || '');
   else {
     // core.js calls this after swapping the dictionary: re-render in the new language, keeping data.
-    window.J365Relang = () => { if (App.me) renderShell(true); };
+    window.J365Relang = () => { if (App.me) { keepTables(); renderShell(true); } };
     renderShell();
   }
 })();

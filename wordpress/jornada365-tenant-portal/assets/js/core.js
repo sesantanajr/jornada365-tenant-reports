@@ -94,20 +94,27 @@
     }
     return dateFormats.get(INTL);
   }
+  // Microsoft fills some dates it does not have with the year 1.
+  const noDate = (iso) => !iso || String(iso).startsWith('0001-');
   function fmtDay(iso) {
-    if (!iso) return '—';
+    if (noDate(iso)) return '—';
     const date = new Date(iso);
     if (Number.isNaN(date.getTime())) return iso;
     // Graph date-only fields represent a calendar day regardless of the viewer's time zone.
     return (calendarDate.test(iso) ? datesForLocale().calendar : datesForLocale().localDay).format(date);
   }
   function fmtDate(iso) {
-    if (!iso) return '—';
+    if (noDate(iso)) return '—';
     if (calendarDate.test(iso)) return fmtDay(iso);
     const date = new Date(iso);
     return Number.isNaN(date.getTime()) ? iso : datesForLocale().localTime.format(date);
   }
-  const num = (n) => (n === null || n === undefined || n === '' ? '—' : Number(n).toLocaleString(INTL));
+  const numberFormats = new Map(); // toLocaleString() builds a formatter on every call
+  function num(n) {
+    if (n === null || n === undefined || n === '') return '—';
+    if (!numberFormats.has(INTL)) numberFormats.set(INTL, new Intl.NumberFormat(INTL));
+    return numberFormats.get(INTL).format(Number(n));
+  }
   function sleep(ms, signal) {
     if (signal?.aborted) return Promise.reject(signal.reason);
     return new Promise((resolve, reject) => {
@@ -327,7 +334,11 @@
     try { await navigator.clipboard.writeText(text); } catch (e) {
       const ta = h('textarea', { style: 'position:fixed;opacity:0' }); ta.value = text; document.body.append(ta); ta.select(); document.execCommand('copy'); ta.remove();
     }
-    if (btn) { const old = btn.textContent; btn.textContent = t('Copiado ✓'); btn.classList.add('copied'); setTimeout(() => { btn.textContent = old; btn.classList.remove('copied'); }, 1800); }
+    if (!btn || btn.classList.contains('copied')) return;
+    const face = [...btn.childNodes]; // icon and label come back after the notice
+    btn.replaceChildren(t('Copiado ✓'));
+    btn.classList.add('copied');
+    setTimeout(() => { btn.replaceChildren(...face); btn.classList.remove('copied'); }, 1800);
   }
 
   /* ------------------------------------------------------------ motion */
@@ -372,18 +383,33 @@
     setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 400); }, ms);
   }
 
-  /** Accessible dialog with focus trap and Esc to close. */
+  /** Accessible dialog with focus trap and Esc to close. A dialog can open another one over it. */
+  const openDialogs = [];
+  let dialogCount = 0;
+  const closeDialogs = () => { for (const close of [...openDialogs].reverse()) close(); };
   function dialog({ title, body, wide = false, onClose = null, dismissable = true, cls = '' }) {
     const prev = document.activeElement;
+    const titleId = 'dlg-t' + (++dialogCount);
     const bg = h('div', { class: 'dlg-bg', role: 'presentation' });
-    const close = () => { bg.classList.add('out'); setTimeout(() => bg.remove(), 220); document.removeEventListener('keydown', onKey); if (prev && prev.focus) prev.focus(); if (onClose) onClose(); };
-    const head = h('div', { class: 'dlg-head' }, h('h2', { id: 'dlg-t' }, title), dismissable ? h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Fechar', onclick: close, html: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>' }) : null);
+    const close = () => {
+      const place = openDialogs.indexOf(close);
+      if (place < 0) return;
+      openDialogs.splice(place, 1);
+      bg.classList.add('out');
+      setTimeout(() => bg.remove(), 220);
+      document.removeEventListener('keydown', onKey);
+      if (prev && prev.isConnected && prev.focus) prev.focus();
+      if (onClose) onClose();
+    };
+    openDialogs.push(close);
+    const head = h('div', { class: 'dlg-head' }, h('h2', { id: titleId }, title), dismissable ? h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Fechar', onclick: close, html: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>' }) : null);
     const content = body && body.classList && body.classList.contains('dlg-body') ? body : h('div', { class: 'dlg-body' }, body);
-    const box = h('div', { class: 'dlg ' + (wide ? 'wide ' : '') + cls, role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'dlg-t' }, head, content);
+    const box = h('div', { class: 'dlg ' + (wide ? 'wide ' : '') + cls, role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': titleId }, head, content);
     bg.append(box);
     if (dismissable) bg.addEventListener('mousedown', (e) => { if (e.target === bg) close(); });
     const onKey = (e) => {
-      if (e.key === 'Escape' && dismissable) close();
+      if (openDialogs[openDialogs.length - 1] !== close) return; // only the dialog on top answers
+      if (e.key === 'Escape' && dismissable) { e.stopImmediatePropagation?.(); close(); return; }
       if (e.key === 'Tab') {
         const f = [...box.querySelectorAll('button,a[href],input,select,textarea,[tabindex]:not([tabindex="-1"])')].filter((x) => !x.disabled && x.offsetParent !== null);
         if (!f.length) return;
@@ -392,7 +418,7 @@
     };
     document.addEventListener('keydown', onKey);
     document.body.append(bg);
-    requestAnimationFrame(() => { bg.classList.add('in'); const first = box.querySelector('input,button.primary,a.primary,button'); if (first) first.focus({ preventScroll: true }); });
+    requestAnimationFrame(() => { bg.classList.add('in'); if (openDialogs[openDialogs.length - 1] !== close) return; const first = box.querySelector('input,button.primary,a.primary,button'); if (first) first.focus({ preventScroll: true }); });
     return { el: box, close, body };
   }
 
@@ -403,5 +429,5 @@
     return '"' + text.replace(/"/g, '""') + '"';
   }
 
-  window.J365 = { quoteCsvField, CFG, RM, t, h, raw, svg, esc, fmtDate, fmtDay, num, sleep, cookie, theme, setLang, themeToggle, langSwitch, logo, cloudSvg, MS_LOGO, api, withDeadline, waitFor, wpApi, copyText, reveal, spotlight, countUp, magnet, toast, dialog };
+  window.J365 = { quoteCsvField, CFG, RM, t, h, raw, svg, esc, fmtDate, fmtDay, num, sleep, cookie, theme, setLang, themeToggle, langSwitch, logo, cloudSvg, MS_LOGO, api, withDeadline, waitFor, wpApi, copyText, reveal, spotlight, countUp, magnet, toast, dialog, closeDialogs };
 })();
