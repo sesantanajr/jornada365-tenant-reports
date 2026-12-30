@@ -127,6 +127,7 @@ test( 'the result stays until the browser confirms it', function () {
 
 test( 'an error that names somebody is kept sealed', function () {
 	graph( [ '/v1.0/users' => http( 400, [ 'error' => [ 'code' => 'BadRequest', 'message' => 'Object of maria.silva@contoso.example is not valid' ] ] ) ] );
+	$before = count( $GLOBALS['events'] );
 	$id   = start( 'guests' );
 	$view = finish( $id );
 	same( 'error', $view['status'] );
@@ -136,6 +137,9 @@ test( 'an error that names somebody is kept sealed', function () {
 	ok( ! str_contains( json_encode( $GLOBALS['events'] ), 'maria' ), 'neither do the events' );
 	ok( ! str_contains( json_encode( $GLOBALS['wpdb']->get_results( 'SELECT * FROM wp_j365_audit' ) ), 'maria' ), 'nor the audit' );
 	same( [ 'job_step', 'error' ], [ $event[0], $event[1]['status'] ] );
+	$mine = array_slice( $GLOBALS['events'], $before );
+	same( [ 'job_start', 'job_step', 'job_error' ], array_values( array_unique( array_column( $mine, 0 ) ) ) );
+	same( [ substr( hash( 'sha256', $id ), 0, 12 ) ], array_values( array_unique( array_column( array_column( $mine, 1 ), 'run' ) ) ), 'one code puts the events of a report together' );
 } );
 
 test( 'an update drops the reports kept in the old format and leaves the actions', function () {

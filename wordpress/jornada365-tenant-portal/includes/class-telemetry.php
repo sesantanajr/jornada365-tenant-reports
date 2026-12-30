@@ -27,6 +27,11 @@ final class Telemetry {
 		}
 	}
 
+	/** Code that puts the steps of one report together. It does not lead back to the job. */
+	public static function run( string $job_id ): string {
+		return substr( hash( 'sha256', $job_id ), 0, 12 );
+	}
+
 	/** Where a failure happened. The message stays out because it may carry data. */
 	public static function trace( \Throwable $e ): array {
 		return [ 'class' => get_class( $e ), 'where' => basename( $e->getFile() ) . ':' . $e->getLine() ];

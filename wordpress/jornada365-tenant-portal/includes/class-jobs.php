@@ -170,7 +170,7 @@ final class Jobs {
 			throw new \RuntimeException( 'Não foi possível iniciar o relatório. Verifique o banco de dados do WordPress.' );
 		}
 		Audit::log( 'report_start', $session['tenant_id'], $session['upn'], [ 'report' => $type ] );
-		Telemetry::emit( 'job_start', [ 'report' => $type ] );
+		Telemetry::emit( 'job_start', [ 'report' => $type, 'run' => Telemetry::run( $job_id ) ] );
 		return [ 'job' => self::public_view( $row, $session ) ];
 	}
 
@@ -452,7 +452,7 @@ final class Jobs {
 			if ( $saved && ! empty( $result['done'] ) ) {
 				$rows = $payload['_meta']['rows'] ?? null;
 				Audit::log( 'report_done', $session['tenant_id'], $session['upn'], [ 'report' => $row['job_type'], 'rows' => $rows ] );
-				Telemetry::emit( 'job_done', [ 'report' => $row['job_type'], 'rows' => $rows, 'seconds' => time() - (int) strtotime( $row['created_at'] . ' UTC' ) ] );
+				Telemetry::emit( 'job_done', [ 'report' => $row['job_type'], 'run' => Telemetry::run( $job_id ), 'rows' => $rows, 'seconds' => time() - (int) strtotime( $row['created_at'] . ' UTC' ) ] );
 			}
 		} catch ( Graph_Exception $e ) {
 			if ( 'j365_token' !== $e->graph_code() ) {
@@ -473,6 +473,7 @@ final class Jobs {
 		$row  = self::get( $job_id, $session, false );
 		Telemetry::emit( 'job_step', [
 			'report'  => $type,
+			'run'     => Telemetry::run( $job_id ),
 			'status'  => $row['status'] ?? 'gone',
 			'ms'      => (int) round( ( microtime( true ) - $started ) * 1000 ),
 			'peak_mb' => (int) ceil( memory_get_peak_usage() / MB_IN_BYTES ),
@@ -518,7 +519,7 @@ final class Jobs {
 		);
 		$details = [ 'report' => $row['job_type'] ] + ( $graph ?? Telemetry::trace( $e ) );
 		Audit::log( 'report_error', $session['tenant_id'], $session['upn'], $details );
-		Telemetry::emit( 'job_error', $details );
+		Telemetry::emit( 'job_error', $details + [ 'run' => Telemetry::run( $job_id ) ] );
 	}
 
 	/** Records the step that starts now, in case PHP ends the request in the middle of it. */
@@ -562,7 +563,7 @@ final class Jobs {
 			[ 'status' => 'error', 'message' => $message, 'state' => null, 'updated_at' => gmdate( 'Y-m-d H:i:s' ) ],
 			[ 'job_id' => $row['job_id'] ]
 		);
-		Telemetry::emit( 'job_crash', [ 'report' => $row['job_type'], 'reason' => $reason, 'limit' => (string) ini_get( 'memory_limit' ) ] );
+		Telemetry::emit( 'job_crash', [ 'report' => $row['job_type'], 'run' => Telemetry::run( $row['job_id'] ), 'reason' => $reason, 'limit' => (string) ini_get( 'memory_limit' ) ] );
 		return $message;
 	}
 
