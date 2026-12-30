@@ -16,7 +16,8 @@
   "scripts": {
     "start": "node mcp/src/index.js",
     "test": "node --test mcp/test/*.test.js",
-    "package": "node scripts/package.mjs"
+    "package": "node scripts/package.mjs",
+    "check": "node scripts/check.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "2.6.0",
