@@ -6,7 +6,7 @@ Abra uma [issue](https://github.com/sesantanajr/jornada365-tenant-reports/issues
 
 Falhas de segurança seguem outro caminho: [SECURITY.md](SECURITY.md).
 
-Problemas do próprio portal, como um relatório com número errado, vão para o [repositório do portal](https://github.com/sesantanajr/jornada365-tenant-reports/issues).
+Problemas do próprio portal, como um relatório com número errado, usam o mesmo formulário: escolha **Portal** em "Onde aconteceu".
 
 ## Preparar o ambiente
 

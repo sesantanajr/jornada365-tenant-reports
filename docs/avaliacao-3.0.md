@@ -20,7 +20,7 @@ Este documento registra o que foi avaliado antes da 3.0.0, o que foi decidido e 
 | Gráficos | A evolução do Secure Score usava barras finas em uma linha larga, sem escala. Os medidores usavam um tom marrom para valores intermediários. | Gráfico de linha com escala, medidor novo e paleta revista. |
 | Indicadores | Grades com um espaço vazio quando a última linha não fechava (9 indicadores em linhas de 5). | A última linha ocupa a largura toda. |
 | Telemetria | Os relatórios informavam a hora da consulta, mas não quanto custaram: chamadas, páginas, pausas e fontes recusadas. | Cada relatório mostra a telemetria da própria coleta. |
-| WordPress | Testado até o 7.1. O atual é o 7.2. | Testes repetidos no 7.2. |
+| WordPress | Testado até o 7.1. O atual é o 7.2. | Repetir os testes no 7.2. **Pendente:** a 3.0.0 foi testada no WordPress 7.1.4, e o plugin continua declarando "Tested up to: 7.1". |
 | Repositório | Diagnóstico e servidor MCP estavam fora do repositório. A wiki não existia. | Tudo no mesmo repositório. |
 
 ## Rust: onde entra e onde não entra

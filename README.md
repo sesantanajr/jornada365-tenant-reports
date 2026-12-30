@@ -1,8 +1,8 @@
 # Jornada 365 Tenant Reports
 
-**The portal is free for everyone at [tenant.jornada365.cloud](https://tenant.jornada365.cloud/).** Use it to review your organization's Microsoft 365 environment. If your company wants its own domain, branding or sign-in experience, you can modify this open-source WordPress plugin and run it on your own hosting, including shared hosting.
+**The portal is free for everyone at [tenant.jornada365.cloud](https://tenant.jornada365.cloud/).** Use it to review your organization's Microsoft 365, Microsoft Entra ID, Intune and Microsoft Defender XDR, and to see the tenant the way an attacker and a defender would. If your company wants its own domain, branding or sign-in experience, you can modify this open-source WordPress plugin and run it on your own hosting, including shared hosting.
 
-[English](#english) · [Português do Brasil](#português-do-brasil) · [Download the WordPress plugin](https://github.com/sesantanajr/jornada365-tenant-reports/releases/latest/download/jornada365-tenant-portal.zip)
+[English](#english) · [Português do Brasil](#português-do-brasil) · [Wiki](https://github.com/sesantanajr/jornada365-tenant-reports/wiki) · [Download the WordPress plugin](https://github.com/sesantanajr/jornada365-tenant-reports/releases/latest/download/jornada365-tenant-portal.zip)
 
 ![Jornada 365 Tenant Reports for Microsoft 365, Entra ID and Intune.](docs/assets/capa-tenant-reports.webp)
 
@@ -14,13 +14,35 @@ Open the hosted portal and select **Sign in with Microsoft 365**. On first use, 
 
 ### Overview
 
-The glass artwork in the banner is part of the dashboard. The toolbar shows how many paid seats are assigned and when the summary was generated. The three charts below it show directory accounts, Conditional Access policy states and the most assigned paid products. Open a chart's report for details or expand the collection times to check individual sources.
+The glass artwork in the banner is part of the dashboard. The toolbar shows how many paid seats are assigned and when the summary was generated. The three charts below it show directory accounts, Conditional Access policy states and the most assigned paid products. Open a chart's report for details or expand the collection times to check individual sources. **Security in focus** takes you to the three security screens added in version 3.0.0.
 
 When sharing your own installation, set a featured image on the WordPress portal page to customize its link preview. A built-in 1200 × 627 image is available by default.
 
 ![Executive Overview showing directory accounts, policy states and the five most assigned products in a fictional tenant.](docs/assets/overview-en.webp)
 
 For the logo beside the company name, open **Settings** in the signed-in portal. The organization logo panel shows the image source and lets a tenant administrator configure a fallback. The portal operator's branding is configured separately in WordPress.
+
+### Attack and defense
+
+**Security → Attack and defense** reads the tenant from both sides. It checks 43 controls across Microsoft Entra ID, Conditional Access, applications, Intune, SharePoint, directory synchronization and Microsoft Defender XDR, and models 8 attack paths: how an intruder would reach the data with what is exposed today. A path exists only while every link is open, so fixing one control closes it.
+
+![Attack and defense in a fictional tenant: the score, the totals and three open attack paths with the controls behind each step.](docs/assets/posture-en.webp)
+
+Open a failed control to see what was found, how an attacker uses it, how to detect it (with a KQL query for Microsoft Sentinel), how to fix it and its MITRE ATT&CK techniques. Below the controls, the screen maps the techniques by tactic and shows sign-in telemetry for the last 7 days: invalid passwords and lockouts by day, the applications targeted most and the addresses that tried many accounts (password spraying).
+
+The analysis runs in your browser, in an engine written in Rust and compiled to WebAssembly. The tenant data is not sent anywhere to be analyzed. The screen only reads configuration: it does not test passwords, send phishing or change anything. [How to read the screen, with every control](https://github.com/sesantanajr/jornada365-tenant-reports/wiki/Ataque-e-defesa)
+
+### Incidents, alerts and service health
+
+**Security → Incidents and alerts** shows the Microsoft Defender XDR queue from above: open incidents by severity, owner and age, alerts by day, product and MITRE ATT&CK technique, and attack simulations with the people who fall for them again. [Preview Incidents and alerts](docs/assets/defender-en.webp)
+
+**General → Service health** shows the Microsoft 365 services and open advisories, and the parts of a tenant that fail silently: the Apple push certificate and tokens in Intune by expiry date, Windows LAPS coverage, the protections of directory synchronization and the sharing settings of SharePoint and OneDrive. [Preview Service health](docs/assets/health-en.webp)
+
+### New permissions are asked inside the portal
+
+Version 3.0.0 reads eight more signals, all read-only. The app that already exists in a connected tenant does not change by itself. After sign-in, a dialog lists each new permission and what it unlocks. An administrator selects **Apply now**; anyone else sees who can apply and can copy a link for that person. Until then, everything that worked keeps working, and nobody is stopped at sign-in. [Every permission and its purpose](https://github.com/sesantanajr/jornada365-tenant-reports/wiki/Permissoes)
+
+![Dialog listing the eight new permissions by module, what each one unlocks and the Apply now button.](docs/assets/permissions-en.webp)
 
 ### What you can manage
 
@@ -33,6 +55,9 @@ The Users report places account status and directory origin side by side, with a
 | Area | What the portal helps you do |
 | --- | --- |
 | Identity and security | Review users, guests, inactive accounts, MFA, privileged roles, Conditional Access and Secure Score. Administrators include eligible accounts and members of groups that hold a role. |
+| Attack and defense | See the open attack paths and the failed controls, from most to least severe, each with evidence, detection, fix, KQL and MITRE ATT&CK techniques. Follow password spraying in the sign-in telemetry. |
+| Incidents and alerts | Follow the Microsoft Defender XDR queue: open, high-severity, unassigned and stale incidents, alerts by product and technique, attack simulations and repeat offenders. |
+| Service health | Find degraded Microsoft 365 services, Apple tokens about to expire in Intune, Windows LAPS coverage, synchronization protections and external sharing settings. |
 | Applications and credentials | Inspect OAuth consents and plan secret and certificate renewals. See upcoming expirations in three windows and identify objects with no credential of the same type active beyond 90 days. Review the applications that read or change data without a signed-in user. |
 | Licenses and subscriptions | See paid seats, products over the limit, licenses assigned directly or by a group, assignment errors and the end dates of subscriptions and trials. |
 | Microsoft 365 and devices | Review groups, service usage, mailbox quotas, OneDrive, SharePoint and Intune inventory. |
@@ -45,6 +70,7 @@ The Users report places account status and directory origin side by side, with a
 | Portal audit | Combine date, actor and action filters across the retention period. Load older events to include them in search and exports. |
 | Identity Protection | Review risky users and recent detections independently. If Microsoft denies one source, the portal explains its access requirements and shows the other source when available. |
 | Delegated operations | Run supported Intune device actions and Exchange mailbox archive operations with the signed-in account's permissions. |
+| Telemetry of each report | Open **Telemetry of this query** at the end of a screen to see what the collection cost: calls to Microsoft Graph, pages and data received, response time, pauses asked by Microsoft (429) and failed calls. |
 | Excel and CSV | Export a table or build an executive workbook with linked summaries, native Excel charts and filterable data sheets. **Findings and warnings** collects items that need attention, including sections that could not be retrieved. |
 
 **Enabling Identity Score.** Open **Security → Identity Score**, or append `#identityscore` to your portal URL. The menu entry appears even if the module is disabled. To enable it, a WordPress administrator selects **Identity Score (Microsoft Entra)** under **Tenant Jornada365 → Settings → Report modules** and saves. If consent is pending, an authorized tenant administrator can select **Update the app** on a per-tenant installation. On a multi-tenant installation, the operator first updates the app registration in the WordPress setup assistant, then the tenant administrator selects **Approve now**. Readers can copy the appropriate link for their administrator. Once the app has the read-only `DirectoryRecommendations.Read.All` permission, accounts with access can view the score, measurement date and maximum points for that day. [Open Identity Score](https://tenant.jornada365.cloud/?lang=en#identityscore) · [Graph score history](https://learn.microsoft.com/graph/api/recommendation-tenantsecurescores?view=graph-rest-beta)
@@ -61,6 +87,21 @@ Identity Score covers the current UTC month and the three preceding months. Each
 
 In **Overview**, select **Build executive Excel** to choose the sections for your workbook. The example includes credential renewals, OAuth consents, identity recommendations and a monthly Identity Score chart. [Download the example workbook in English](docs/examples/tenant-review-en.xlsx?raw=true)
 
+### Diagnostics and MCP server
+
+Two optional pieces for whoever hosts the portal live in [`diagnostics/`](diagnostics/) and are published in the same release, with the same version number.
+
+- **Diagnostics plugin.** Records what happens inside the portal, without names or e-mail addresses: which reports failed and why, Microsoft throttling, PHP and screen errors, and the health of the server. [Guide](https://github.com/sesantanajr/jornada365-tenant-reports/wiki/Diagnostico) · [Download](https://github.com/sesantanajr/jornada365-tenant-reports/releases/latest/download/jornada365-tenant-diagnostics.zip)
+- **MCP server.** Lets Claude or another assistant read that diagnostics and collect evidence. Read-only. [Guide](https://github.com/sesantanajr/jornada365-tenant-reports/wiki/Conectar-o-MCP) · [Claude Desktop extension](https://github.com/sesantanajr/jornada365-tenant-reports/releases/latest/download/jornada365-tenant-mcp.mcpb)
+
+| Folder | What it holds |
+| --- | --- |
+| `wordpress/jornada365-tenant-portal/` | The portal: the WordPress plugin people install |
+| `engine/` | The analysis engine, in Rust, compiled to the `.wasm` file inside the plugin |
+| `diagnostics/` | The diagnostics plugin and the MCP server |
+| `wiki/` | The pages of the [wiki](https://github.com/sesantanajr/jornada365-tenant-reports/wiki), published from here |
+| `tests/`, `scripts/`, `docs/` | Tests, build scripts, guides and the [assessment behind version 3.0.0](docs/avaliacao-3.0.md) |
+
 ### Host and customize it for your company
 
 1. Use WordPress 6.4 or newer, PHP 8.1 or newer, HTTPS and outbound connectivity to Microsoft. Download the installable ZIP from Releases. [WordPress installer](https://github.com/sesantanajr/jornada365-tenant-reports/releases/latest/download/jornada365-tenant-portal.zip)
@@ -71,13 +112,13 @@ In **Overview**, select **Build executive Excel** to choose the sections for you
 
 **Data handling.** WordPress stores portal settings, tenant bindings and a pseudonymized audit trail. A tenant can also retain its fallback logo and opt in to a 24-month archive of aggregate Identity Score measurements. During generation, it temporarily stores encrypted report state. The job is removed when the browser confirms that the result arrived. Abandoned jobs are cleaned up periodically. The browser builds the final workbook. Credential reports use identifiers and validity dates.
 
-The installer is built from `wordpress/jornada365-tenant-portal/`. To build it locally, run `python scripts/package.py` from the repository root. The ZIP is written to `dist/`. Created by Sérgio Sant'Ana Júnior, Jornada 365. [GPL-2.0-or-later](LICENSE) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Releases](https://github.com/sesantanajr/jornada365-tenant-reports/releases)
+The installer is built from `wordpress/jornada365-tenant-portal/`. To build it locally, run `python scripts/package.py` from the repository root. The ZIP is written to `dist/`. The analysis engine is already compiled in the repository; after changing `engine/`, run `python scripts/engine.py` (Rust with the `wasm32-unknown-unknown` target). Created by Sérgio Sant'Ana Júnior, Jornada 365. [GPL-2.0-or-later](LICENSE) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Releases](https://github.com/sesantanajr/jornada365-tenant-reports/releases)
 
 The bundled Fluent icons have an MIT notice, and the fonts have SIL Open Font License notices. [Icon credits](wordpress/jornada365-tenant-portal/assets/icons/LICENSE-fluentui-system-icons.txt) · [Font notices](wordpress/jornada365-tenant-portal/assets/fonts)
 
 ## Português do Brasil
 
-**O portal está disponível gratuitamente para todos em [tenant.jornada365.cloud](https://tenant.jornada365.cloud/).** Use o serviço para analisar o Microsoft 365 da sua organização. Se a empresa precisar de domínio, identidade visual ou login próprios, pode modificar este plugin WordPress de código aberto e implantá-lo na hospedagem da empresa, inclusive em hospedagem compartilhada.
+**O portal está disponível gratuitamente para todos em [tenant.jornada365.cloud](https://tenant.jornada365.cloud/).** Use o serviço para analisar o Microsoft 365, o Microsoft Entra ID, o Intune e o Microsoft Defender XDR da sua organização, e para ver o tenant como um invasor e um defensor veriam. [Guia completo na wiki](https://github.com/sesantanajr/jornada365-tenant-reports/wiki) Se a empresa precisar de domínio, identidade visual ou login próprios, pode modificar este plugin WordPress de código aberto e implantá-lo na hospedagem da empresa, inclusive em hospedagem compartilhada.
 
 ### Usar o portal gratuito
 
@@ -85,13 +126,35 @@ Abra o portal e selecione **Entrar com Microsoft 365**. No primeiro acesso, um a
 
 ### Visão geral
 
-O banner com as barras de vidro faz parte do painel. A faixa abaixo mostra quantas licenças pagas foram atribuídas e quando o resumo foi gerado. Os três gráficos apresentam as contas do diretório, o estado das políticas de Acesso Condicional e os produtos pagos com mais atribuições. Abra o relatório pelo gráfico para investigar ou expanda os horários de coleta para conferir cada fonte.
+O banner com as barras de vidro faz parte do painel. A faixa abaixo mostra quantas licenças pagas foram atribuídas e quando o resumo foi gerado. Os três gráficos apresentam as contas do diretório, o estado das políticas de Acesso Condicional e os produtos pagos com mais atribuições. Abra o relatório pelo gráfico para investigar ou expanda os horários de coleta para conferir cada fonte. **Segurança em foco** leva às três telas de segurança incluídas na versão 3.0.0.
 
 Se você hospeda o portal, pode personalizar a prévia do link definindo uma imagem destacada na página do WordPress. O plugin inclui uma imagem padrão de 1200 × 627 pixels.
 
 ![Visão geral com contas do diretório, estados das políticas e cinco produtos com mais atribuições em um tenant fictício.](docs/assets/overview-pt-br.webp)
 
 Para verificar a imagem ao lado do nome da empresa, entre no portal e abra **Configurações → Logotipo da organização**. O painel mostra a origem da marca e permite que um administrador do tenant configure uma imagem alternativa. A marca do operador do portal é configurada no WordPress.
+
+### Ataque e defesa
+
+**Segurança → Ataque e defesa** olha o tenant pelos dois lados. A tela confere 43 controles do Microsoft Entra ID, do Acesso Condicional, dos aplicativos, do Intune, do SharePoint, da sincronização do diretório e do Microsoft Defender XDR, e modela 8 caminhos de ataque: como um invasor chegaria aos dados com o que está exposto hoje. Um caminho só existe enquanto todos os elos estão abertos. Corrigir um controle basta para fechá-lo.
+
+![Ataque e defesa em um tenant fictício: a nota, os totais e três caminhos de ataque abertos, com os controles de cada passo.](docs/assets/posture-pt-br.webp)
+
+Abra um controle reprovado para ver o que foi encontrado, como um invasor usa, como detectar (com consulta KQL para o Microsoft Sentinel), como corrigir e as técnicas do MITRE ATT&CK. Abaixo dos controles, a tela distribui as técnicas por tática e mostra a telemetria de entradas dos últimos 7 dias: senhas inválidas e bloqueios por dia, os aplicativos mais visados e os endereços que tentaram muitas contas (pulverização de senhas).
+
+A análise roda no seu navegador, em um motor escrito em Rust e compilado para WebAssembly. Os dados do tenant não são enviados a nenhum lugar para serem analisados. A tela só lê configurações: não testa senhas, não envia phishing e não altera nada. [Como ler a tela, com todos os controles](https://github.com/sesantanajr/jornada365-tenant-reports/wiki/Ataque-e-defesa)
+
+### Incidentes, alertas e saúde dos serviços
+
+**Segurança → Incidentes e alertas** mostra a fila do Microsoft Defender XDR vista de cima: incidentes abertos por severidade, responsável e idade, alertas por dia, produto e técnica do MITRE ATT&CK, e simulações de ataque com quem reincide. [Ver a tela de Incidentes e alertas](docs/assets/defender-pt-br.webp)
+
+**Geral → Saúde dos serviços** mostra os serviços do Microsoft 365 e os avisos em aberto, além das peças do tenant que falham em silêncio: certificado e tokens da Apple no Intune por vencimento, cobertura do Windows LAPS, proteções da sincronização do diretório e compartilhamento do SharePoint e do OneDrive. [Ver a tela de Saúde dos serviços](docs/assets/health-pt-br.webp)
+
+### Novas permissões são pedidas dentro do portal
+
+A versão 3.0.0 lê mais oito sinais, todos somente leitura. O aplicativo que já existe em um tenant conectado não muda sozinho. Depois da entrada, uma janela lista cada permissão nova e o que ela libera. Um administrador seleciona **Aplicar agora**. As outras pessoas veem quem pode aplicar e copiam um link para essa pessoa. Até lá, tudo o que funcionava continua funcionando, e ninguém é barrado na entrada. [Todas as permissões e para que servem](https://github.com/sesantanajr/jornada365-tenant-reports/wiki/Permissoes)
+
+![Janela que lista as oito novas permissões por módulo, o que cada uma libera e o botão Aplicar agora.](docs/assets/permissions-pt-br.webp)
 
 ### O que você pode gerenciar
 
@@ -104,6 +167,9 @@ Em **Usuários**, compare a situação e a origem das contas. No ranking abaixo,
 | Área | O que o portal permite fazer |
 | --- | --- |
 | Identidade e segurança | Revisar usuários, convidados, contas inativas, MFA, funções privilegiadas, Acesso Condicional e Secure Score. Os administradores incluem contas elegíveis e membros de grupos que têm uma função. |
+| Ataque e defesa | Ver os caminhos de ataque abertos e os controles reprovados, do mais grave para o menos grave, cada um com evidência, detecção, correção, KQL e técnicas do MITRE ATT&CK. Acompanhar a pulverização de senhas na telemetria de entradas. |
+| Incidentes e alertas | Acompanhar a fila do Microsoft Defender XDR: incidentes abertos, de alta severidade, sem responsável e parados, alertas por produto e técnica, simulações de ataque e reincidentes. |
+| Saúde dos serviços | Encontrar serviços do Microsoft 365 degradados, tokens da Apple perto do vencimento no Intune, cobertura do Windows LAPS, proteções da sincronização e compartilhamento externo. |
 | Aplicativos e credenciais | Revisar consentimentos OAuth e planejar a renovação de segredos e certificados. Identifique vencimentos em três faixas e objetos sem outra credencial do mesmo tipo ativa além de 90 dias. Confira os aplicativos que leem ou alteram dados sem um usuário conectado. |
 | Licenças e assinaturas | Consultar licenças pagas, produtos acima do limite, licenças atribuídas diretamente ou por grupo, erros de atribuição e o fim de assinaturas e avaliações. |
 | Microsoft 365 e dispositivos | Analisar grupos, uso dos serviços, cotas de caixas de correio, OneDrive, SharePoint e inventário do Intune. |
@@ -116,6 +182,7 @@ Em **Usuários**, compare a situação e a origem das contas. No ranking abaixo,
 | Auditoria do portal | Combinar filtros de data, ator e ação durante o período de retenção. Carregue eventos anteriores para incluí-los na pesquisa e na exportação. |
 | Identity Protection | Consultar usuários em risco e detecções recentes de forma independente. Se a Microsoft recusar uma das fontes, o portal explica os requisitos e mostra os dados disponíveis da outra. |
 | Operações delegadas | Executar ações suportadas em dispositivos do Intune e gerenciar o arquivamento de caixas no Exchange com as permissões da conta conectada. |
+| Telemetria de cada relatório | Abrir **Telemetria desta consulta** no fim da tela para ver quanto custou a coleta: chamadas ao Microsoft Graph, páginas e dados recebidos, tempo de resposta, pausas pedidas pela Microsoft (429) e chamadas com falha. |
 | Excel e CSV | Exportar uma tabela ou montar uma pasta de trabalho com resumos interligados, gráficos nativos do Excel e abas filtráveis. **Observações e avisos** reúne os itens que merecem atenção, inclusive as seções que falharam na coleta. |
 
 **Como habilitar o Identity Score.** Abra **Segurança → Identity Score** ou acrescente `#identityscore` à URL do seu portal. A opção aparece mesmo quando o módulo está desativado. Para habilitá-lo, um administrador do WordPress marca **Identity Score (Microsoft Entra)** em **Tenant Jornada365 → Configurações → Módulos de relatório** e salva. Se houver consentimento pendente, um administrador autorizado do tenant pode selecionar **Atualizar o aplicativo** em uma instalação por tenant. Em uma instalação multitenant, o operador primeiro atualiza o registro do aplicativo no Assistente do WordPress e depois o administrador do tenant seleciona **Aprovar agora**. Quem tem acesso de leitura pode copiar o link para o administrador responsável. Com a permissão de leitura `DirectoryRecommendations.Read.All` aprovada, contas autorizadas podem consultar a pontuação, a data da medição e os pontos máximos daquele dia. [Abrir Identity Score](https://tenant.jornada365.cloud/?lang=pt-BR#identityscore) · [Histórico de pontuação no Graph](https://learn.microsoft.com/graph/api/recommendation-tenantsecurescores?view=graph-rest-beta)
@@ -132,6 +199,21 @@ O Identity Score mostra o mês atual em UTC e os três anteriores. Cada cartão 
 
 Em **Visão geral**, selecione **Gerar Excel executivo** e escolha as seções da planilha. O exemplo inclui renovações de credenciais, consentimentos OAuth, recomendações de identidade e um gráfico mensal do Identity Score. [Baixar a planilha de exemplo em português](docs/examples/tenant-review-pt-br.xlsx?raw=true)
 
+### Diagnóstico e servidor MCP
+
+Duas peças opcionais para quem hospeda o portal ficam em [`diagnostics/`](diagnostics/) e saem no mesmo lançamento, com o mesmo número de versão.
+
+- **Plugin de diagnóstico.** Registra o que acontece dentro do portal, sem nomes nem e-mails: quais relatórios falharam e por quê, limitações da Microsoft, erros de PHP e de tela e a saúde do servidor. [Guia](https://github.com/sesantanajr/jornada365-tenant-reports/wiki/Diagnostico) · [Baixar](https://github.com/sesantanajr/jornada365-tenant-reports/releases/latest/download/jornada365-tenant-diagnostics.zip)
+- **Servidor MCP.** Deixa o Claude ou outro assistente ler esse diagnóstico e juntar evidências. Só leitura. [Guia](https://github.com/sesantanajr/jornada365-tenant-reports/wiki/Conectar-o-MCP) · [Extensão para o Claude Desktop](https://github.com/sesantanajr/jornada365-tenant-reports/releases/latest/download/jornada365-tenant-mcp.mcpb)
+
+| Pasta | O que guarda |
+| --- | --- |
+| `wordpress/jornada365-tenant-portal/` | O portal: o plugin de WordPress que as pessoas instalam |
+| `engine/` | O motor de análise, em Rust, compilado para o arquivo `.wasm` que vai dentro do plugin |
+| `diagnostics/` | O plugin de diagnóstico e o servidor MCP |
+| `wiki/` | As páginas da [wiki](https://github.com/sesantanajr/jornada365-tenant-reports/wiki), publicadas a partir daqui |
+| `tests/`, `scripts/`, `docs/` | Testes, scripts de compilação, guias e a [avaliação que levou à versão 3.0.0](docs/avaliacao-3.0.md) |
+
 ### Hospedar e personalizar para sua empresa
 
 1. Use WordPress 6.4 ou superior, PHP 8.1 ou superior, HTTPS e acesso de saída aos serviços Microsoft. Baixe o ZIP instalável na página de lançamentos. [Instalador para WordPress](https://github.com/sesantanajr/jornada365-tenant-reports/releases/latest/download/jornada365-tenant-portal.zip)
@@ -142,6 +224,6 @@ Em **Visão geral**, selecione **Gerar Excel executivo** e escolha as seções d
 
 **Uso dos dados.** O WordPress guarda as configurações do portal, os vínculos dos tenants e a auditoria pseudonimizada. Cada empresa pode guardar uma imagem alternativa e ativar um histórico agregado de até 24 meses do Identity Score. Durante a geração, o progresso do relatório fica temporariamente cifrado. O trabalho é removido quando o navegador confirma que recebeu o resultado. Uma rotina periódica limpa os trabalhos abandonados. O navegador gera a planilha final. Os relatórios de credenciais usam identificadores e datas de validade. [Desempenho e implantação](docs/desempenho.md)
 
-O instalador é gerado a partir de `wordpress/jornada365-tenant-portal/`. Para compilá-lo localmente, execute `python scripts/package.py` na raiz do repositório. O ZIP fica em `dist/`. Projeto criado por Sérgio Sant'Ana Júnior, da Jornada 365. [GPL-2.0-or-later](LICENSE) · [Contribuições](CONTRIBUTING.md) · [Segurança](SECURITY.md) · [Lançamentos](https://github.com/sesantanajr/jornada365-tenant-reports/releases)
+O instalador é gerado a partir de `wordpress/jornada365-tenant-portal/`. Para compilá-lo localmente, execute `python scripts/package.py` na raiz do repositório. O ZIP fica em `dist/`. O motor de análise já está compilado no repositório. Depois de alterar `engine/`, execute `python scripts/engine.py` (Rust com o alvo `wasm32-unknown-unknown`). Projeto criado por Sérgio Sant'Ana Júnior, da Jornada 365. [GPL-2.0-or-later](LICENSE) · [Contribuições](CONTRIBUTING.md) · [Segurança](SECURITY.md) · [Lançamentos](https://github.com/sesantanajr/jornada365-tenant-reports/releases)
 
 Os ícones Fluent incluem o aviso da licença MIT e as fontes incluem os avisos da SIL Open Font License. [Créditos dos ícones](wordpress/jornada365-tenant-portal/assets/icons/LICENSE-fluentui-system-icons.txt) · [Licenças das fontes](wordpress/jornada365-tenant-portal/assets/fonts)

@@ -1,0 +1,39 @@
+# Tenant Jornada365
+
+Um portal de relatórios do Microsoft 365, do Microsoft Entra ID, do Intune e do Microsoft Defender XDR. Cada empresa conecta o próprio tenant e vê os próprios dados. É gratuito em [tenant.jornada365.cloud](https://tenant.jornada365.cloud/) e o código é aberto: quem preferir hospeda o portal no próprio WordPress.
+
+![Visão geral do portal, com os pontos de atenção e a entrada para as telas de segurança.](https://raw.githubusercontent.com/sesantanajr/jornada365-tenant-reports/main/docs/assets/overview-pt-br.webp)
+
+*Todas as imagens desta wiki usam uma empresa fictícia.*
+
+## O que há no projeto
+
+| Peça | O que faz | Onde fica no repositório |
+| --- | --- | --- |
+| **Portal** | Plugin de WordPress com os relatórios. É o que as pessoas usam. | `wordpress/jornada365-tenant-portal/` |
+| **Motor de análise** | Avalia a segurança do tenant dentro do navegador. Escrito em Rust e compilado para WebAssembly. Já vem dentro do portal. | `engine/` |
+| **Diagnóstico** | Plugin de WordPress para quem hospeda o portal: mostra quais relatórios falharam e por quê. Opcional. | `diagnostics/wordpress/` |
+| **Servidor MCP** | Deixa o Claude ou outro assistente ler o diagnóstico e juntar evidências. Só leitura. Opcional. | `diagnostics/mcp/` |
+
+As quatro peças têm o mesmo número de versão e saem no mesmo [lançamento](https://github.com/sesantanajr/jornada365-tenant-reports/releases/latest).
+
+## Por onde começar
+
+| Você quer | Abra |
+| --- | --- |
+| Usar o portal gratuito | [tenant.jornada365.cloud](https://tenant.jornada365.cloud/) e depois [Conectar o tenant](Conectar-o-tenant) |
+| Hospedar o portal na sua empresa | [Instalar e atualizar o portal](Portal-Instalar-e-atualizar) |
+| Saber o que o portal lê no seu tenant | [Permissões](Permissoes) |
+| Ver por onde um invasor entraria | [Ataque e defesa](Ataque-e-defesa) |
+| Acompanhar a fila do Defender XDR | [Incidentes e alertas](Incidentes-e-alertas) |
+| Achar o que vence ou falha em silêncio | [Saúde dos serviços](Saude-dos-servicos) |
+| Entender onde ficam os dados | [Como funciona](Como-funciona) |
+| Descobrir por que um relatório falhou | [Diagnóstico](Diagnostico) |
+
+## Novidades da versão 3.0.0
+
+- Tela **Ataque e defesa**: 43 controles, 8 caminhos de ataque, cobertura do MITRE ATT&CK e telemetria de entradas.
+- Tela **Incidentes e alertas**, com os dados do Microsoft Defender XDR.
+- Tela **Saúde dos serviços**, com serviços degradados, certificados da Apple, Windows LAPS, sincronização e compartilhamento.
+- Oito permissões novas, todas de leitura, pedidas em uma janela dentro do portal. Veja [Conectar o tenant](Conectar-o-tenant#quando-uma-versão-nova-pede-mais-permissões).
+- Diagnóstico e servidor MCP no mesmo repositório e no mesmo lançamento.

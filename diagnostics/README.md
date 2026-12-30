@@ -4,7 +4,7 @@ Português · [English](README.en.md)
 
 ![Quando um relatório falha, saiba por quê. Registros, saúde do servidor e evidências sem dados pessoais.](assets/capa.webp)
 
-Plugin WordPress e servidor MCP para o portal [Tenant Jornada365](https://github.com/sesantanajr/jornada365-tenant-reports).
+Plugin WordPress e servidor MCP para o portal [Tenant Jornada365](https://github.com/sesantanajr/jornada365-tenant-reports). Fazem parte do mesmo repositório e saem no mesmo lançamento do portal, com o mesmo número de versão.
 
 - O **plugin** registra o que falha no portal, confere o servidor e diz o que fazer.
 - O **servidor MCP** leva esse diagnóstico ao Claude, ou a outro assistente compatível, e salva as evidências no seu computador.
@@ -64,7 +64,7 @@ A lista completa, campo por campo: [Dados coletados](docs/dados-coletados.md)
 
 | Para | Leia |
 | --- | --- |
-| Instalar, entender cada falha e investigar um problema | [Wiki](https://github.com/sesantanajr/jornada365-tenant-reports/wiki) |
+| Instalar, entender cada falha e investigar um problema | [Wiki](https://github.com/sesantanajr/jornada365-tenant-reports/wiki/Diagnostico) |
 | Conectar o MCP a cada programa | [docs/mcp.md](docs/mcp.md) |
 | Saber o que é registrado | [docs/dados-coletados.md](docs/dados-coletados.md) |
 | Preparar o WordPress para o portal | [docs/plugins-recomendados.md](docs/plugins-recomendados.md) |

@@ -1,10 +1,10 @@
 # Repository artwork
 
-The cover pairs the Jornada 365 wordmark with a blue glass sculpture. The version 2.0 Overview uses the same artwork. The Portuguese and English screenshots show the actual plugin with fictional tenant data. [Jornada 365](https://jornada365.cloud/) · [Brand reference](https://jornada365.cloud/wp-content/uploads/2024/10/Logotipo-Jornada-365-Home-4.png)
+The cover pairs the Jornada 365 wordmark with a blue glass sculpture. The version 2.0 Overview uses the same artwork. The Portuguese and English screenshots show the actual plugin with fictional tenant data. They are taken with `node tests/demo/shots.mjs`, which starts a local WordPress, answers every request to Microsoft with the fictional organization of the tests and stops everything it started. [Jornada 365](https://jornada365.cloud/) · [Brand reference](https://jornada365.cloud/wp-content/uploads/2024/10/Logotipo-Jornada-365-Home-4.png)
 
 ## Imagens do repositório
 
-A capa combina a marca Jornada 365 com as barras de vidro azuis que também aparecem na Visão geral da versão 2.0. As capturas em português e inglês mostram telas do plugin com dados fictícios. [Jornada 365](https://jornada365.cloud/)
+A capa combina a marca Jornada 365 com as barras de vidro azuis que também aparecem na Visão geral da versão 2.0. As capturas em português e inglês mostram telas do plugin com dados fictícios. Elas são tiradas com `node tests/demo/shots.mjs`, que sobe um WordPress local, responde a cada consulta à Microsoft com a empresa fictícia dos testes e encerra tudo o que iniciou. [Jornada 365](https://jornada365.cloud/)
 
 <details>
 <summary>ImageGen prompt</summary>

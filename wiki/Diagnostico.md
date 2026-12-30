@@ -1,6 +1,6 @@
 # Diagnóstico do Tenant Jornada365
 
-O portal Tenant Jornada365 mostra relatórios do Microsoft 365. Este projeto mostra o que acontece **dentro do portal**: quais relatórios falharam, por quê, e o que fazer.
+O portal Tenant Jornada365 mostra relatórios do Microsoft 365. O diagnóstico mostra o que acontece **dentro do portal**: quais relatórios falharam, por quê, e o que fazer.
 
 ![Visão geral, com o que fazer agora, os relatórios do período e a saúde do servidor.](https://raw.githubusercontent.com/sesantanajr/jornada365-tenant-reports/main/diagnostics/assets/telas/visao-geral.webp)
 

@@ -1,11 +1,21 @@
-**[Início](Diagnostico)**
+**[Início](Home)**
 
-**Começar**
+**Portal**
+- [Instalar e atualizar](Portal-Instalar-e-atualizar)
+- [Conectar o tenant](Conectar-o-tenant)
+- [Permissões](Permissoes)
+- [Como funciona](Como-funciona)
+
+**Segurança**
+- [Ataque e defesa](Ataque-e-defesa)
+- [Incidentes e alertas](Incidentes-e-alertas)
+- [Saúde dos serviços](Saude-dos-servicos)
+
+**Diagnóstico e MCP**
+- [O que é](Diagnostico)
 - [Instalar e atualizar](Diagnostico-Instalar-e-atualizar)
 - [Conhecer o painel](Diagnostico-Conhecer-o-painel)
 - [Conectar o MCP](Conectar-o-MCP)
-
-**Resolver**
 - [Investigar um problema](Investigar-um-problema)
 - [O que cada falha significa](O-que-cada-falha-significa)
 - [Preparar o WordPress](Preparar-o-WordPress)

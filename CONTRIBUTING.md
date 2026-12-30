@@ -6,7 +6,9 @@ Work in a branch of your fork. The plugin source is in `wordpress/jornada365-ten
 
 For changes to the 2.0 Overview, check the banner and paid-seat indicator on desktop and mobile. Open the report links from the charts and export the executive workbook. If the layout changes, refresh the English and Brazilian Portuguese screenshots in `docs/assets/` with fictional tenant data.
 
-To publish a new version, update the plugin version header, the runtime version constant, the WordPress readme's stable tag and its changelog. On the default branch, GitHub Actions checks the archive and publishes the versioned release.
+**Other parts of the repository.** The analysis engine is in `engine/` (Rust). After changing a rule, run `cargo test` there and `python scripts/engine.py`, which compiles the `.wasm` file the plugin loads; commit that file with the change. Then run `node scripts/wiki.mjs`, which rewrites the list of controls in the wiki from the engine. The diagnostics plugin and the MCP server are in `diagnostics/`, with their own guide and one command that checks everything: `npm run check`. The wiki is edited in `wiki/` and published from there; the tests fail when a page names a permission, a role or a picture that the code does not have.
+
+To publish a new version, update the plugin version header, the runtime version constant, the WordPress readme's stable tag and its changelog. The diagnostics plugin and the MCP server use the same number (`diagnostics/package.json`, `diagnostics/mcp/src/config.js`, the plugin header and `diagnostics/CHANGELOG.md`); the package script refuses a different one. On the default branch, GitHub Actions checks the archive and publishes the versioned release.
 
 ## Português do Brasil
 
@@ -37,8 +39,14 @@ Ao alterar a Visão geral da 2.0, confira o banner e o indicador de licenças pa
 
 O código do projeto é distribuído sob a GPL-2.0-or-later. Ao incluir recursos de terceiros, preserve os créditos e a licença correspondente. [Licença do projeto](LICENSE)
 
+## Outras partes do repositório
+
+- **Motor de análise** (`engine/`, em Rust). Depois de alterar uma regra, execute `cargo test` nessa pasta e `python scripts/engine.py`, que compila o arquivo `.wasm` carregado pelo plugin. Envie esse arquivo junto com a alteração. Em seguida, execute `node scripts/wiki.mjs`, que reescreve a lista de controles da wiki a partir do motor.
+- **Diagnóstico e servidor MCP** (`diagnostics/`). Têm um guia próprio e um comando que confere tudo: `npm run check`.
+- **Wiki** (`wiki/`). As páginas são editadas no repositório e publicadas a partir dele. Os testes falham quando uma página cita uma permissão, uma função ou uma imagem que o código não tem.
+
 ## Publicar uma versão
 
-O mantenedor atualiza o cabeçalho `Version`, a constante `J365TP_VERSION`, o campo `Stable tag` e o changelog do `readme.txt`. Quando essa alteração chega à branch padrão, o GitHub Actions executa os testes, confere a versão do plugin, verifica a integridade do ZIP e publica a tag `vX.Y.Z` e o arquivo `jornada365-tenant-portal.zip` em Releases. O texto da versão vem do changelog.
+O mantenedor atualiza o cabeçalho `Version`, a constante `J365TP_VERSION`, o campo `Stable tag` e o changelog do `readme.txt`. O plugin de diagnóstico e o servidor MCP usam o mesmo número (`diagnostics/package.json`, `diagnostics/mcp/src/config.js`, o cabeçalho do plugin e `diagnostics/CHANGELOG.md`). O script de empacotamento recusa um número diferente. Quando essa alteração chega à branch padrão, o GitHub Actions executa os testes, confere a versão do plugin, verifica a integridade do ZIP e publica a tag `vX.Y.Z` e o arquivo `jornada365-tenant-portal.zip` em Releases. O texto da versão vem do changelog.
 
 Para retomar uma publicação, use **Actions → CI → Run workflow** na branch padrão. O fluxo preserva as versões já publicadas. Um fork pode usar o mesmo processo habilitando o GitHub Actions e permitindo a criação de releases no próprio repositório.

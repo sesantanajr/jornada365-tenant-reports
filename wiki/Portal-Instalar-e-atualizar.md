@@ -1,0 +1,47 @@
+# Instalar e atualizar o portal
+
+Esta página é para quem vai hospedar o portal no próprio WordPress. Para usar o portal gratuito, não é preciso instalar nada: abra [tenant.jornada365.cloud](https://tenant.jornada365.cloud/).
+
+## O que é preciso
+
+| Item | Mínimo |
+| --- | --- |
+| WordPress | 6.4. Testado até o 7.1. |
+| PHP | 8.1 |
+| Endereço | HTTPS |
+| Rede | Saída para `login.microsoftonline.com` e `graph.microsoft.com` |
+
+Hospedagem compartilhada serve. O portal não precisa de linha de comando nem de serviço à parte.
+
+## Instalar
+
+1. Baixe `jornada365-tenant-portal.zip` no [lançamento mais recente](https://github.com/sesantanajr/jornada365-tenant-reports/releases/latest).
+2. No WordPress, abra **Plugins → Adicionar plugin → Enviar plugin**, envie o arquivo e ative.
+3. Crie uma página para o portal e selecione-a em **Tenant Jornada365 → Configurações → Página do portal**. O shortcode `[j365_tenant_portal]` também funciona.
+4. Em **Tenant Jornada365 → Assistente**, confira o endereço de retorno do login e clique em **Testar conexão com a Microsoft**.
+5. Em **Configurações**, defina nome, logotipo, contato de suporte e os módulos de relatório.
+
+Depois disso, cada empresa conecta o próprio tenant pelo portal. Veja [Conectar o tenant](Conectar-o-tenant).
+
+## Atualizar
+
+**Da 2.1.0 em diante:** a atualização aparece em **Plugins**, como a de qualquer plugin. O WordPress baixa o arquivo do lançamento oficial e o portal confere o SHA-256 antes de instalar.
+
+**Da 2.0.0 ou anterior:** essas versões não têm atualização pelo painel. Envie o ZIP novo em **Plugins → Adicionar plugin → Enviar plugin** e escolha **Substituir a versão atual pela enviada**.
+
+Nos dois casos, configurações, tenants conectados e auditoria são mantidos.
+
+### Depois de atualizar para a 3.0.0
+
+- Os módulos **Microsoft Defender XDR** e **Saúde dos serviços** vêm ligados. Para desligar, abra **Configurações → Módulos de relatório**.
+- Os tenants já conectados continuam funcionando. Na próxima entrada, o portal mostra uma janela pedindo as oito permissões novas. Veja [Conectar o tenant](Conectar-o-tenant#quando-uma-versão-nova-pede-mais-permissões).
+- Se o site usa cache de página, limpe o cache da página do portal. O plugin pede essa limpeza aos plugins de cache que conhece.
+- O servidor precisa entregar o arquivo `assets/wasm/j365-engine.wasm`. Se a tela **Ataque e defesa** avisar que o motor de análise não pôde ser carregado, confira se a hospedagem ou o firewall não bloqueiam arquivos `.wasm`.
+
+## Voltar à versão anterior
+
+Envie o ZIP da versão anterior do mesmo modo e escolha substituir. Os dados permanecem. As telas novas somem, e as permissões já aprovadas no tenant ficam sem uso até a próxima atualização.
+
+## Conferir se está tudo certo
+
+Abra **Tenant Jornada365 → Diagnóstico**. A tela confere as tarefas agendadas e as tabelas do portal. A conexão com a Microsoft é testada em **Assistente**. Para acompanhar falhas de relatórios ao longo do tempo, instale o [plugin de diagnóstico](Diagnostico).

@@ -62,6 +62,8 @@ jobs:
           python3 scripts/engine.py
       - name: The screens work with the module just built
         run: node --test tests/js/views.test.js
+      - name: The wiki lists the controls of the engine
+        run: node scripts/wiki.mjs --check
 
   diagnostics:
     name: Diagnostics with WordPress ${{ matrix.wordpress }}, PHP ${{ matrix.php }}, ${{ matrix.database }}
