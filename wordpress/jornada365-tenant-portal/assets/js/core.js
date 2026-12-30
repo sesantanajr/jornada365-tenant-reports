@@ -28,11 +28,17 @@
   }
   compile();
 
+  const has = (key) => Object.prototype.hasOwnProperty.call(DICT, key);
+  /** A label is the same text with or without its colon. */
+  const label = (s) => (s.endsWith(':')
+    ? (has(s) ? DICT[s] : (has(s.slice(0, -1)) ? DICT[s.slice(0, -1)] + ':' : s))
+    : (has(s + ':') ? DICT[s + ':'].replace(/\s*:$/, '') : s));
+
   function lookup(s) {
     if (!s || typeof s !== 'string' || !DICT) return s;
-    if (Object.prototype.hasOwnProperty.call(DICT, s)) return DICT[s];
+    if (has(s)) return DICT[s];
     const tr = s.trim();
-    if (tr !== s && Object.prototype.hasOwnProperty.call(DICT, tr)) return s.replace(tr, DICT[tr]);
+    if (tr !== s && has(tr)) return s.replace(tr, DICT[tr]);
     for (const [re, tpl, , need] of PATTERNS) {
       if (need && !s.includes(need)) continue;
       const m = s.match(re);
@@ -42,11 +48,11 @@
     const pos = s.indexOf(': ');
     if (pos > 0 && pos < 160) {
       const pre = s.slice(0, pos + 1), rest = s.slice(pos + 2);
-      const p2 = Object.prototype.hasOwnProperty.call(DICT, pre) ? DICT[pre] : pre;
+      const p2 = label(pre);
       const r2 = rest ? lookup(rest) : rest;
       if (p2 !== pre || r2 !== rest) return p2 + ' ' + r2;
     }
-    return s;
+    return label(s);
   }
   /** t('Contas inativas há mais de {n} dias', { n: 90 }) */
   function t(s, vars) {

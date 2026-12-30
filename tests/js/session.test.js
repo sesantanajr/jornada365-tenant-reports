@@ -99,3 +99,8 @@ test('the overview warns about credentials the portal never creates', async () =
   const [warning] = await alerts({ secrets: 1, certificates: 0, federated: null, addresses: ['https://stranger.example/a'], publicClient: true });
   assert.match(warning, /segredos: 1; endereços de retorno: https:\/\/stranger\.example\/a; entrada sem navegador ativada/);
 });
+
+test('a label is translated with or without its colon', () => {
+  const { J } = boot({ lang: 'en' });
+  assert.deepEqual(['Locais nomeados', 'Locais nomeados: HTTP 403', 'Usuários em risco indisponíveis: HTTP 403', 'Grupo Contoso: HTTP 403'].map((x) => J.t(x)), ['Named locations', 'Named locations: HTTP 403', 'Risky users unavailable: HTTP 403', 'Grupo Contoso: HTTP 403']);
+});
