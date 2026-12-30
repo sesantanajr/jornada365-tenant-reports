@@ -1,0 +1,19 @@
+[package]
+name = "j365-engine"
+version = "1.0.0"
+edition = "2021"
+license = "GPL-2.0-or-later"
+description = "Attack and defense analysis of a Microsoft 365 tenant, from the facts the portal collects. No dependencies."
+publish = false
+
+# The WebAssembly file is built with:
+#   cargo rustc --release --target wasm32-unknown-unknown --crate-type cdylib
+[lib]
+crate-type = ["rlib"]
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
