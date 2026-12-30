@@ -21,6 +21,10 @@ test( 'memory exhausted', function () {
 	clean();
 	crash( 'J365TP\Report::memory();' );
 	$seen = occurrences( [ 'php' ] );
+	if ( ! shutdown_runs_after_memory_ends() ) {
+		same( [], array_keys( $seen ), 'this PHP ends the process at once: nothing can be written' );
+		return;
+	}
 	same( [ 'php | jornada365-tenant-portal/includes/class-report.php:17 | Fatal memória' ], array_keys( $seen ) );
 	ok( str_starts_with( reset( $seen )['detail']['message'], 'Allowed memory size of ' ) );
 } );
@@ -57,6 +61,10 @@ test( 'a fatal error of another plugin is registered too', function () {
 test( 'a report that dies is marked, even when the portal says it after everybody else', function () {
 	clean();
 	crash( 'J365TP\Telemetry::emit( "job_start", [ "report" => "identity", "run" => "dddddddddddd" ] ); J365TP\Report::crash_announced_late( "dddddddddddd" );' );
+	if ( ! shutdown_runs_after_memory_ends() ) {
+		same( [], runs(), 'this PHP ends the process at once: the portal reports the report as interrupted on the next poll' );
+		return;
+	}
 	$r = runs()[0];
 	same( [ 'identity', 'crash', 'memory', '2.1.0' ], [ $r['report'], $r['outcome'], $r['code'], $r['version'] ] );
 	ok( isset( occurrences()['job | identity | interrompido memory'] ) );

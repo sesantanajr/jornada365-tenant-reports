@@ -63,6 +63,22 @@ add_filter( 'pre_http_request', static function ( $answer, $args, $url ) {
 	return new WP_Error( 'http_request_failed', 'No answer prepared for ' . $url );
 }, PHP_INT_MAX, 3 );
 
+/**
+ * Whether this PHP still runs shutdown functions after the memory limit is reached. Most do. Some builds
+ * end the process at once with exit code 1 (seen: PHP 8.1.34 for Ubuntu), and then no plugin can write anything.
+ */
+function shutdown_runs_after_memory_ends(): bool {
+	static $answer = null;
+	if ( null === $answer ) {
+		$file = tempnam( sys_get_temp_dir(), 'j365' );
+		file_put_contents( $file, '<?php register_shutdown_function( static function () { fwrite( STDERR, "alive" ); } ); ini_set( "memory_limit", "32M" ); $x = []; while ( true ) { $x[] = str_repeat( "x", 100000 + count( $x ) % 2 ); }' );
+		exec( escapeshellarg( PHP_BINARY ) . ' -n ' . escapeshellarg( $file ) . ' 2>&1', $out );
+		unlink( $file );
+		$answer = str_contains( implode( '', $out ), 'alive' );
+	}
+	return $answer;
+}
+
 function clean(): void { J365TD\Store::flush(); J365TD\Store::delete_before( 0 ); }
 /** Occurrences as "kind | name | code" => row. */
 function occurrences( array $kinds = [] ): array {

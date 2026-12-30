@@ -20,7 +20,7 @@ final class Evidence {
 			'collector'    => [ 'version' => J365TD_VERSION, 'days_kept' => Store::days_kept() ],
 			'site'         => self::site(),
 			'portal'       => Portal_Data::summary() + [ 'maintenance' => Portal_Data::maintenance() ],
-			'health'       => Health::checks( $deep ),
+			'health'       => self::health( $deep ),
 			'reports'      => Store::by_report( $days ),
 			'runs'         => Store::runs( $days, 100 ),
 			'failures'     => $failures,
@@ -106,10 +106,26 @@ final class Evidence {
 		return array_slice( $by, 0, $limit );
 	}
 
+	/** The health checks as they leave the site: on the page some of them name its address, here none does. */
+	private static function health( bool $deep = false ): array {
+		$addresses = array_unique( [ untrailingslashit( site_url() ), untrailingslashit( home_url() ) ] );
+		return array_map(
+			static function ( array $check ) use ( $addresses ): array {
+				foreach ( $check as $key => $value ) {
+					if ( is_string( $value ) ) {
+						$check[ $key ] = str_replace( $addresses, '(endereço do site)', $value );
+					}
+				}
+				return $check;
+			},
+			Health::checks( $deep )
+		);
+	}
+
 	/** Short answer to "how is the portal?". */
 	public static function status( int $days ): array {
 		$days    = self::days( $days );
-		$checks  = Health::checks();
+		$checks  = self::health();
 		$reports = Store::by_report( $days );
 		$sum     = static fn( string $key ): int => (int) array_sum( array_column( $reports, $key ) );
 		$calls   = self::microsoft( $days, 2000 );

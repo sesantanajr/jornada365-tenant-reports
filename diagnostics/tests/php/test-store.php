@@ -75,6 +75,19 @@ test( 'the evidence is complete and small', function () {
 	ok( strlen( json_encode( $e ) ) < 300000 );
 } );
 
+test( 'a late WP-Cron: the page names the address to call, the evidence does not', function () {
+	$was = _get_cron_array();
+	wp_clear_scheduled_hook( 'j365tp_hourly_maintenance' );
+	wp_schedule_event( time() - 5 * HOUR_IN_SECONDS, 'hourly', 'j365tp_hourly_maintenance' );
+	$host   = (string) wp_parse_url( site_url(), PHP_URL_HOST );
+	$advice = static fn( array $checks ): string => implode( ' ', array_column( array_filter( $checks, static fn( array $c ): bool => 'warning' === $c['status'] ), 'advice' ) );
+	$page   = $advice( Health::checks() );
+	$sent   = json_encode( [ Evidence::build( 7 ), Evidence::status( 7 ) ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE );
+	_set_cron_array( $was );
+	ok( str_contains( $page, $host . '/wp-cron.php' ), 'on the page: ' . $page );
+	ok( str_contains( $sent, '(endereço do site)/wp-cron.php' ) && ! str_contains( $sent, $host . '/' ), 'in the evidence' );
+} );
+
 test( 'only the end of the log is read, and only what concerns the portal', function () {
 	$now = gmdate( 'd-M-Y H:i:s' ) . ' UTC';
 	$own = WP_PLUGIN_DIR . '/jornada365-tenant-portal/includes/class-jobs.php';
