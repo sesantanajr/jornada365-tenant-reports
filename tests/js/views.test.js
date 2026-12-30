@@ -6,7 +6,7 @@ const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { boot, wait, text, answer, dom } = require('./portal.js');
+const { boot, wait, text, answer, dom, PLUGIN } = require('./portal.js');
 
 const [PHP, ...PHP_OPTIONS] = (process.env.J365TP_PHP || 'php').split(' '); // "php -c other.ini"
 const folders = {};
@@ -44,10 +44,15 @@ const audit = () => ({
   actions: [...EVENTS.keys()], nextCursor: null,
 });
 
+/** The analysis engine, as the web server delivers it. */
+const ENGINE = fs.readFileSync(path.join(PLUGIN, 'assets/wasm/j365-engine.wasm'));
+const engine = () => ({ ok: true, status: 200, arrayBuffer: async () => ENGINE.buffer.slice(ENGINE.byteOffset, ENGINE.byteOffset + ENGINE.byteLength) });
+
 /** The REST API, with every report ready. */
 function server(folder) {
   const ready = new Map();
   return async (url, init = {}) => {
+    if (/\.wasm(\?|$)/.test(String(url))) return engine();
     const route = String(url).split('/j365tp/v1/')[1];
     const start = route.match(/^reports\/(\w+)$/);
     if (start) {
@@ -69,7 +74,7 @@ function server(folder) {
     return answer(404, { code: 'rest_no_route', message: 'unexpected: ' + route });
   };
 }
-const REPORT_VIEWS = ['overview', 'identity', 'inactive', 'mfa', 'guests', 'privileged', 'risk', 'devices', 'devicescore', 'apps', 'managed_apps', 'ca', 'authpolicies', 'appsec', 'securescore', 'identityscore', 'licensing', 'usage', 'mailboxes', 'storage', 'storage:sharepoint', 'audit', 'sync', 'groups', 'domains', 'intune_assignments', 'activity', 'settings'];
+const REPORT_VIEWS = ['overview', 'identity', 'inactive', 'mfa', 'guests', 'privileged', 'risk', 'devices', 'devicescore', 'apps', 'managed_apps', 'ca', 'authpolicies', 'appsec', 'securescore', 'identityscore', 'licensing', 'usage', 'mailboxes', 'storage', 'storage:sharepoint', 'audit', 'sync', 'groups', 'domains', 'intune_assignments', 'activity', 'settings', 'posture', 'defender', 'health'];
 async function show(portal, view) {
   const [name, tab] = view.split(':');
   portal.App.params.storageTab = tab || 'onedrive';
@@ -203,4 +208,46 @@ test('every number that can be clicked opens as many rows as it says', async () 
   if (process.env.J365TP_LIST) console.log(checked.join('\n'));
   assert.deepEqual(wrong, []);
   assert.ok(checked.length > 60, checked.length + ' numbers checked');
+});
+
+test('attack and defense is judged by the engine, in the language of the screen', async () => {
+  const facts = JSON.parse(fs.readFileSync(path.join(payloads('complete'), 'posture.json'), 'utf8'));
+  for (const [lang, critical, open] of [['pt-BR', 'Crítico', 'Caminho aberto'], ['en', 'Critical', 'Path open'], ['es', 'Crítico', 'Camino abierto']]) {
+    const portal = boot({ lang, fetch: server(payloads('complete')) });
+    const panel = await show(portal, 'posture');
+    assert.equal(panel.querySelectorAll('.path').length, 8, 'every modeled path is drawn');
+    assert.equal(panel.querySelectorAll('.path.open').length, 3);
+    assert.match(text(panel.querySelector('.rp-ring')), new RegExp('^\\d+ ?' + critical));
+    assert.match(text(panel.querySelector('.path.open')), new RegExp(open));
+    assert.equal(panel.querySelectorAll('.findings .finding').length, shownAfter(panel, 'fail'), 'one card for each failed control');
+    // The numbers of the tenant reach the evidence: 38 accounts were tried from one address.
+    assert.match(text(panel), new RegExp(String(facts.facts.signIns.sprayTopUsers)));
+    assert.equal(panel.querySelector('.kql code').textContent.includes('SigninLogs'), true, 'the query is shown as it is pasted in Sentinel');
+    assert.equal(panel.querySelector('.trendline .tr-chart').innerHTML.split('<circle').length - 1, 2 * facts.signIns.byDay.length, 'two series, one point a day');
+  }
+});
+function shownAfter(panel, filter) {
+  const table = [...panel.querySelectorAll('.dt')].pop();
+  table.setFilter(filter);
+  return shown(table);
+}
+
+test('without the engine the screen says so and still shows what was collected', async () => {
+  const api = server(payloads('complete'));
+  const portal = boot({ fetch: async (url, init) => (/\.wasm/.test(String(url)) ? { ok: false, status: 404 } : api(url, init)) });
+  const panel = await show(portal, 'posture');
+  assert.equal(panel.querySelector('.rp-feedback .alert'), null, 'the report itself did not fail');
+  assert.match(text(panel.querySelector('.alert.warn')), /motor de análise não pôde ser carregado/);
+  assert.equal(panel.querySelectorAll('.path').length, 0, 'nothing is judged without the engine');
+  assert.ok(panel.querySelector('.trendline'), 'the sign-in telemetry needs no engine');
+  assert.doesNotMatch(text(panel), BROKEN);
+});
+
+test('every collection says what it cost', async () => {
+  const portal = boot({ fetch: server(payloads('complete')) });
+  for (const view of ['identity', 'health']) {
+    const box = (await show(portal, view)).querySelector('.telemetry');
+    assert.match(text(box.querySelector('summary')), /^Telemetria desta consulta ?\d+ chamadas ao Microsoft Graph em [\d,]+ m?s$/);
+    assert.equal(box.querySelectorAll('dl > div').length, 8);
+  }
 });

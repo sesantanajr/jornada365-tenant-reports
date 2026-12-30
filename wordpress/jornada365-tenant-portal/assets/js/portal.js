@@ -182,6 +182,9 @@
 
   /* ----------------------------------------------------------- icons */
   const ICONS = {
+    target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.3"/>',
+    siren: '<path d="M7 17v-4a5 5 0 0 1 10 0v4"/><path d="M5 17h14v4H5z"/><path d="M12 3v2M4.6 6.6 6 8M19.4 6.6 18 8"/>',
+    heart: '<path d="M12 20.5s-8-4.9-8-10.6A4.4 4.4 0 0 1 12 7.3a4.4 4.4 0 0 1 8 2.6c0 5.7-8 10.6-8 10.6z"/><path d="M7.5 12.5h2.3l1.4-2.6 2 4.6 1.3-2h2"/>',
     home: '<path d="M3.5 10.5 12 3.5l8.5 7V20a1 1 0 0 1-1 1h-5v-6h-5v6h-5a1 1 0 0 1-1-1z"/>',
     user: '<circle cx="12" cy="8" r="4"/><path d="M4 20c1.6-3.8 4.6-5.8 8-5.8s6.4 2 8 5.8"/>',
     clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
@@ -564,16 +567,17 @@
       const isBytes = b.opts && b.opts.fmt === bytes;
       const monthly = b.opts?.kind === 'monthlyScore';
       const timeSeries = monthly || b.opts?.kind === 'scoreHistory';
-      const items = ((timeSeries || b.opts?.kind === 'deviceScore') ? b.items : b.items.filter(([, v]) => +v > 0)).slice(0, monthly ? 24 : 12);
+      const trend = b.opts?.kind === 'trend'; // counts by day: every day is kept, zero included
+      const items = ((timeSeries || trend || b.opts?.kind === 'deviceScore') ? b.items : b.items.filter(([, v]) => +v > 0)).slice(0, monthly ? 24 : trend ? 31 : 12);
       if (!items.length) return r;
       const total = Number.isFinite(+b.total) && +b.total > 0 && items.every(([, value]) => +value <= +b.total) ? +b.total : 0;
       const val = (v) => timeSeries ? v : (isBytes ? Math.round(((+v || 0) / 1073741824) * 100) / 100 : +v || 0);
       ws.height(r, 22).set(r, 1, b.title || t('Detalhamento'), st.h3).merge(r, 1, r, 6);
       r++;
       const top = r;
-      ws.set(r, 1, t(monthly ? 'Mês (UTC)' : timeSeries ? 'Data da medição' : 'Categoria'), st.th).merge(r, 1, r, 3); ws.set(r, 2, null, st.th); ws.set(r, 3, null, st.th);
+      ws.set(r, 1, t(monthly ? 'Mês (UTC)' : timeSeries ? 'Data da medição' : trend ? 'Dia (UTC)' : 'Categoria'), st.th).merge(r, 1, r, 3); ws.set(r, 2, null, st.th); ws.set(r, 3, null, st.th);
       ws.set(r, 4, t(timeSeries ? 'Pontuação (%)' : b.opts?.kind === 'deviceScore' ? 'Pontuação (0–100)' : (isBytes ? 'Tamanho' : 'Quantidade')), st.thR);
-      if (!timeSeries && b.opts?.kind !== 'deviceScore') ws.set(r, 5, '%', st.thR);
+      if (!timeSeries && !trend && b.opts?.kind !== 'deviceScore') ws.set(r, 5, '%', st.thR);
       r++;
       const first = r;
       for (const [label, v] of items) {
@@ -590,7 +594,7 @@
       const dough = complete && ((b.opts && b.opts.kind === 'donut') || (b.auto && !b.multi && items.length <= 6 && !isBytes));
       const colors = items.map(([, , , tone], i) => xlColor(tone) || XL.palette[i % XL.palette.length]);
       const height = Math.max(last - top + 1, 12);
-      ws.chart({ type: timeSeries ? 'col' : (dough ? 'doughnut' : 'bar'), percentScale: timeSeries, title: b.title || '', cats: [first, 1, last, 1], vals: [first, 4, last, 4], labels: items.map(([l]) => textOf(l)), values: items.map(([, v]) => val(v)), colors: dough ? colors : (colors.some((c, i) => c !== XL.palette[i % XL.palette.length]) ? colors : [XL.blue]), from: [7, top - 1], to: [COLS + 1, top - 1 + height] });
+      ws.chart({ type: timeSeries || trend ? 'col' : (dough ? 'doughnut' : 'bar'), percentScale: timeSeries, title: b.title || '', cats: [first, 1, last, 1], vals: [first, 4, last, 4], labels: items.map(([l]) => textOf(l)), values: items.map(([, v]) => val(v)), colors: dough ? colors : (colors.some((c, i) => c !== XL.palette[i % XL.palette.length]) ? colors : [XL.blue]), from: [7, top - 1], to: [COLS + 1, top - 1 + height] });
       return Math.max(r, top - 1 + height) + 2;
     }
 
@@ -798,7 +802,7 @@
       }
       return '';
     };
-    const bars = [...panel.querySelectorAll('ul.bars, .donut, .score-days, .overview-plot, .device-score-plot')].filter(mine).map((el) => {
+    const bars = [...panel.querySelectorAll('ul.bars, .donut, .score-days, .overview-plot, .device-score-plot, .trendline')].filter(mine).map((el) => {
       const d = BAR_DATA.get(el);
       return d ? Object.assign({ title: heading(el) }, d) : null;
     }).filter(Boolean);
@@ -837,7 +841,7 @@
   }
 
   /** Views worth a section in the executive workbook (actions and administration are not reports). */
-  const EXEC_VIEWS = ['overview', 'identity', 'inactive', 'mfa', 'guests', 'privileged', 'risk', 'devices', 'devicescore', 'apps', 'managed_apps', 'intune_assignments', 'ca', 'authpolicies', 'appsec', 'securescore', 'identityscore', 'licensing', 'usage', 'mailboxes', 'storage', 'groups', 'domains'];
+  const EXEC_VIEWS = ['overview', 'identity', 'inactive', 'mfa', 'guests', 'privileged', 'risk', 'devices', 'devicescore', 'apps', 'managed_apps', 'intune_assignments', 'ca', 'authpolicies', 'appsec', 'securescore', 'identityscore', 'posture', 'defender', 'health', 'licensing', 'usage', 'mailboxes', 'storage', 'groups', 'domains'];
   const EXEC_DEFAULT = ['overview', 'identity', 'inactive', 'mfa', 'privileged', 'risk', 'devices', 'ca', 'securescore', 'licensing', 'mailboxes', 'storage'];
   /** Renders views off-screen (the same code that draws the screen), waits for their reports and collects what they show. */
   async function harvestViews(ids, onStep) {
@@ -1528,10 +1532,10 @@
     });
   }
   const NAV = [
-    { label: 'Geral', items: [['overview', 'Visão geral', 'overview', 'home'], ['activity', 'Meus relatórios', null, 'clock']] },
+    { label: 'Geral', items: [['overview', 'Visão geral', 'overview', 'home'], ['health', 'Saúde dos serviços', 'health', 'heart'], ['activity', 'Meus relatórios', null, 'clock']] },
     { label: 'Identidade', items: [['identity', 'Usuários', 'identity', 'users'], ['inactive', 'Contas inativas', 'identity', 'clock'], ['mfa', 'MFA', 'mfa', 'key'], ['guests', 'Convidados', 'guests', 'guest'], ['privileged', 'Acessos privilegiados', 'privileged', 'crown'], ['risk', 'Risco', 'risk', 'pulse']] },
     { label: 'Dispositivos & apps', items: [['devices', 'Dispositivos', 'devices', 'device'], ['devicescore', 'Score dos dispositivos', 'devicescore', 'gauge'], ['apps', 'Apps descobertos', 'apps', 'box'], ['managed_apps', 'Apps gerenciados', 'managed_apps', 'box'], ['intune_assignments', 'Atribuições do catálogo', 'intune_assignments', 'users']] },
-    { label: 'Segurança', items: [['ca', 'Acesso Condicional', 'ca', 'shield'], ['authpolicies', 'Políticas de autenticação', 'authpolicies', 'lock'], ['appsec', 'Apps & consentimentos', 'appsec', 'plug'], ['securescore', 'Secure Score', 'securescore', 'gauge'], ['identityscore', 'Identity Score', 'identityscore', 'gauge']] },
+    { label: 'Segurança', items: [['posture', 'Ataque e defesa', 'posture', 'target'], ['defender', 'Incidentes e alertas', 'defender', 'siren'], ['ca', 'Acesso Condicional', 'ca', 'shield'], ['authpolicies', 'Políticas de autenticação', 'authpolicies', 'lock'], ['appsec', 'Apps & consentimentos', 'appsec', 'plug'], ['securescore', 'Secure Score', 'securescore', 'gauge'], ['identityscore', 'Identity Score', 'identityscore', 'gauge']] },
     { label: 'Licenças & uso', items: [['licensing', 'Licenciamento', 'licensing', 'card'], ['usage', 'Uso do M365', 'usage', 'chart']] },
     { label: 'Exchange & arquivos', items: [['mailboxes', 'Caixas de correio', 'mailboxes', 'mail'], ['storage', 'OneDrive & SharePoint', 'storage', 'cloud']] },
     { label: 'Ações', items: [['sync', 'Ações em dispositivos', ['act_sync', 'devices'], 'bolt']] },
@@ -2061,6 +2065,20 @@
     return { content, summary: summary.join(' ') };
   }
 
+  /** What this collection cost: calls to Microsoft Graph, pauses, volume and time. Measured on the server, per report. */
+  function collectionTelemetry(m) {
+    if (!m || !(+m.requests > 0)) return null;
+    const secs = (ms) => (+ms > 0 && +ms < 1000 ? num(Math.round(+ms)) + ' ms' : num(Math.round((+ms || 0) / 100) / 10) + ' s');
+    const item = (label, value, cls) => h('div', { class: cls || null }, h('dt', null, label), h('dd', null, raw(value)));
+    return h('details', { class: 'telemetry' }, h('summary', null, icon('pulse'), h('span', null, 'Telemetria desta consulta'),
+      h('em', null, raw(t('{n} chamadas ao Microsoft Graph em {s}', { n: num(m.requests), s: secs((+m.seconds || 0) * 1000 || m.ms) })))),
+      h('dl', null,
+        item('Chamadas ao Microsoft Graph', num(m.requests)), item('Páginas recebidas', num(m.pages || 0)), item('Dados recebidos', bytes(+m.bytes || 0)),
+        item('Tempo de resposta da Microsoft', secs(m.graphMs)), item('Tempo de processamento no portal', secs(Math.max(0, (+m.ms || 0) - (+m.graphMs || 0)))),
+        item('Etapas da coleta', num(m.steps || 1)), item('Pausas pedidas pela Microsoft (429)', num(m.throttled || 0), +m.throttled ? 'warn' : ''), item('Chamadas com falha', num(m.failed || 0), +m.failed ? 'warn' : '')),
+      h('p', { class: 'muted small' }, 'Medido no servidor do portal durante esta coleta. Chamadas com falha incluem fontes que o tenant não tem ou que a sua função não lê.'));
+  }
+
   function reportPanel(type, params, title, build, opts = {}) {
     const panel = h('div', { class: 'panel rp', 'data-report': type, 'data-graph-source': opts.graphSource });
     PANEL_META.set(panel, { type, title: t(title), subtitle: opts.subtitle ? t(opts.subtitle) : '' });
@@ -2134,14 +2152,18 @@
           status.textContent = [message, pages, resume].filter(Boolean).join(' ');
         }, signal);
         bar.style.display = 'none';
-        const content = build(payload, ctx);
+        // An analysis that runs after the collection (the WebAssembly engine) is awaited here, so the
+        // screen, the Excel workbook and the tests only see the report when it is whole.
+        const prepared = opts.prepare ? await opts.prepare(payload) : undefined;
+        const content = build(payload, ctx, prepared);
+        const cost = collectionTelemetry(payload._meta?.telemetry);
         const warnings = payload._meta?.warnings || [];
         const issues = payload._meta?.issues || [];
         const notices = issues.map(i => h('li', null, h('strong', null, i.section), reportNotice(type, i, '', opts.graphSource).content));
         const other = warnings.filter(w => !issues.some(i => w.startsWith(i.section + ':')));
         const notice = type === 'devicescore' && issues.length ? deviceScoreCoverage(payload, issues, notices, other)
           : warnings.length || issues.length ? h('div', { class: 'alert warn report-partial' }, h('strong', null, 'Limitações desta consulta'), h('ul', { class: 'list' }, ...notices, ...other.map((w) => h('li', null, w)))) : null;
-        body.replaceChildren(...(notice ? [notice, content] : [content]));
+        body.replaceChildren(...[notice, content, cost].filter(Boolean));
         refreshLabel.textContent = t('Gerar novamente');
         refresh.title = t('Consultar o Microsoft Graph novamente');
         PANEL_META.set(panel, { ...PANEL_META.get(panel), generatedAt: payload._meta?.generated_at || null, coverageNote: notice ? t('Consulte as limitações desta coleta ao interpretar os indicadores.') : '' });
@@ -5100,6 +5122,11 @@
     load(false);
     return box;
   };
+
+  /* ------------------------------------------------------------- view packs
+     Screens kept in their own file (security.js) register here, with the same building blocks. */
+  const PACK = { J, CFG, App, WORDS, views, reportPanel, DataTable, kpis, barList, donut, vizCard, vizRow, modal, kv, badge, own, wordColumn, word, fmtPct, pctOf, toneFor, meter, ring, icon, bytes, BAR_DATA };
+  for (const install of window.J365Packs || []) install(PACK);
 
   /* ------------------------------------------------------------- boot */
   if (!CFG.authenticated) renderLanding(new URLSearchParams(location.search).get('j365_msg') || '');

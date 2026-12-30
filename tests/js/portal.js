@@ -9,7 +9,7 @@ const PLUGIN = process.env.J365TP_TEST_PLUGIN || path.join(__dirname, '../../wor
 const read = (file) => fs.readFileSync(path.join(PLUGIN, file), 'utf8');
 const dictionary = (lang) => (lang === 'pt-BR' ? {} : JSON.parse(read('languages/' + lang + '.json')));
 const INTL = { 'pt-BR': 'pt-BR', es: 'es', en: 'en-US' };
-const REPORTS = ['overview', 'identity', 'mfa', 'guests', 'privileged', 'risk', 'devices', 'devicescore', 'apps', 'managed_apps', 'intune_assignments', 'ca', 'authpolicies', 'appsec', 'securescore', 'identityscore', 'licensing', 'usage', 'mailboxes', 'storage', 'act_sync', 'groups', 'domains'];
+const REPORTS = ['overview', 'identity', 'mfa', 'guests', 'privileged', 'risk', 'devices', 'devicescore', 'apps', 'managed_apps', 'intune_assignments', 'ca', 'authpolicies', 'appsec', 'securescore', 'identityscore', 'licensing', 'usage', 'mailboxes', 'storage', 'act_sync', 'groups', 'domains', 'posture', 'defender', 'health'];
 /** Internal functions of portal.js that the tests call. */
 const INSIDE = ['DataTable', 'views', 'App', 'Actions', 'buildWorkbook', 'followJob', 'followReadJob', 'runReport', 'fetchReport', 'readIssue', 'reportNotice', 'renderShell', 'renderLanding', 'kpis', 'modal', 'kv', 'list', 'NAV', 'AUDIT_EVENTS', 'AUDIT_DETAILS'];
 
@@ -21,7 +21,7 @@ const account = () => ({
 });
 
 /** @param {{lang?: string, fetch?: Function, config?: object, scripts?: string[]}} options */
-function boot({ lang = 'pt-BR', fetch, config = {}, scripts = ['core', 'xlsx', 'portal'] } = {}) {
+function boot({ lang = 'pt-BR', fetch, config = {}, scripts = ['core', 'xlsx', 'security', 'portal'] } = {}) {
   dom.install(globalThis);
   dom.document.body.replaceChildren();
   const root = dom.document.createElement('div');
@@ -35,11 +35,11 @@ function boot({ lang = 'pt-BR', fetch, config = {}, scripts = ['core', 'xlsx', '
     lang, intl: INTL[lang], i18n, restUrl: 'https://portal.example/wp-json/j365tp/v1/', langBase: 'https://portal.example/languages/',
     authenticated: false, version: 'test', assetVersion: 'test', appName: 'Tenant Jornada365', brand: 'Jornada 365', tenancy: 'multi',
     logoutUrl: 'https://portal.example/auth/logout', loginUrl: 'https://portal.example/auth/login', creator: { name: 'X', url: 'https://example.com' },
-    privacy: { auditDays: 30, jobTtlMinutes: 15 }, setup: { can: false }, permissions: [],
+    privacy: { auditDays: 30, jobTtlMinutes: 15 }, setup: { can: false }, permissions: [], engineUrl: 'https://portal.example/assets/wasm/j365-engine.wasm?ver=test',
     langs: [{ code: 'pt-BR', short: 'PT', label: 'Português' }, { code: 'es', short: 'ES', label: 'Español' }, { code: 'en', short: 'EN', label: 'English' }],
     ...config,
   };
-  for (const name of ['J365', 'J365Landing', 'J365Auth', 'J365Xlsx', 'J365Relang', '__inside']) delete globalThis[name];
+  for (const name of ['J365', 'J365Landing', 'J365Auth', 'J365Xlsx', 'J365Relang', 'J365Packs', '__inside']) delete globalThis[name];
   for (const name of scripts) {
     let code = read('assets/js/' + name + '.js');
     if (name === 'portal') {

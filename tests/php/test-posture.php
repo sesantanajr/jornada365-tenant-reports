@@ -186,3 +186,25 @@ test( 'telemetry: every report says what its collection cost', function () {
 	ok( $sent < count( $GLOBALS['calls'] ), 'batches were used' );
 	ok( $t['steps'] >= 1 && $t['bytes'] > 1000 && 0 === $t['throttled'] && isset( $t['seconds'], $t['graphMs'] ) );
 } );
+
+test( 'defender: what belongs to the tenant keeps a name the screens never translate', function () {
+	northwind();
+	$out = report( Defender::class );
+	ok( array_key_exists( 'owner', $out['incidents'][0] ) && ! array_key_exists( 'assignedTo', $out['incidents'][0] ), 'the person in charge of an incident is "owner"' );
+	ok( array_key_exists( 'mail', $out['offenders'][0] ) && ! array_key_exists( 'email', $out['offenders'][0] ), 'the address of a person is "mail"' );
+} );
+
+test( 'the page loads every script that brings screens, and lets the analysis engine run', function () {
+	$plugin = dirname( __DIR__, 2 ) . '/wordpress/jornada365-tenant-portal';
+	ok( preg_match( "/foreach \( \[ ([^\]]+) \] as \\\$j365_js \)/", (string) file_get_contents( "$plugin/templates/app.php" ), $m ), 'the list of scripts of the page' );
+	$page = array_map( static fn( $s ) => trim( $s, " '" ), explode( ',', $m[1] ) );
+	// xlsx.js is fetched when a workbook is asked for; everything else must be on the page, portal.js last.
+	$files = array_map( static fn( $f ) => basename( $f, '.js' ), glob( "$plugin/assets/js/*.js" ) );
+	same( [], array_values( array_diff( $files, $page, [ 'xlsx' ] ) ), 'scripts of the plugin the page does not load' );
+	same( 'portal', end( $page ), 'portal.js runs after the screens it installs' );
+	$shortcode = (string) file_get_contents( "$plugin/includes/class-shortcode.php" );
+	ok( str_contains( $shortcode, "script-src 'self' 'nonce-{\$n}' 'wasm-unsafe-eval'" ), 'the policy of the page allows WebAssembly, and nothing else new' );
+	ok( ! str_contains( $shortcode, "'unsafe-eval'" ), 'no eval of text' );
+	ok( filesize( "$plugin/assets/wasm/j365-engine.wasm" ) > 50000, 'the engine is in the package' );
+	ok( str_contains( $shortcode, "assets/wasm/j365-engine.wasm?ver=" ), 'the page knows where the engine is' );
+} );

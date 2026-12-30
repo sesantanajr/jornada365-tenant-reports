@@ -198,7 +198,7 @@ pub static PATHS: &[Path] = &[
             "Un ataque a la red interna se convierte en control de Microsoft 365."),
         cut: L("Manter os administradores somente na nuvem e proteger a sincronização separa os dois ambientes.",
             "Keeping administrators cloud-only and protecting synchronization separates the two environments.",
-            "Mantener a los administradores solo en la nube y proteger la sincronización separa los dos entornos."),
+            "Mantener a los administradores solo en la nube y proteger la sincronización separa ambos entornos."),
         steps: &[
             Step { text: L("O atacante domina o Active Directory local", "The attacker owns the on-premises Active Directory", "El atacante domina el Active Directory local"), rules: &[] },
             Step { text: L("Uma conta ou confiança local vale como administrador na nuvem", "An on-premises account or trust counts as administrator in the cloud", "Una cuenta o confianza local vale como administrador en la nube"), rules: &["admins-synced", "hard-match", "federation"] },

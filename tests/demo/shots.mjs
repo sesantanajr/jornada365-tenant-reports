@@ -93,6 +93,9 @@ for (const view of views) {
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: path.join(out, `${view}.png`), fullPage: !!opt.full });
   const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  // A screen that failed is a picture of an error notice: say so instead of saving it quietly.
+  const failed = await page.evaluate(() => { const a = document.querySelector('.app-content > .panel > .alert.danger, .rp-feedback .alert.danger'); return a ? a.textContent.trim().slice(0, 160) + ' [scripts: ' + [...document.scripts].map((s) => (s.src.match(/([\w-]+)\.js/) || [])[1]).filter(Boolean).join(', ') + ']' : ''; });
+  if (failed) problems.push(`${view}: ${failed}`);
   console.log(`${view.padEnd(20)} ${String(Date.now() - t0).padStart(5)} ms${over > 0 ? `  wider than the screen by ${over}px` : ''}`);
 }
 console.log(problems.length ? `problems:\n  ${[...new Set(problems)].join('\n  ')}` : 'no console errors');

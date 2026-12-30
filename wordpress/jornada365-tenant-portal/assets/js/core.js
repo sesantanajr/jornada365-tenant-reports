@@ -335,7 +335,7 @@
    */
   function scriptError(error) {
     if (!/^(Type|Reference|Range|Syntax)Error$/.test(error?.name || '') || connectionLost(error)) return false;
-    const [, file, line, column] = String(error.stack || '').match(/\b(core|auth|landing|portal|xlsx)\.js[^\s:)]*:(\d+):(\d+)/) || [];
+    const [, file, line, column] = String(error.stack || '').match(/\b(core|auth|landing|portal|security|xlsx)\.js[^\s:)]*:(\d+):(\d+)/) || [];
     const where = file ? `${file}.js:${line}:${column}` : '';
     if (where && CFG.telemetry && CFG.authenticated && reportedErrors.size < 10 && !reportedErrors.has(where)) {
       reportedErrors.add(where);

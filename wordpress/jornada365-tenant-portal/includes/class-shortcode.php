@@ -29,7 +29,8 @@ final class Shortcode {
 		wp_register_script( 'j365tp-core', J365TP_URL . 'assets/js/core.js', [], J365TP_ASSET_VERSION, true );
 		wp_register_script( 'j365tp-auth', J365TP_URL . 'assets/js/auth.js', [ 'j365tp-core' ], J365TP_ASSET_VERSION, true );
 		wp_register_script( 'j365tp-landing', J365TP_URL . 'assets/js/landing.js', [ 'j365tp-core', 'j365tp-auth' ], J365TP_ASSET_VERSION, true );
-		wp_register_script( 'j365tp-portal', J365TP_URL . 'assets/js/portal.js', [ 'j365tp-core', 'j365tp-landing' ], J365TP_ASSET_VERSION, true );
+		wp_register_script( 'j365tp-security', J365TP_URL . 'assets/js/security.js', [ 'j365tp-core' ], J365TP_ASSET_VERSION, true );
+		wp_register_script( 'j365tp-portal', J365TP_URL . 'assets/js/portal.js', [ 'j365tp-core', 'j365tp-landing', 'j365tp-security' ], J365TP_ASSET_VERSION, true );
 	}
 
 	public static function is_portal_request(): bool {
@@ -77,7 +78,7 @@ final class Shortcode {
 			return;
 		}
 		$n = self::csp_nonce();
-		header( "Content-Security-Policy: default-src 'self'; script-src 'self' 'nonce-{$n}'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://login.microsoftonline.com; font-src 'self' data:; frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://login.microsoftonline.com; object-src 'none'" );
+		header( "Content-Security-Policy: default-src 'self'; script-src 'self' 'nonce-{$n}' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://login.microsoftonline.com; font-src 'self' data:; frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://login.microsoftonline.com; object-src 'none'" );
 		header( 'X-Frame-Options: DENY' );
 		header( 'X-Content-Type-Options: nosniff' );
 		header( 'Referrer-Policy: strict-origin-when-cross-origin' );
@@ -134,6 +135,8 @@ final class Shortcode {
 				'autoOpen' => $forced,
 			] : [ 'can' => false ], // the (possibly hidden) wp-login URL is never exposed to visitors
 			'assetsUrl'        => J365TP_URL . 'assets/',
+			// The analysis engine (Rust, WebAssembly) runs in the browser: see engine/ in the repository.
+			'engineUrl'        => J365TP_URL . 'assets/wasm/j365-engine.wasm?ver=' . rawurlencode( J365TP_ASSET_VERSION ),
 			'langBase'         => J365TP_URL . 'languages/', // dictionaries fetched on an in-place language switch
 			'actionUrl'        => Request::route_url( 'auth/action' ), // delegated authorization popup for actions
 			'actionKey'        => $session ? Action_Auth::start_key( $session ) : '', // binds the popup to this session (CSRF)

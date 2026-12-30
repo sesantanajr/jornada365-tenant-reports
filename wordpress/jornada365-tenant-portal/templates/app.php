@@ -61,7 +61,7 @@ $j365_theme   = isset( $_COOKIE['j365_theme'] ) && in_array( $_COOKIE['j365_them
 <link rel="preload" href="<?php echo esc_url( J365TP_URL . 'assets/fonts/inter-var.woff2' ); ?>" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="<?php echo esc_url( $j365_css ); ?>">
 <script nonce="<?php echo esc_attr( $j365_nonce ); ?>">(function(d){try{var m=d.cookie.match(/(?:^|; )j365_theme=(light|dark)/);d.documentElement.dataset.theme=m&&m[1]==='dark'?'dark':'light';}catch(e){}})(document);window.J365TP = <?php echo Shortcode::config_json(); // phpcs:ignore WordPress.Security.EscapeOutput -- JSON with HEX flags ?>;</script>
-<?php foreach ( [ 'core', 'auth', 'landing', 'portal' ] as $j365_js ) : ?>
+<?php foreach ( [ 'core', 'auth', 'landing', 'security', 'portal' ] as $j365_js ) : ?>
 <script src="<?php echo esc_url( add_query_arg( 'ver', $j365_ver, J365TP_URL . 'assets/js/' . $j365_js . '.js' ) ); ?>" defer></script>
 <?php endforeach; ?>
 </head>

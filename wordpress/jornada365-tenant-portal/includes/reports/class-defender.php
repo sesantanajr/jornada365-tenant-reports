@@ -107,7 +107,7 @@ final class Defender extends Report_Base {
 			$state['offenders'] ??= [];
 			$map = static fn( array $row ): array => [
 				'name'  => (string) ( $row['attackSimulationUser']['displayName'] ?? '' ),
-				'email' => (string) ( $row['attackSimulationUser']['email'] ?? '' ),
+				'mail'  => (string) ( $row['attackSimulationUser']['email'] ?? '' ),
 				'count' => (int) ( $row['repeatOffenceCount'] ?? 0 ),
 			];
 			// The simulations themselves were read: this list is an extra, and may be refused on its own.
@@ -130,7 +130,7 @@ final class Defender extends Report_Base {
 			'name'           => (string) ( $incident['displayName'] ?? '' ),
 			'severity'       => strtolower( (string) ( $incident['severity'] ?? '' ) ),
 			'status'         => (string) ( $incident['status'] ?? '' ),
-			'assignedTo'     => (string) ( $incident['assignedTo'] ?? '' ),
+			'owner'          => (string) ( $incident['assignedTo'] ?? '' ),
 			'classification' => (string) ( $incident['classification'] ?? '' ),
 			'determination'  => (string) ( $incident['determination'] ?? '' ),
 			'created'        => self::ts( $incident['createdDateTime'] ?? '' ),
@@ -181,7 +181,7 @@ final class Defender extends Report_Base {
 			$summary['open']++;
 			$summary['bySeverity'][ $incident['severity'] ] = 1 + (int) ( $summary['bySeverity'][ $incident['severity'] ] ?? 0 );
 			$summary['high']       += 'high' === $incident['severity'] ? 1 : 0;
-			$summary['unassigned'] += '' === trim( $incident['assignedTo'] ) ? 1 : 0;
+			$summary['unassigned'] += '' === trim( $incident['owner'] ) ? 1 : 0;
 			$summary['stale']      += (int) $incident['ageDays'] > 7 ? 1 : 0;
 			$summary['oldestDays']  = max( $summary['oldestDays'], (int) $incident['ageDays'] );
 		}
