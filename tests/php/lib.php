@@ -3,11 +3,8 @@
 ob_start(); // cookies need untouched headers
 require __DIR__ . '/wordpress.php';
 require __DIR__ . '/database.php';
+require __DIR__ . '/microsoft.php';
 $GLOBALS['wpdb'] = new Test_Database();
-
-const TENANT = '11111111-1111-4111-8111-111111111111';
-const OID    = '22222222-2222-4222-8222-222222222222';
-const APP_ID = '33333333-3333-4333-8333-333333333333';
 
 $GLOBALS['results'] = [ 'ok' => 0, 'failed' => [] ];
 function test( string $name, callable $fn ): void {
@@ -35,42 +32,15 @@ register_shutdown_function( static function (): void {
 	exit( $r['failed'] ? 1 : 0 );
 } );
 
-/** Delegated token without a signature: the plugin reads the claims, Microsoft checks the signature. */
-function token( array $claims = [] ): string {
-	$b64 = static fn( $x ) => rtrim( strtr( base64_encode( $x ), '+/', '-_' ), '=' );
-	return $b64( '{"alg":"none"}' ) . '.' . $b64( json_encode( $claims + [ 'aud' => 'https://graph.microsoft.com', 'tid' => TENANT, 'oid' => OID, 'appid' => APP_ID, 'scp' => 'Directory.Read.All', 'exp' => time() + DAY_IN_SECONDS ] ) ) . '.x';
-}
 function sign_in(): void { same( '', J365TP\Delegated::accept( 'graph', token(), TENANT, OID, APP_ID ), 'token' ); }
 function session( string $owner = 'owner' ): array {
 	return [ 'tenant_id' => TENANT, 'user_oid' => OID, 'upn' => 'admin@contoso.example', 'owner' => $owner, 'data_key' => str_repeat( 'k', 32 ), 'roles' => [], 'sid' => 'sid', 'org' => [] ];
 }
-function guid( string $seed ): string { $h = md5( $seed ); return substr( $h, 0, 8 ) . '-' . substr( $h, 8, 4 ) . '-4' . substr( $h, 13, 3 ) . '-8' . substr( $h, 17, 3 ) . '-' . substr( $h, 20, 12 ); }
-function days_ago( float $n ): string { return gmdate( 'Y-m-d\TH:i:s\Z', (int) ( time() - $n * DAY_IN_SECONDS ) ); }
 
-/**
- * Microsoft Graph with fixed answers: [ 'part of the URL' => body | callable( $url, $args ) | http( … ) ].
- * The first part found in the URL wins; anything else answers an empty collection.
- */
+/** Microsoft Graph with fixed answers (see microsoft()). Every call is written down in $GLOBALS['calls']. */
 function graph( array $routes ): void {
 	$GLOBALS['calls'] = [];
-	$GLOBALS['http']  = static function ( string $method, string $url, array $args ) use ( $routes ) {
-		$GLOBALS['calls'][] = $method . ' ' . $url;
-		if ( str_contains( $url, '/$batch' ) ) {
-			$out = [];
-			foreach ( json_decode( $args['body'], true )['requests'] as $q ) {
-				$r     = ( $GLOBALS['http'] )( $q['method'] ?? 'GET', 'https://graph.microsoft.com/v1.0' . rawurldecode( $q['url'] ), $q );
-				$out[] = [ 'id' => $q['id'], 'status' => $r['response']['code'], 'headers' => $r['headers'], 'body' => json_decode( $r['body'], true ) ?? $r['body'] ];
-			}
-			return http( 200, [ 'responses' => $out ] );
-		}
-		foreach ( $routes as $part => $answer ) {
-			if ( str_contains( $url, (string) $part ) ) {
-				$answer = $answer instanceof Closure ? $answer( $url, $args ) : $answer;
-				return $answer instanceof WP_Error || isset( $answer['response'] ) ? $answer : http( 200, $answer );
-			}
-		}
-		return http( 200, [ 'value' => [] ] );
-	};
+	$GLOBALS['http']  = microsoft( $routes, static function ( string $call ): void { $GLOBALS['calls'][] = $call; } );
 }
 /** The report as the browser receives it, whatever the server keeps long lists in. */
 function delivered( array $payload ): array {
@@ -81,10 +51,7 @@ function delivered( array $payload ): array {
 	ok( ! str_contains( json_encode( $out ), '@rows' ), 'no internal shape reaches the browser' );
 	return $out;
 }
-/** A usage report in CSV, with the byte order mark and the headers Microsoft sends. */
-function csv( array $headers, array $rows ): string {
-	return "\xEF\xBB\xBF" . implode( "\r\n", array_map( static fn( $r ) => implode( ',', $r ), array_merge( [ $headers ], $rows ) ) ) . "\r\n";
-}
+
 /** The rows of a list, by one of their fields. */
 function by( array $rows, string $field ): array { return array_column( $rows, null, $field ); }
 

@@ -195,6 +195,4 @@ function wp_remote_retrieve_response_code( $r ) { return is_array( $r ) ? ( $r['
 function wp_remote_retrieve_body( $r ) { return is_array( $r ) ? ( $r['body'] ?? '' ) : ''; }
 function wp_remote_retrieve_headers( $r ) { return is_array( $r ) ? ( $r['headers'] ?? [] ) : []; }
 function wp_remote_retrieve_header( $r, $h ) { return is_array( $r ) ? ( $r['headers'][ strtolower( $h ) ] ?? '' ) : ''; }
-function http( int $code, $body = '', array $headers = [] ): array {
-	return [ 'response' => [ 'code' => $code ], 'body' => is_string( $body ) ? $body : json_encode( $body, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ), 'headers' => $headers ];
-}
+
