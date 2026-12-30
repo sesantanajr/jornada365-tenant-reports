@@ -10,12 +10,24 @@ const NAME = /^evidencias-\d{4}-\d{2}-\d{2}-\d{6}\.json$/;
  */
 export async function save(folder, evidence, now = new Date()) {
   const two = (n) => String(n).padStart(2, '0');
-  const stamp = `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}-${two(now.getHours())}${two(now.getMinutes())}${two(now.getSeconds())}`;
-  const base = path.join(folder, `${evidence.schema ? 'evidencias' : 'verificacao'}-${stamp}`);
+  const name = (d) => `${evidence.schema ? 'evidencias' : 'verificacao'}-${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}`;
+  const write = (file, text) => fs.writeFile(file, text, { flag: 'wx', mode: 0o600 });
   await fs.mkdir(folder, { recursive: true });
-  await fs.writeFile(`${base}.json`, `${JSON.stringify(evidence, null, 2)}\n`, { flag: 'wx', mode: 0o600 });
-  await fs.writeFile(`${base}.md`, evidenceText(evidence), { flag: 'wx', mode: 0o600 });
-  return { json: `${base}.json`, markdown: `${base}.md` };
+  // The name of this second may be taken by another collection: use the next free one.
+  for (let ahead = 0; ; ahead++) {
+    const base = path.join(folder, name(new Date(now.getTime() + ahead * 1000)));
+    const saved = { json: `${base}.json`, markdown: `${base}.md` };
+    let made = false;
+    try {
+      await write(saved.json, `${JSON.stringify(evidence, null, 2)}\n`);
+      made = true;
+      await write(saved.markdown, evidenceText(evidence));
+      return saved;
+    } catch (error) {
+      if (made) await fs.rm(saved.json, { force: true });
+      if (error.code !== 'EEXIST' || ahead >= 60) throw error;
+    }
+  }
 }
 
 /** Names of the saved files, the newest first. */

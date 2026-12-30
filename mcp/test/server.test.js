@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
-import { compare } from '../src/evidence.js';
+import { compare, save } from '../src/evidence.js';
 import { summary } from '../src/report.js';
 import { createServer } from '../src/server.js';
 import { ability, evidence, PASSWORD, site } from './site.js';
@@ -44,6 +44,18 @@ test('only the collection writes, and only on this computer', async (t) => {
   assert.ok(tools.every((x) => !/url|endere[cç]o|site/i.test(Object.keys(x.inputSchema.properties ?? {}).join())), 'no tool accepts an address');
   const { prompts } = await client.listPrompts();
   assert.deepEqual(prompts.map((p) => p.name), ['investigar_portal']);
+});
+
+test('two collections in the same second are both kept', async (t) => {
+  const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'j365-mcp-'));
+  t.after(() => fs.rm(folder, { recursive: true, force: true }));
+  const now = new Date(2026, 11, 20, 23, 59, 59);
+  await fs.writeFile(path.join(folder, 'evidencias-2026-12-21-000000.md'), 'nota de alguém');
+  const saved = [await save(folder, evidence(), now), await save(folder, evidence({ period_days: 3 }), now)];
+  assert.deepEqual(saved.map((s) => path.basename(s.json)), ['evidencias-2026-12-20-235959.json', 'evidencias-2026-12-21-000001.json']);
+  assert.deepEqual(await Promise.all(saved.map(async (s) => JSON.parse(await fs.readFile(s.json, 'utf8')).period_days)), [7, 3]);
+  assert.equal(await fs.readFile(path.join(folder, 'evidencias-2026-12-21-000000.md'), 'utf8'), 'nota de alguém', 'never replaced');
+  assert.equal((await fs.readdir(folder)).length, 5, 'and nothing left halfway');
 });
 
 test('each reading answers in words', async (t) => {
