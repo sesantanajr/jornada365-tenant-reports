@@ -41,7 +41,8 @@ final class Maintenance {
 
 	/** WP-Cron can be off or stuck. The first visit after two hours removes the expired data, once the page was sent. */
 	public static function purge_if_overdue(): void {
-		if ( time() - (int) ( self::last()['purge'] ?? 0 ) < self::OVERDUE ) {
+		// The plugin can be deleted while it is loaded ("wp plugin uninstall --deactivate").
+		if ( time() - (int) ( self::last()['purge'] ?? 0 ) < self::OVERDUE || ! is_file( J365TP_FILE ) ) {
 			return;
 		}
 		self::mark( [ 'purge' => time() ] );

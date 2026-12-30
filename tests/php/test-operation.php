@@ -84,6 +84,20 @@ test( 'expired data is removed even when WP-Cron is not running', function () {
 	same( 0, $left(), 'overdue' );
 } );
 
+test( 'removing the plugin while it is loaded leaves nothing to run', function () {
+	// "wp plugin uninstall --deactivate" deletes the files and the options before the request ends.
+	$code = <<<'PHP'
+define( 'ABSPATH', '/' ); define( 'HOUR_IN_SECONDS', 3600 ); define( 'J365TP_FILE', '/removed/plugin.php' );
+function get_option( $name, $default ) { return $default; }
+function update_option( $name ) { echo 'wrote ', $name, ' '; }
+require $argv[1];
+J365TP\Maintenance::purge_if_overdue();
+echo 'end';
+PHP;
+	exec( escapeshellarg( PHP_BINARY ) . ' -r ' . escapeshellarg( str_replace( "\n", ' ', $code ) ) . ' ' . escapeshellarg( dirname( J365TP_FILE ) . '/includes/class-maintenance.php' ) . ' 2>&1', $out );
+	same( 'end', implode( ' ', $out ) );
+} );
+
 test( 'events never carry the error message', function () {
 	$t = Telemetry::trace( new RuntimeException( 'maria@contoso.example' ) );
 	same( 'RuntimeException', $t['class'] );
