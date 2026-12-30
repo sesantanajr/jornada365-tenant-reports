@@ -36,7 +36,11 @@ async function serve() {
     to.busy++;
     res.on('close', () => { to.busy--; });
     const out = http.request({ host: '127.0.0.1', port: to.port, method: req.method, path: req.url, headers: req.headers }, (r) => { res.writeHead(r.statusCode, r.headers); r.pipe(res); });
-    out.on('error', () => { res.writeHead(502).end(); });
+    out.on('error', (e) => {
+      // PHP may fail after its answer began (or send more than the answer): then there is no 502 left to give.
+      if (!res.headersSent) { res.writeHead(502).end(); return; }
+      if (!res.writableEnded) { console.error(`  (PHP ended ${req.method} ${req.url.slice(0, 80)} early: ${e.code ?? e.message})`); res.destroy(); }
+    });
     req.pipe(out);
   });
   await new Promise((done) => proxy.listen(0, '127.0.0.1', done));
