@@ -41,6 +41,11 @@ abstract class Report_Base {
 		return $this->graph->take_notes();
 	}
 
+	/** What the last step cost in calls to Microsoft Graph (see Graph_Client::take_stats). */
+	public function graph_stats(): array {
+		return $this->graph->take_stats();
+	}
+
 	/** Whitelists & normalizes params. */
 	public function normalize_params( array $params ): array {
 		return [];
@@ -213,6 +218,106 @@ abstract class Report_Base {
 		$issue = $error->report_issue();
 		$this->warn( $state, $label . ': Microsoft Graph' . ( $issue['status'] ? ' HTTP ' . $issue['status'] : '' ) . ( $issue['code'] ? ' (' . $issue['code'] . ')' : '' ) );
 		$state['_issues'][ $label ] = [ 'section' => $label ] + $issue;
+	}
+
+	/**
+	 * A report made of independent sources says, for each one, whether it was read: "ok", or the
+	 * kind of problem that left it out. The page shows that next to what is missing, so one source
+	 * the account cannot read does not look like a clean result.
+	 */
+	protected function source_failed( array &$state, string $source, Graph_Exception $error ): void {
+		if ( 'j365_token' === $error->graph_code() ) {
+			throw $error;
+		}
+		$issue = $error->report_issue();
+		// PIM and Identity Protection answer 400 or 403 with a code of their own when the license is missing.
+		if ( str_contains( $error->graph_code(), 'License' ) ) {
+			$issue['kind'] = 'license';
+		}
+		$state['sources'][ $source ] = $issue;
+	}
+
+	protected function source_ok( array &$state, string $source ): void {
+		$state['sources'][ $source ] ??= [ 'kind' => 'ok' ];
+	}
+
+	/**
+	 * One optional GET. Null: the answer has to wait for the next step. False: the source could
+	 * not be read, and why is recorded. Otherwise the answer.
+	 *
+	 * @return array|false|null
+	 */
+	protected function optional_get( array &$state, string $source, string $url, array $headers = [] ) {
+		try {
+			$data = $this->graph->get( $url, $headers );
+		} catch ( Graph_Throttled $e ) {
+			$this->pause_read( $state, $e->retry_after, $e->reason );
+			return null;
+		} catch ( Graph_Exception $e ) {
+			$this->source_failed( $state, $source, $e );
+			return false;
+		}
+		$this->source_ok( $state, $source );
+		return $data;
+	}
+
+	/**
+	 * An optional collection, read for at most $cap pages (0: all of them). Returns true when there
+	 * is nothing more to read here: it ended, it reached the cap ($state["{$bucket}_capped"]) or
+	 * the source could not be read.
+	 */
+	protected function optional_collection( array &$state, string $source, string $bucket, string $url, float $deadline, ?callable $map = null, ?callable $collect = null, int $cap = 0, array $headers = [] ): bool {
+		$read = (int) ( $state[ $bucket . '_pages' ] ?? 0 );
+		$mark = (int) ( $state['_pages_read'] ?? 0 );
+		try {
+			$done = $this->fetch_collection( $state, $bucket, $url, $deadline, $headers, $map, $collect, $cap > 0 ? max( 1, $cap - $read ) : 0 );
+		} catch ( Graph_Exception $e ) {
+			$this->source_failed( $state, $source, $e );
+			unset( $state[ $bucket . '_next' ], $state[ $bucket . '_pages' ] );
+			return true;
+		}
+		$read += (int) ( $state['_pages_read'] ?? 0 ) - $mark;
+		$state[ $bucket . '_pages' ] = $read;
+		if ( ! $done && $cap > 0 && $read >= $cap ) {
+			$state[ $bucket . '_capped' ] = true;
+			$done                         = true;
+		}
+		if ( $done ) {
+			$this->source_ok( $state, $source );
+			unset( $state[ $bucket . '_next' ], $state[ $bucket . '_done' ], $state[ $bucket . '_pages' ] );
+		}
+		return $done;
+	}
+
+	/**
+	 * The answer to one request of a batch. Null when that request failed; with a source, why is
+	 * recorded. A $count comes back as [ 'value' => n ].
+	 */
+	protected function batch_answer( array &$state, array $responses, string $id, string $source = '' ): ?array {
+		$response = $responses[ $id ] ?? null;
+		if ( null === $response ) {
+			return null;
+		}
+		$status = (int) ( $response['status'] ?? 0 );
+		if ( $status < 200 || $status >= 300 ) {
+			if ( '' !== $source ) {
+				$error = (array) ( $response['body']['error'] ?? [] );
+				$this->source_failed( $state, $source, new Graph_Exception( (string) ( $error['message'] ?? '' ), $status, (string) ( $error['code'] ?? '' ) ) );
+			}
+			return null;
+		}
+		if ( '' !== $source ) {
+			$this->source_ok( $state, $source );
+		}
+		$count = Graph_Client::batch_int( $response['body'] ?? null );
+		return null !== $count ? [ 'value' => $count ] : (array) ( $response['body'] ?? [] );
+	}
+
+	/** Whole days from now until the date. Negative when it has passed, null when there is no date. */
+	protected static function days_until( $iso ): ?int {
+		$iso = self::ts( $iso );
+		$ts  = '' === $iso ? false : strtotime( $iso );
+		return false === $ts ? null : (int) floor( ( $ts - time() ) / DAY_IN_SECONDS );
 	}
 
 	/**

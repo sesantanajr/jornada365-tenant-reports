@@ -19,7 +19,7 @@ final class Settings {
 	public const LOGO_SOURCE = '';
 
 	/** Settings revision for one-off migrations. */
-	public const REVISION = 11;
+	public const REVISION = 12;
 	private const GUID = '/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/';
 
 	/**
@@ -127,6 +127,18 @@ final class Settings {
 			'reports'     => [ 'usage', 'mailboxes', 'storage' ],
 			'note'        => 'Adoção por workload, caixas de correio lotadas e arquivamento, OneDrive e SharePoint no limite.',
 		],
+		'defender'   => [
+			'label'       => 'Microsoft Defender XDR: incidentes, alertas e simulações',
+			'permissions' => [ 'SecurityIncident.Read.All', 'SecurityAlert.Read.All', 'AttackSimulation.Read.All' ],
+			'reports'     => [ 'defender' ],
+			'note'        => 'Incidentes em aberto, alertas dos últimos 30 dias com as técnicas do MITRE ATT&CK e simulações de phishing. Alimenta o relatório Ataque e defesa.',
+		],
+		'services'   => [
+			'label'       => 'Saúde dos serviços, Intune, SharePoint e sincronização',
+			'permissions' => [ 'ServiceHealth.Read.All', 'SharePointTenantSettings.Read.All', 'DeviceManagementServiceConfig.Read.All', 'DeviceLocalCredential.ReadBasic.All', 'OnPremDirectorySynchronization.Read.All' ],
+			'reports'     => [ 'health' ],
+			'note'        => 'Serviços degradados, certificado e tokens da Apple no Intune, compartilhamento externo do SharePoint, proteções da sincronização com o AD local e cobertura do Windows LAPS. Alimenta o relatório Ataque e defesa.',
+		],
 		'actions'    => [
 			'label'       => 'Ações administrativas (com a sua conta)',
 			'permissions' => [],
@@ -154,6 +166,28 @@ final class Settings {
 		'SecurityEvents.Read.All'                 => [ 'securescore' ],
 		'DirectoryRecommendations.Read.All'       => [ 'identityscore' ],
 		'Reports.Read.All'                        => [ 'usage', 'mailboxes', 'storage' ],
+		// Sources of "Ataque e defesa" and of the two reports below: a source that is missing is
+		// shown as not collected, and the rest of the report stands.
+		'SecurityIncident.Read.All'               => [],
+		'SecurityAlert.Read.All'                  => [],
+		'AttackSimulation.Read.All'               => [],
+		'ServiceHealth.Read.All'                  => [],
+		'SharePointTenantSettings.Read.All'       => [],
+		'DeviceManagementServiceConfig.Read.All'  => [],
+		'DeviceLocalCredential.ReadBasic.All'     => [],
+		'OnPremDirectorySynchronization.Read.All' => [],
+	];
+
+	/** What each permission adds, in the words of who uses the portal (shown when it is requested). */
+	public const PERMISSION_UNLOCKS = [
+		'SecurityIncident.Read.All'               => 'Incidentes em aberto do Microsoft Defender XDR',
+		'SecurityAlert.Read.All'                  => 'Alertas por produto e técnica do MITRE ATT&CK',
+		'AttackSimulation.Read.All'               => 'Simulações de phishing e quem reincide',
+		'ServiceHealth.Read.All'                  => 'Serviços do Microsoft 365 degradados e avisos em aberto',
+		'SharePointTenantSettings.Read.All'       => 'Links anônimos e compartilhamento externo',
+		'DeviceManagementServiceConfig.Read.All'  => 'Validade do certificado e dos tokens da Apple',
+		'DeviceLocalCredential.ReadBasic.All'     => 'Cobertura do Windows LAPS, sem ler senhas',
+		'OnPremDirectorySynchronization.Read.All' => 'Proteções da sincronização com o AD local',
 	];
 
 	/** Microsoft resource apps used by delegated actions. */
@@ -171,7 +205,30 @@ final class Settings {
 		if ( in_array( 'IdentityRiskyUser.Read.All', $missing, true ) && in_array( 'IdentityRiskEvent.Read.All', $missing, true ) ) {
 			$out[] = 'risk';
 		}
+		// A report is out only when nothing it shows can be read.
+		foreach ( [ 'defender', 'services' ] as $module ) {
+			if ( ! array_diff( self::MODULES[ $module ]['permissions'], $missing ) ) {
+				$out = array_merge( $out, self::MODULES[ $module ]['reports'] );
+			}
+		}
 		return array_values( array_unique( $out ) );
+	}
+
+	/** A permission as the portal presents it: what it reads, what it adds and the module it belongs to. */
+	public static function describe_permission( string $permission ): array {
+		$module = '';
+		foreach ( self::MODULES as $definition ) {
+			if ( in_array( $permission, $definition['permissions'], true ) ) {
+				$module = $definition['label'];
+				break;
+			}
+		}
+		return [
+			'name'    => $permission,
+			'why'     => self::PERMISSION_WHY[ $permission ] ?? '',
+			'unlocks' => self::PERMISSION_UNLOCKS[ $permission ] ?? '',
+			'module'  => '' !== $module ? $module : 'Relatórios principais',
+		];
 	}
 
 	/** Delegated scopes requested for actions (empty when the actions module is off), by resource. */
@@ -180,7 +237,7 @@ final class Settings {
 	}
 
 	/** Reports available with the base permissions (always on). */
-	public const BASE_REPORTS = [ 'overview', 'identity', 'mfa', 'devices', 'devicescore', 'apps', 'app_devices', 'managed_apps', 'intune_assignments', 'app_assignments', 'app_failures', 'ca', 'groups', 'licensing', 'guests', 'domains', 'authpolicies' ];
+	public const BASE_REPORTS = [ 'overview', 'identity', 'mfa', 'devices', 'devicescore', 'apps', 'app_devices', 'managed_apps', 'intune_assignments', 'app_assignments', 'app_failures', 'ca', 'groups', 'licensing', 'guests', 'domains', 'authpolicies', 'posture' ];
 
 	public static function enabled_modules(): array {
 		$m = self::get( 'enabled_modules', array_keys( self::MODULES ) );
@@ -226,6 +283,14 @@ final class Settings {
 		'SecurityEvents.Read.All'                 => 'Microsoft Secure Score e controles de segurança',
 		'DirectoryRecommendations.Read.All'       => 'Ler a pontuação e as recomendações de identidade do tenant no Microsoft Entra',
 		'Reports.Read.All'                        => 'Relatórios de uso e adoção, caixas de correio, OneDrive e SharePoint (tamanho e cotas)',
+		'SecurityIncident.Read.All'               => 'Incidentes do Microsoft Defender XDR: severidade, estado e responsável',
+		'SecurityAlert.Read.All'                  => 'Alertas do Microsoft Defender XDR, por produto e técnica do MITRE ATT&CK',
+		'AttackSimulation.Read.All'               => 'Simulações de ataque do Defender para Office 365 e quem reincide',
+		'ServiceHealth.Read.All'                  => 'Saúde dos serviços do Microsoft 365 e avisos em aberto',
+		'SharePointTenantSettings.Read.All'       => 'Configurações de compartilhamento externo do SharePoint e do OneDrive',
+		'DeviceManagementServiceConfig.Read.All'  => 'Certificado APNs, tokens da Apple e restrições de registro do Intune',
+		'DeviceLocalCredential.ReadBasic.All'     => 'Quais dispositivos têm a senha local guardada pelo Windows LAPS (a senha não é lida)',
+		'OnPremDirectorySynchronization.Read.All' => 'Proteções da sincronização com o Active Directory local',
 		'DeviceManagementManagedDevices.PrivilegedOperations.All' => 'Delegada: ações remotas do Intune (sincronizar, reiniciar, verificação e atualização do Microsoft Defender), executadas com a sua conta e o seu RBAC do Intune',
 		'Exchange.Manage'                         => 'Delegada: ativar ou desativar o arquivo morto, expansão automática e processamento de caixas (Exchange Online), com a sua conta e o seu RBAC do Exchange',
 		'ReportSettings.ReadWrite.All'            => 'Delegada: exibir ou voltar a ocultar os nomes de usuários nos relatórios de uso do Microsoft 365 (configuração do tenant), com a sua conta',

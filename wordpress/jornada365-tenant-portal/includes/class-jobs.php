@@ -59,6 +59,9 @@ final class Jobs {
 			'usage'        => Reports\Usage::class,
 			'mailboxes'    => Reports\Mailboxes::class,
 			'storage'      => Reports\Storage::class,
+			'posture'      => Reports\Posture::class,
+			'defender'     => Reports\Defender::class,
+			'health'       => Reports\Service_Health::class,
 		];
 	}
 
@@ -369,6 +372,16 @@ final class Jobs {
 			}
 			$state  = $result['state'];
 			unset( $result['state'], $saved_state );
+			// What the collection cost, kept across steps and shown with the report. A step that was
+			// interrupted still made its calls.
+			$cost = $state['_telemetry'] ?? [ 'steps' => 0, 'requests' => 0, 'throttled' => 0, 'failed' => 0, 'bytes' => 0, 'graphMs' => 0, 'ms' => 0 ];
+			foreach ( $report->graph_stats() as $key => $value ) {
+				$key          = 'ms' === $key ? 'graphMs' : $key;
+				$cost[ $key ] = (int) ( $cost[ $key ] ?? 0 ) + (int) $value;
+			}
+			$cost['steps']++;
+			$cost['ms']         += (int) round( ( microtime( true ) - $started ) * 1000 );
+			$state['_telemetry'] = $cost;
 			$advanced = $previous_phase !== ( $state['phase'] ?? null ) || (int) ( $state['_pages_read'] ?? 0 ) > $previous_pages || (int) ( $result['progress'] ?? 0 ) > (int) $row['progress'];
 			$retry  = max( 0, (int) ( $state['_retry_at'] ?? 0 ) - time() );
 			$reason = $state['_retry_reason'] ?? 'throttled';
@@ -414,6 +427,7 @@ final class Jobs {
 						'params'       => $params,
 						'warnings'     => array_values( array_unique( $state['_warnings'] ?? [] ) ),
 						'issues'       => array_values( $state['_issues'] ?? [] ),
+						'telemetry'    => $state['_telemetry'] + [ 'pages' => (int) ( $state['_pages_read'] ?? 0 ), 'seconds' => max( 0, time() - (int) strtotime( $row['created_at'] . ' UTC' ) ) ],
 						'stored'       => false,
 					]
 				);
@@ -453,7 +467,7 @@ final class Jobs {
 			if ( $saved && ! empty( $result['done'] ) ) {
 				$rows = $payload['_meta']['rows'] ?? null;
 				Audit::log( 'report_done', $session['tenant_id'], $session['upn'], [ 'report' => $row['job_type'], 'rows' => $rows ] );
-				Telemetry::emit( 'job_done', [ 'report' => $row['job_type'], 'run' => Telemetry::run( $job_id ), 'rows' => $rows, 'seconds' => time() - (int) strtotime( $row['created_at'] . ' UTC' ) ] );
+				Telemetry::emit( 'job_done', [ 'report' => $row['job_type'], 'run' => Telemetry::run( $job_id ), 'rows' => $rows, 'seconds' => time() - (int) strtotime( $row['created_at'] . ' UTC' ), 'requests' => (int) ( $state['_telemetry']['requests'] ?? 0 ), 'throttled' => (int) ( $state['_telemetry']['throttled'] ?? 0 ), 'failed' => (int) ( $state['_telemetry']['failed'] ?? 0 ), 'sources_out' => count( array_filter( (array) ( $payload['sources'] ?? [] ), static fn( $source ) => 'ok' !== ( $source['kind'] ?? 'ok' ) ) ) ] );
 			}
 		} catch ( Graph_Exception $e ) {
 			if ( 'j365_token' !== $e->graph_code() ) {
@@ -479,6 +493,7 @@ final class Jobs {
 			'ms'      => (int) round( ( microtime( true ) - $started ) * 1000 ),
 			'peak_mb' => (int) ceil( memory_get_peak_usage() / MB_IN_BYTES ),
 			'pages'   => (int) ( $state['_pages_read'] ?? 0 ),
+			'requests' => (int) ( $state['_telemetry']['requests'] ?? 0 ),
 		] );
 		if ( ! $row ) {
 			return [ 'job_id' => $job_id, 'status' => 'error', 'progress' => 0, 'total' => 0, 'message' => 'Job expirado.' ];

@@ -475,6 +475,8 @@ final class Rest_Api {
 			'state'      => $c['state'],
 			'missing'    => 'error' === $c['state'] ? [] : $c['missing'],
 			'blocked'    => 'error' === $c['state'] ? [] : Settings::reports_for_permissions( $c['missing'] ),
+			// What each missing permission is for, so that the request for it can say so.
+			'details'    => 'error' === $c['state'] ? [] : array_map( [ Settings::class, 'describe_permission' ], $c['missing'] ),
 			// Per-tenant model: missing permissions are fixed by "Atualizar o aplicativo" (connect flow).
 			'approveUrl' => Settings::per_tenant() ? Spa_Auth::connect_url( $tenant_id ) : add_query_arg( [ 't' => $tenant_id ], Request::route_url( 'consent/start' ) ),
 			'mode'       => Settings::per_tenant() ? 'per_tenant' : 'multi',

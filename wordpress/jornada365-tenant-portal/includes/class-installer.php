@@ -93,6 +93,20 @@ final class Installer {
 				// 2.1.0: new assets and result delivery.
 				Page_Cache::schedule_purge();
 			}
+			if ( $rev < 12 ) {
+				// 3.0.0: the Defender and service health modules are on by default. An installation
+				// that saved its list of modules gets them too; the operator can turn them off.
+				// Tenants already connected keep working and are asked for the new permissions.
+				$saved = get_option( Settings::OPTION, [] );
+				if ( is_array( $saved ) && isset( $saved['enabled_modules'] ) && is_array( $saved['enabled_modules'] ) ) {
+					$modules = array_values( array_unique( array_merge( $saved['enabled_modules'], [ 'defender', 'services' ] ) ) );
+					if ( $modules !== $saved['enabled_modules'] ) {
+						$saved['enabled_modules'] = $modules;
+						update_option( Settings::OPTION, $saved, 'no' );
+					}
+				}
+				Page_Cache::schedule_purge();
+			}
 			update_option( 'j365tp_settings_rev', Settings::REVISION, false );
 		}
 	}

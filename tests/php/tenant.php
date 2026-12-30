@@ -343,6 +343,92 @@ final class Fictional_Tenant {
 		}
 		return $out;
 	}
+	/* ------------------------------------------------------------------ Defender, service health and sign-ins */
+
+	/** Incidents of Microsoft Defender XDR. A filter of the request on the state is obeyed. */
+	private function incidents( string $url ): array {
+		$out = [];
+		foreach ( [
+			[ 'Multi-stage incident involving Initial access & Credential access', 'high', 'active', '', 2 ], [ 'Password spray from an anonymous address', 'high', 'active', 'soc@northwind.example', 0.4 ],
+			[ 'Suspicious inbox forwarding rule', 'medium', 'active', '', 11 ], [ 'Unfamiliar sign-in properties', 'low', 'active', '', 19 ], [ 'Malware prevented on one endpoint', 'informational', 'inProgress', 'soc@northwind.example', 3 ],
+			[ 'Mass download by a single user', 'medium', 'inProgress', 'soc@northwind.example', 44 ], [ 'Phish delivered and removed', 'medium', 'resolved', 'soc@northwind.example', 6 ],
+			[ 'Email reported by user as phish', 'low', 'resolved', 'soc@northwind.example', 9 ], [ 'Old consent investigation', 'high', 'resolved', 'soc@northwind.example', 70 ], [ 'Merged into another incident', 'low', 'redirected', '', 5 ],
+		] as $n => [ $name, $severity, $status, $owner, $age ] ) {
+			$out[] = [
+				'id' => (string) ( 4100 + $n ), 'displayName' => $this->own( $name ), 'severity' => $severity, 'status' => $status, 'assignedTo' => '' === $owner ? null : $owner,
+				'classification' => 'resolved' === $status ? [ 'truePositive', 'falsePositive', 'informationalExpectedActivity' ][ $n % 3 ] : 'unknown', 'determination' => 'resolved' === $status ? 'phishing' : 'unknown',
+				'createdDateTime' => days_ago( $age ), 'lastUpdateDateTime' => days_ago( $age / 3 ), 'incidentWebUrl' => 'https://security.microsoft.com/incidents/' . ( 4100 + $n ) . '?tid=' . $this->tenant,
+			];
+		}
+		if ( preg_match( "/status eq '(\w+)'/", $url, $m ) ) {
+			return array_filter( $out, static fn( $i ) => $i['status'] === $m[1] );
+		}
+		return str_contains( $url, 'createdDateTime ge' ) ? array_filter( $out, static fn( $i ) => strtotime( $i['createdDateTime'] ) > time() - 30 * DAY_IN_SECONDS ) : $out;
+	}
+	private function alerts(): array {
+		$kinds = [
+			[ 'Password spray attack detected', 'high', 'azureAdIdentityProtection', 'CredentialAccess', [ 'T1110.003' ] ], [ 'Suspicious inbox manipulation rule', 'medium', 'microsoftDefenderForCloudApps', 'Persistence', [ 'T1137.005', 'T1114.003' ] ],
+			[ 'Email messages containing malicious URL removed after delivery', 'informational', 'microsoftDefenderForOffice365', 'InitialAccess', [ 'T1566.002' ] ], [ 'Suspicious PowerShell command line', 'medium', 'microsoftDefenderForEndpoint', 'Execution', [ 'T1059.001' ] ],
+			[ 'Unfamiliar sign-in properties', 'low', 'azureAdIdentityProtection', 'InitialAccess', [ 'T1078.004' ] ], [ 'Suspected overpass-the-hash attack', 'high', 'microsoftDefenderForIdentity', 'LateralMovement', [ 'T1550.002' ] ],
+			[ 'Unusual addition of credentials to an OAuth app', 'medium', 'microsoftAppGovernance', 'Persistence', [ 'T1098.001' ] ], [ 'DLP policy match for a document shared externally', 'low', 'dataLossPrevention', 'Exfiltration', [] ],
+		];
+		$out = [];
+		for ( $i = 0; $i < 46; $i++ ) {
+			[ $title, $severity, $source, $category, $techniques ] = $kinds[ ( $i * 3 + intdiv( $i, 5 ) ) % 8 ];
+			$out[] = [
+				'id' => 'da' . guid( "alert $i" ), 'title' => $title, 'severity' => $severity, 'status' => [ 'new', 'inProgress', 'resolved', 'resolved' ][ $i % 4 ], 'serviceSource' => $source, 'category' => $category, 'mitreTechniques' => $techniques,
+				'createdDateTime' => days_ago( ( $i * 7 % 29 ) + 0.3 ), 'incidentId' => (string) ( 4100 + $i % 9 ), 'alertWebUrl' => 'https://security.microsoft.com/alerts/da' . guid( "alert $i" ) . '?tid=' . $this->tenant,
+			];
+		}
+		return $out;
+	}
+	private function simulations(): array {
+		$s = fn( int $n, string $name, string $status, string $technique, ?float $launched, ?float $done ) => [ 'id' => guid( "simulation $n" ), 'displayName' => $this->own( $name ), 'status' => $status, 'attackTechnique' => $technique, 'attackType' => 'social', 'launchDateTime' => null === $launched ? null : days_ago( $launched ), 'completionDateTime' => null === $done ? null : days_ago( $done ) ];
+		return [ $s( 0, 'Quarterly credential harvest', 'succeeded', 'credentialHarvesting', 41, 34 ), $s( 1, 'Invoice attachment', 'succeeded', 'attachmentMalware', 210, 200 ), $s( 2, 'QR code pilot', 'draft', 'linkInAttachment', null, null ) ];
+	}
+	private function offenders(): array {
+		return array_map( fn( int $n ) => [ 'repeatOffenceCount' => 5 - $n % 3, 'attackSimulationUser' => [ 'userId' => $this->users[ $n ]['id'], 'displayName' => $this->users[ $n ]['displayName'], 'email' => $this->users[ $n ]['mail'] ] ], [ 14, 22, 31 ] );
+	}
+	/** Failed sign-ins of the week. Two addresses try one password against many accounts; the rest is people mistyping. */
+	private function sign_ins( string $url ): array {
+		$out   = [];
+		$event = function ( int $n, int $user, string $address, string $country, int $code, string $app ) use ( &$out ): void {
+			$u     = $this->users[ $user % $this->members ];
+			$out[] = [ 'id' => guid( "sign-in $code $n" ), 'createdDateTime' => days_ago( ( $n * 5 % 13 ) / 2 + 0.1 ), 'userId' => $u['id'], 'userPrincipalName' => $u['userPrincipalName'], 'ipAddress' => $address, 'appDisplayName' => $app, 'clientAppUsed' => 'Browser', 'location' => [ 'city' => null, 'countryOrRegion' => $country ], 'status' => [ 'errorCode' => $code, 'failureReason' => 'x' ] ];
+		};
+		if ( str_contains( $url, 'errorCode eq 50053' ) ) {
+			foreach ( [ 3, 3, 3, 17, 17, 40 ] as $n => $user ) {
+				$event( $n, $user, '198.51.100.23', 'NL', 50053, 'Office 365 Exchange Online' );
+			}
+			return $out;
+		}
+		for ( $n = 0; $n < 38; $n++ ) {
+			$event( $n, $n, '198.51.100.23', 'NL', 50126, 'Office 365 Exchange Online' );
+		}
+		for ( $n = 0; $n < 26; $n++ ) {
+			$event( 100 + $n, $n % 13, '198.51.100.77', 'RO', 50126, 'Azure Active Directory PowerShell' );
+		}
+		for ( $n = 0; $n < 31; $n++ ) {
+			$event( 200 + $n, 20 + $n % 9, '203.0.113.' . ( 40 + $n % 9 ), 'BR', 50126, [ 'Microsoft Teams', 'Office 365 SharePoint Online', 'One Outlook Web' ][ $n % 3 ] );
+		}
+		return $out;
+	}
+	private static function services(): array {
+		$out = [];
+		foreach ( [ 'Exchange Online' => 'serviceDegradation', 'Microsoft Teams' => 'serviceOperational', 'SharePoint Online' => 'serviceOperational', 'OneDrive for Business' => 'serviceOperational', 'Microsoft Intune' => 'extendedRecovery', 'Microsoft Entra' => 'serviceOperational', 'Microsoft Defender XDR' => 'serviceOperational', 'Microsoft Purview' => 'serviceOperational', 'Microsoft 365 apps' => 'serviceOperational', 'Power Platform' => 'serviceOperational', 'Microsoft Copilot (Microsoft 365)' => 'serviceOperational' ] as $service => $status ) {
+			$out[] = [ 'id' => str_replace( ' ', '', $service ), 'service' => $service, 'status' => $status ];
+		}
+		return $out;
+	}
+	private static function service_issues( string $url ): array {
+		$i = static fn( string $id, string $title, string $service, string $feature, string $class, string $status, float $age, bool $resolved ) => [ 'id' => $id, 'title' => $title, 'service' => $service, 'feature' => $feature, 'classification' => $class, 'status' => $status, 'isResolved' => $resolved, 'origin' => 'microsoft', 'startDateTime' => days_ago( $age ), 'endDateTime' => $resolved ? days_ago( $age - 1 ) : null, 'lastModifiedDateTime' => days_ago( $age / 6 ), 'impactDescription' => 'Users may be affected: <b>' . strtolower( $title ) . '</b>.' ];
+		$all = [
+			$i( 'EX1042017', 'Delays when sending email to external recipients', 'Exchange Online', 'E-Mail timely delivery', 'incident', 'serviceDegradation', 0.3, false ), $i( 'IT1039551', 'Device check-in is slower than expected', 'Microsoft Intune', 'Device management', 'advisory', 'extendedRecovery', 2.5, false ),
+			$i( 'MO1038810', 'Usage reports are delayed', 'Microsoft 365 suite', 'Reporting', 'advisory', 'investigating', 6, false ), $i( 'TM1031120', 'Meeting recordings were unavailable', 'Microsoft Teams', 'Meetings', 'incident', 'serviceRestored', 14, true ), $i( 'SP1029876', 'Search results were incomplete', 'SharePoint Online', 'Search', 'advisory', 'postIncidentReviewPublished', 23, true ),
+		];
+		return str_contains( $url, 'isResolved eq false' ) ? array_filter( $all, static fn( $issue ) => ! $issue['isResolved'] ) : $all;
+	}
+
 	private function csv_of( string $report ): string {
 		$gb   = 1073741824;
 		$day  = static fn( float $ago ) => gmdate( 'Y-m-d', (int) ( time() - ( $ago + 2 ) * DAY_IN_SECONDS ) );
@@ -389,7 +475,8 @@ final class Fictional_Tenant {
 			$refused = match ( true ) {
 				str_contains( $url, 'signInActivity' ), str_contains( $path, 'authenticationMethods/userRegistrationDetails' ) => self::no( 403, 'Authentication_RequestFromNonPremiumTenantOrB2CTenant' ),
 				str_contains( $path, 'EligibilitySchedule' ), str_contains( $path, 'AssignmentSchedule' ) => self::no( 400, 'AadPremiumLicenseRequired' ),
-				(bool) preg_match( '#deviceManagement|deviceAppManagement|identityProtection|^/directory/|secureScoreControl|oauth2|conditionalAccess|policies/authorization|appRoleAssignedTo|LicenseErrors#', "$path $url" ) => self::no( 403, 'Forbidden' ),
+				str_contains( $path, '/auditLogs/signIns' ) => self::no( 403, 'Authentication_RequestFromNonPremiumTenantOrB2CTenant' ),
+				(bool) preg_match( '#deviceManagement|deviceAppManagement|identityProtection|^/directory/|secureScoreControl|oauth2|conditionalAccess|policies/authorization|appRoleAssignedTo|LicenseErrors|^/security/(incidents|alerts|attackSimulation)|^/admin/|usersRegisteredByFeature|Simulation#', "$path $url" ) => self::no( 403, 'Forbidden' ),
 				default => null,
 			};
 			if ( $refused ) {
@@ -433,8 +520,8 @@ final class Fictional_Tenant {
 			str_contains( $path, 'EligibilitySchedule' ) => $empty ? [] : $this->eligible_roles(), str_contains( $path, 'roleAssignment' ) => $empty ? [] : $this->active_roles(),
 			'/directoryRoles' === $path => [],
 			str_ends_with( $path, 'conditionalAccess/policies' ) => $empty ? [] : $this->policies(), str_ends_with( $path, 'namedLocations' ) => [ [ 'id' => guid( 'location 0' ), 'displayName' => $this->own( 'Head office' ) ] ],
-			str_ends_with( $path, 'authenticationStrengthPolicies' ) => [ [ 'id' => guid( 'strength' ), 'displayName' => 'Phishing-resistant MFA' ] ], '/directoryRoleTemplates' === $path => array_map( static fn( $id, $name ) => [ 'id' => $id, 'displayName' => $name ], array_keys( self::ROLES ), self::ROLES ),
-			str_ends_with( $path, 'appRoleAssignedTo' ) => $empty || ! str_contains( $path, '00000003-0000-0000-c000' ) ? [] : [ [ 'appRoleId' => 'r1', 'principalId' => guid( 'sp 1' ), 'principalDisplayName' => $this->own( 'Backup 365' ), 'principalType' => 'ServicePrincipal', 'createdDateTime' => days_ago( 50 ) ], [ 'appRoleId' => 'r2', 'principalId' => guid( 'sp 3' ), 'principalDisplayName' => $this->own( 'Payroll Sync' ), 'principalType' => 'ServicePrincipal', 'createdDateTime' => days_ago( 9 ) ], [ 'appRoleId' => 'r3', 'principalId' => guid( 'sp 7' ), 'principalDisplayName' => $this->own( 'build-agent' ), 'principalType' => 'ServicePrincipal', 'createdDateTime' => days_ago( 90 ) ] ],
+			str_ends_with( $path, 'authenticationStrengthPolicies' ) => [ [ 'id' => guid( 'strength' ), 'displayName' => 'Phishing-resistant MFA', 'policyType' => 'custom', 'allowedCombinations' => [ 'fido2', 'windowsHelloForBusiness' ] ] ], '/directoryRoleTemplates' === $path => array_map( static fn( $id, $name ) => [ 'id' => $id, 'displayName' => $name ], array_keys( self::ROLES ), self::ROLES ),
+			str_ends_with( $path, 'appRoleAssignedTo' ) => $empty || ! str_contains( $path, '00000003-0000-0000-c000' ) ? [] : [ [ 'appRoleId' => 'r1', 'principalId' => guid( 'sp 1' ), 'principalDisplayName' => $this->own( 'Backup 365' ), 'principalType' => 'ServicePrincipal', 'createdDateTime' => days_ago( 50 ) ], [ 'appRoleId' => 'r2', 'principalId' => guid( 'sp 3' ), 'principalDisplayName' => $this->own( 'Payroll Sync' ), 'principalType' => 'ServicePrincipal', 'createdDateTime' => days_ago( 9 ) ], [ 'appRoleId' => 'r3', 'principalId' => guid( 'sp 7' ), 'principalDisplayName' => $this->own( 'build-agent' ), 'principalType' => 'ServicePrincipal', 'createdDateTime' => days_ago( 90 ) ], [ 'appRoleId' => 'r4', 'principalId' => guid( 'sp 3' ), 'principalDisplayName' => $this->own( 'Payroll Sync' ), 'principalType' => 'ServicePrincipal', 'createdDateTime' => days_ago( 300 ) ] ],
 			'/servicePrincipals' === $path => $empty ? [] : $this->service_principals(), '/applications' === $path => $empty ? [] : $this->registrations(),
 			str_ends_with( $path, '/federatedIdentityCredentials' ) => [],
 			'/oauth2PermissionGrants' === $path => $empty ? [] : [ [ 'clientId' => guid( 'sp 0' ), 'consentType' => 'AllPrincipals', 'scope' => 'User.Read Directory.Read.All openid profile' ], [ 'clientId' => guid( 'sp 1' ), 'consentType' => 'AllPrincipals', 'scope' => ' Files.Read.All Mail.ReadWrite' ], [ 'clientId' => guid( 'sp 2' ), 'consentType' => 'Principal', 'principalId' => guid( 'user 1' ), 'scope' => 'User.Read' ], [ 'clientId' => guid( 'sp 2' ), 'consentType' => 'Principal', 'principalId' => guid( 'user 2' ), 'scope' => 'User.Read Calendars.Read' ], [ 'clientId' => guid( 'removed app' ), 'consentType' => 'Principal', 'scope' => 'User.Read' ] ],
@@ -442,6 +529,18 @@ final class Fictional_Tenant {
 			'/identityProtection/riskyUsers' === $path => $empty ? [] : $this->risky_users(), '/identityProtection/riskDetections' === $path => $empty ? [] : $this->detections(),
 			'/security/secureScores' === $path => $empty ? [] : $this->secure_scores(), '/security/secureScoreControlProfiles' === $path => $empty ? [] : $this->control_profiles(),
 			str_ends_with( $path, 'tenantSecureScores' ) => $empty ? [] : self::identity_scores(), '/directory/recommendations' === $path => $empty ? [] : self::recommendations(),
+			'/security/incidents' === $path => $empty ? [] : $this->incidents( $url ), '/security/alerts_v2' === $path => $empty ? [] : $this->alerts(),
+			'/security/attackSimulation/simulations' === $path => $empty ? [] : $this->simulations(), str_ends_with( $path, 'getAttackSimulationRepeatOffenders' ) => $empty ? [] : $this->offenders(),
+			'/auditLogs/signIns' === $path => $empty ? [] : $this->sign_ins( $url ),
+			str_ends_with( $path, 'serviceAnnouncement/healthOverviews' ) => self::services(), str_ends_with( $path, 'serviceAnnouncement/issues' ) => $empty ? [] : self::service_issues( $url ),
+			'/deviceAppManagement/vppTokens' === $path => $empty ? [] : [ [ 'id' => guid( 'vpp' ), 'organizationName' => $this->own( 'Northwind Traders' ), 'appleId' => 'apps@' . $this->domain, 'state' => 'valid', 'expirationDateTime' => days_ago( -21.5 ) ] ],
+			'/deviceManagement/depOnboardingSettings' === $path => $empty ? [] : [ [ 'id' => guid( 'dep' ), 'tokenName' => $this->own( 'Apple Business Manager' ), 'appleIdentifier' => 'devices@' . $this->domain, 'tokenExpirationDateTime' => days_ago( -140.5 ) ] ],
+			'/deviceManagement/deviceEnrollmentConfigurations' === $path => [
+				[ '@odata.type' => '#microsoft.graph.deviceEnrollmentLimitConfiguration', 'id' => guid( 'limit' ) . '_DefaultLimit', 'priority' => 0, 'limit' => 5 ],
+				[ '@odata.type' => '#microsoft.graph.deviceEnrollmentPlatformRestrictionsConfiguration', 'id' => guid( 'restriction' ) . '_DefaultPlatformRestrictions', 'priority' => 0, 'windowsRestriction' => [ 'platformBlocked' => false, 'personalDeviceEnrollmentBlocked' => false ], 'iosRestriction' => [ 'platformBlocked' => false, 'personalDeviceEnrollmentBlocked' => true ] ],
+			],
+			'/directory/onPremisesSynchronization' === $path => [ [ 'id' => $this->tenant, 'features' => [ 'passwordSyncEnabled' => true, 'blockSoftMatchEnabled' => false, 'blockCloudObjectTakeoverThroughHardMatchEnabled' => false ] ] ],
+			'/directory/deviceLocalCredentials' === $path => array_map( static fn( $d ) => [ 'id' => $d['deviceId'], 'deviceName' => $d['displayName'], 'lastBackupDateTime' => days_ago( 4 ), 'refreshDateTime' => days_ago( -26 ) ], array_values( array_filter( $this->devices, static fn( $d ) => 'Windows' === $d['operatingSystem'] && 'ServerAd' !== $d['trustType'] && $d['accountEnabled'] ) ) ),
 			default => null,
 		};
 		return null !== $rows ? self::page( $rows ) : $this->single( $path, $id, $args );
@@ -454,7 +553,8 @@ final class Fictional_Tenant {
 		}
 		return match ( true ) {
 			str_contains( $url, "userType eq 'Guest'" ) => count( array_filter( $this->users, static fn( $u ) => 'Guest' === $u['userType'] ) ), str_contains( $url, 'accountEnabled eq false' ) => count( array_filter( $this->users, static fn( $u ) => ! $u['accountEnabled'] ) ),
-			str_starts_with( $path, '/users' ) => count( $this->users ), str_starts_with( $path, '/groups' ) => count( $this->groups ), str_starts_with( $path, '/devices' ) => count( $this->devices ), 'empty' === $this->scenario => 0, str_starts_with( $path, '/applications' ) => count( $this->registrations() ), default => count( $this->apps() ),
+			str_starts_with( $path, '/users' ) => count( $this->users ), str_starts_with( $path, '/groups' ) => count( $this->groups ),
+			str_starts_with( $path, '/devices' ) && str_contains( $url, "operatingSystem eq 'Windows'" ) => count( array_filter( $this->devices, static fn( $d ) => 'Windows' === $d['operatingSystem'] && $d['accountEnabled'] ) ), str_starts_with( $path, '/devices' ) => count( $this->devices ), 'empty' === $this->scenario => 0, str_starts_with( $path, '/applications' ) => count( $this->registrations() ), default => count( $this->apps() ),
 		};
 	}
 
@@ -468,7 +568,18 @@ final class Fictional_Tenant {
 			$baseline = array_column( $this->baselines(), null, 'id' )[ strtolower( $m[1] ) ] ?? null;
 			return ( isset( $m[2] ) ? $baseline[ $m[2] ] ?? null : $baseline ) ?? self::no( 404, 'NotFound' );
 		}
+		if ( preg_match( '#^/servicePrincipals/([0-9a-f-]{36})$#', $path, $m ) ) {
+			return array_column( $this->service_principals(), null, 'id' )[ $m[1] ] ?? self::no( 404, 'Request_ResourceNotFound' );
+		}
+		if ( str_contains( $path, 'usersRegisteredByFeature' ) ) {
+			$members            = count( array_filter( $this->users, static fn( $u ) => 'Member' === $u['userType'] ) );
+			[ $total, $capable ] = str_contains( $path, 'privilegedAdmin' ) ? [ $empty ? 0 : 6, $empty ? 0 : 5 ] : [ $members, (int) floor( $members * 0.82 ) ];
+			return [ 'totalUserCount' => $total, 'userRegistrationFeatureCounts' => [ [ 'feature' => 'ssprRegistered', 'userCount' => (int) floor( $total / 2 ) ], [ 'feature' => 'mfaCapable', 'userCount' => $capable ], [ 'feature' => 'passwordlessCapable', 'userCount' => (int) floor( $capable / 6 ) ] ] ];
+		}
 		return match ( true ) {
+			str_ends_with( $path, 'adminConsentRequestPolicy' ) => [ 'isEnabled' => false, 'notifyReviewers' => false, 'reviewers' => [] ],
+			'/admin/sharepoint/settings' === $path => [ 'sharingCapability' => $empty ? 'disabled' : 'externalUserAndGuestSharing', 'sharingDomainRestrictionMode' => 'none', 'isResharingByExternalUsersEnabled' => ! $empty, 'isLegacyAuthProtocolsEnabled' => false, 'isUnmanagedSyncAppForTenantRestricted' => false, 'idleSessionSignOut' => [ 'isEnabled' => false, 'warnAfterInSeconds' => 0, 'signOutAfterInSeconds' => 0 ] ],
+			str_ends_with( $path, 'applePushNotificationCertificate' ) => $empty ? self::no( 404, 'ResourceNotFound' ) : [ 'id' => guid( 'apns' ), 'appleIdentifier' => 'mdm@' . $this->domain, 'topicIdentifier' => 'com.apple.mgmt.External.' . guid( 'topic' ), 'expirationDateTime' => days_ago( -12.5 ), 'lastModifiedDateTime' => days_ago( 353 ) ],
 			str_ends_with( $path, 'managedDeviceOverview' ) => [ 'enrolledDeviceCount' => $empty ? 0 : count( $this->managed() ) ],
 			str_ends_with( $path, 'AnalyticsOverview' ) => $empty ? [] : self::experience(),
 			str_ends_with( $path, 'getAppsInstallSummaryReport' ) => self::intune_report( [ 'ApplicationId', 'FailedDeviceCount' ], $empty ? [] : [ [ guid( 'catalog 0' ), 3 ], [ guid( 'catalog 1' ), 0 ], [ guid( 'catalog 2' ), 1 ] ], $args ),
@@ -476,8 +587,8 @@ final class Fictional_Tenant {
 			str_ends_with( $path, 'identitySecurityDefaultsEnforcementPolicy' ) => [ 'isEnabled' => 'basic' === $this->scenario ],
 			str_ends_with( $path, 'authenticationMethodsPolicy' ) => [ 'policyVersion' => '1.5', 'authenticationMethodConfigurations' => $empty ? [] : $this->methods() ],
 			str_starts_with( $path, "/applications(appId='" ) => [ 'appId' => APP_ID, 'spa' => [ 'redirectUris' => [ J365TP\Spa_Auth::redirect_uri() ] ], 'passwordCredentials' => $empty ? [] : [ [ 'keyId' => guid( 'secret' ) ] ] ],
-			str_ends_with( $path, 'authorizationPolicy' ) => $empty ? [] : [ 'allowedToSignUpEmailBasedSubscriptions' => true, 'allowedToUseSSPR' => true, 'allowEmailVerifiedUsersToJoinOrganization' => false, 'guestUserRoleId' => '10dae51f-b6af-4016-8d66-8c2a99b929b3', 'blockMsolPowerShell' => false, 'defaultUserRolePermissions' => [ 'allowedToCreateApps' => true, 'allowedToCreateSecurityGroups' => false, 'allowedToReadOtherUsers' => true, 'permissionGrantPoliciesAssigned' => [ 'ManagePermissionGrantsForSelf.microsoft-user-default-low' ] ] ],
-			(bool) preg_match( "#^/servicePrincipals\(appId='([^']+)'\)$#", $path, $m ) => $empty ? self::no( 404, 'Request_ResourceNotFound' ) : [ 'id' => guid( $m[1] ), 'appRoles' => [ [ 'id' => 'r1', 'value' => 'Mail.ReadWrite' ], [ 'id' => 'r2', 'value' => 'User.Read.All' ], [ 'id' => 'r3', 'value' => 'Directory.ReadWrite.All' ] ] ],
+			str_ends_with( $path, 'authorizationPolicy' ) => $empty ? [] : [ 'allowedToSignUpEmailBasedSubscriptions' => true, 'allowedToUseSSPR' => true, 'allowEmailVerifiedUsersToJoinOrganization' => false, 'guestUserRoleId' => '10dae51f-b6af-4016-8d66-8c2a99b929b3', 'allowInvitesFrom' => 'everyone', 'blockMsolPowerShell' => false, 'defaultUserRolePermissions' => [ 'allowedToCreateApps' => true, 'allowedToCreateSecurityGroups' => false, 'allowedToReadOtherUsers' => true, 'permissionGrantPoliciesAssigned' => [ 'ManagePermissionGrantsForSelf.microsoft-user-default-low' ] ] ],
+			(bool) preg_match( "#^/servicePrincipals\(appId='([^']+)'\)$#", $path, $m ) => $empty ? self::no( 404, 'Request_ResourceNotFound' ) : [ 'id' => guid( $m[1] ), 'appRoles' => [ [ 'id' => 'r1', 'value' => 'Mail.ReadWrite' ], [ 'id' => 'r2', 'value' => 'User.Read.All' ], [ 'id' => 'r3', 'value' => 'Directory.ReadWrite.All' ], [ 'id' => 'r4', 'value' => 'RoleManagement.ReadWrite.Directory' ] ] ],
 			default => self::no( 404, 'Request_ResourceNotFound', 'The fictional tenant does not know ' . $path ),
 		};
 	}

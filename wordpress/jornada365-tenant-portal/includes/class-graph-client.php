@@ -19,6 +19,8 @@ final class Graph_Client {
 	private const RETRYABLE_READ_STATUS = [ 408, 429, 500, 502, 503, 504 ];
 	/** Human-readable notes about automatic adaptations (e.g. a property unavailable in v1.0). */
 	private array $notes = [];
+	/** Calls made since the last take_stats(): how many, how many were refused or asked to wait, bytes and time. */
+	private array $stats = [ 'requests' => 0, 'throttled' => 0, 'failed' => 0, 'bytes' => 0, 'ms' => 0 ];
 	/** End of the current job step (microtime). Waits that would run past it are handed back to the job. */
 	private float $deadline = 0.0;
 
@@ -73,6 +75,12 @@ final class Graph_Client {
 	private static function retry_interval( array $headers ): int {
 		$headers = array_change_key_case( $headers, CASE_LOWER );
 		return self::retry_delay( (string) ( $headers['retry-after'] ?? '' ), 2 );
+	}
+
+	public function take_stats(): array {
+		$stats       = $this->stats;
+		$this->stats = array_fill_keys( array_keys( $stats ), 0 );
+		return $stats;
 	}
 
 	public function take_notes(): array {
@@ -236,9 +244,13 @@ final class Graph_Client {
 				$args['body']                    = wp_json_encode( $body );
 			}
 
+			$sent     = microtime( true );
 			$response = wp_remote_request( $this->url( $path ), $args );
+			$this->stats['requests']++;
+			$this->stats['ms'] += (int) round( ( microtime( true ) - $sent ) * 1000 );
 
 			if ( is_wp_error( $response ) ) {
+				$this->stats['failed']++;
 				if ( ! $read ) {
 					throw new Graph_Exception( 'A Microsoft não confirmou o resultado da ação. Verifique o estado antes de repeti-la.', 0, 'action_unconfirmed' );
 				}
@@ -256,6 +268,12 @@ final class Graph_Client {
 
 			$status = (int) wp_remote_retrieve_response_code( $response );
 			$raw    = (string) wp_remote_retrieve_body( $response );
+			$this->stats['bytes'] += strlen( $raw );
+			if ( 429 === $status ) {
+				$this->stats['throttled']++;
+			} elseif ( $status >= 400 ) {
+				$this->stats['failed']++;
+			}
 
 			if ( $status >= 200 && $status < 300 ) {
 				if ( '' === trim( $raw ) && ( ! $read || 204 === $status ) ) {

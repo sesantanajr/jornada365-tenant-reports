@@ -21,7 +21,7 @@ final class App_Security extends Report_Base {
 		. '|\.(readwrite|fullcontrol|manage|accessasuser|privilegedoperations)\.all$'
 		. '|^(rolemanagement|privileged\w+|policy|approleassignment|delegatedpermissiongrant)\.readwrite/';
 	/** Tenants where Microsoft registers its own applications. */
-	private const MICROSOFT = [ 'f8cdef31-a31e-4b4a-93e4-5f571e91255a', '72f988bf-86f1-41af-91ab-2d7cd011db47' ];
+	public const MICROSOFT = [ 'f8cdef31-a31e-4b4a-93e4-5f571e91255a', '72f988bf-86f1-41af-91ab-2d7cd011db47' ];
 	/** APIs whose application permissions are listed. */
 	private const APIS = [
 		'00000003-0000-0000-c000-000000000000' => 'Microsoft Graph',

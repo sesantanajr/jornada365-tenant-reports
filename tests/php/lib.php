@@ -28,7 +28,13 @@ register_shutdown_function( static function (): void {
 		return; // a process that a test started: exit() here would stop the plugin's own shutdown function
 	}
 	ob_end_clean();
-	echo json_encode( $r + [ 'fatal' => error_get_last()['message'] ?? '' ] ), "\n";
+	// A fatal error ends the file in the middle: the tests after it never ran, and that is a failure.
+	$last  = error_get_last();
+	$fatal = $last && ( $last['type'] & ( E_ERROR | E_PARSE | E_CORE_ERROR | E_COMPILE_ERROR | E_USER_ERROR ) ) ? $last['message'] . ' (' . basename( $last['file'] ) . ':' . $last['line'] . ')' : '';
+	if ( '' !== $fatal ) {
+		$r['failed'][] = 'the file stopped: ' . $fatal;
+	}
+	echo json_encode( $r + [ 'fatal' => $fatal ] ), "\n";
 	exit( $r['failed'] ? 1 : 0 );
 } );
 
