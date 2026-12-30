@@ -39,7 +39,7 @@
     appNotification: 'Notificação do Authenticator', appCode: 'Código do Authenticator', appPassword: 'Senha de aplicativo',
     microsoftAuthenticatorPush: 'Microsoft Authenticator (notificação)', microsoftAuthenticatorPasswordless: 'Microsoft Authenticator (sem senha)',
     softwareOneTimePasscode: 'Código OATH de software', softwareOneTimePassCode: 'Código OATH de software', hardwareOneTimePasscode: 'Token OATH de hardware',
-    fido2: 'Chave de segurança FIDO2', passKeyDeviceBound: 'Chave de acesso (passkey)', passKeyDeviceBoundAuthenticator: 'Passkey no Microsoft Authenticator', passKeyDeviceBoundWindowsHello: 'Passkey no Windows Hello', passKeySynced: 'Passkey sincronizada',
+    fido2: 'Chave de segurança FIDO2', fido2SecurityKey: 'Chave de segurança FIDO2', passKeyDeviceBound: 'Chave de acesso (passkey)', passKeyDeviceBoundAuthenticator: 'Passkey no Microsoft Authenticator', passKeyDeviceBoundWindowsHello: 'Passkey no Windows Hello', passKeySynced: 'Passkey sincronizada',
     windowsHelloForBusiness: 'Windows Hello para Empresas', macOsSecureEnclaveKey: 'Platform SSO (macOS)', temporaryAccessPass: 'Temporary Access Pass',
     sms: 'SMS', voiceMobile: 'Chamada para o celular', voiceAlternateMobile: 'Chamada para celular alternativo', voiceOffice: 'Chamada para telefone comercial',
     push: 'Notificação do Authenticator', oath: 'Código OATH', none: 'Nenhum', externalAuthenticationMethod: 'Método externo (EAM)',
@@ -48,6 +48,32 @@
     HardwareOath: 'Tokens OATH de hardware', Voice: 'Chamada de voz', Email: 'Código por e-mail (OTP)', X509Certificate: 'Autenticação baseada em certificado', QRCodePin: 'Código QR + PIN',
   };
   const methodName = (id) => (id && Object.prototype.hasOwnProperty.call(METHOD, id) ? METHOD[id] : id);
+
+  /* Codes of the invitations and of Identity Protection, in words. An unknown code is shown as it comes. */
+  const WORDS = {
+    invitation: { Accepted: 'Aceito', PendingAcceptance: 'Pendente' },
+    level: { high: 'Alto', medium: 'Médio', low: 'Baixo', hidden: 'Oculto (requer Entra ID P2)', none: 'Nenhum' },
+    risk: { atRisk: 'Em risco', confirmedCompromised: 'Comprometimento confirmado', confirmedSafe: 'Confirmado como seguro', remediated: 'Corrigido', dismissed: 'Descartado', none: 'Nenhum' },
+    detail: {
+      none: 'Sem ação registrada', hidden: 'Oculto (requer Entra ID P2)', adminGeneratedTemporaryPassword: 'Senha temporária gerada pelo administrador', userPerformedSecuredPasswordChange: 'Senha alterada com segurança pelo usuário',
+      userPerformedSecuredPasswordReset: 'Senha redefinida com segurança pelo usuário', userChangedPasswordOnPremises: 'Senha alterada no Active Directory', adminConfirmedSigninSafe: 'Login confirmado como seguro pelo administrador',
+      aiConfirmedSigninSafe: 'Login considerado seguro pela Microsoft', userPassedMFADrivenByRiskBasedPolicy: 'MFA concluído por exigência da política de risco', adminDismissedAllRiskForUser: 'Risco descartado pelo administrador',
+      adminDismissedRiskForSignIn: 'Risco do login descartado pelo administrador', adminConfirmedSigninCompromised: 'Login confirmado como comprometido pelo administrador', adminConfirmedUserCompromised: 'Conta confirmada como comprometida pelo administrador',
+      adminConfirmedAccountSafe: 'Conta confirmada como segura pelo administrador', m365DAdminDismissedDetection: 'Detecção descartada no Microsoft Defender XDR',
+    },
+    detection: {
+      adminConfirmedUserCompromised: 'Conta confirmada como comprometida pelo administrador', anomalousToken: 'Token anômalo', anomalousUserActivity: 'Atividade anômala do usuário', anonymizedIPAddress: 'Endereço IP anônimo',
+      generic: 'Risco adicional (detalhes com Entra ID P2)', impossibleTravel: 'Viagem impossível', investigationsThreatIntelligence: 'Inteligência contra ameaças do Microsoft Entra', suspiciousSendingPatterns: 'Padrões de envio suspeitos',
+      leakedCredentials: 'Credenciais vazadas', maliciousIPAddress: 'Endereço IP mal-intencionado', malwareInfectedIPAddress: 'Endereço IP vinculado a malware', mcasSuspiciousInboxManipulationRules: 'Regras suspeitas na caixa de entrada',
+      newCountry: 'Novo país', passwordSpray: 'Pulverização de senhas', riskyIPAddress: 'Endereço IP arriscado', suspiciousAPITraffic: 'Tráfego de API suspeito', suspiciousBrowser: 'Navegador suspeito',
+      suspiciousInboxForwarding: 'Encaminhamento suspeito de e-mails', suspiciousIPAddress: 'Endereço IP suspeito', tokenIssuerAnomaly: 'Anomalia do emissor do token', unfamiliarFeatures: 'Propriedades de login desconhecidas', unlikelyTravel: 'Viagem atípica',
+    },
+    timing: { realtime: 'Em tempo real', nearRealtime: 'Quase em tempo real', offline: 'Offline', notDefined: '' },
+  };
+  const word = (kind, code) => t((Object.prototype.hasOwnProperty.call(WORDS[kind], code || '') ? WORDS[kind][code] : code) || '—');
+  const LEVELS = ['none', 'hidden', 'low', 'medium', 'high'];
+  /** A column that shows, searches and exports the word of a code. */
+  const wordColumn = (key, label, kind, tone, more) => Object.assign({ key, label, render: (r) => (tone ? badge(raw(word(kind, r[key])), tone(r)) : raw(word(kind, r[key]))), export: (r) => word(kind, r[key]), sortValue: kind === 'level' ? (r) => LEVELS.indexOf(r[key]) : (r) => word(kind, r[key]) }, more);
 
   /* Job runner: renew the same job after network interruptions. The result stays on the server until
      this tab confirms that it arrived. */
@@ -221,7 +247,7 @@
   }
   const textOf = (v) => (v instanceof Node ? v.textContent.trim() : t(String(v ?? '')));
   // Directory names and identifiers belong to the tenant, even when they match a UI translation.
-  const verbatimColumn = (key) => /^(?:id|upn|mail|name|displayName|company|department|jobTitle|domain|owner|ownerUpn|user|primaryUser|publisher|manufacturer|model|serial|url|ip|notes|policy|setting|instance|description|app_name|appName|groupName|category|enrollmentProfile|via|client|app|from|rule|deviceFilter|(?:include|exclude)(?:Users|Groups|Apps)|locations(?:Inc|Exc)|.*Id)$/.test(key || '');
+  const verbatimColumn = (key) => /^(?:id|upn|mail|name|displayName|company|department|jobTitle|domain|owner|ownerUpn|user|primaryUser|publisher|manufacturer|model|serial|url|ip|notes|policy|setting|instance|description|app_name|appName|groupName|targetName|category|enrollmentProfile|via|client|app|from|rule|deviceFilter|(?:include|exclude)(?:Users|Groups|Apps)|locations(?:Inc|Exc)|.*Id)$/.test(key || '');
   const cellText = (key, v) => (verbatimColumn(key) ? String(v) : t(String(v)));
   /** Value as it goes to a cell: numbers stay numbers, ISO dates become Excel dates, the rest translated text. */
   function cellOf(v, key) {
@@ -3272,8 +3298,8 @@
   views.guests = () => reportPanel('guests', {}, 'Colaboração externa (convidados)', (p) => {
     const s = p.summary, box = h('div');
     if (!p._meta.premium) for (const r of p.rows) r.siaUnknown = true;
-    const table = DataTable({ rows: p.rows, name: 'convidados', onRowClick: (r) => modal(r.displayName || r.upn, kv([['UPN', own(r.upn)], ['E-mail', own(r.mail)], ['Domínio', own(r.domain)], ['Estado', r.state], ['Ativo', yesNo(r.enabled)], ['Criado', fmtDate(r.created)], ['Último login', fmtDate(r.lastSignIn)], ['Dias sem login', daysWithout(r)], ['Empresa', own(r.company)]])), columns: [
-      { key: 'displayName', label: 'Nome' }, { key: 'upn', label: 'UPN' }, { key: 'domain', label: 'Domínio' }, { key: 'state', label: 'Convite', render: (r) => badge(r.state || '—', r.state === 'Accepted' ? 'ok' : r.pending ? 'warn' : '') }, { key: 'enabled', label: 'Ativo', render: (r) => bool(r.enabled) }, { key: 'lastSignIn', label: 'Último login', render: (r) => fmtDate(r.lastSignIn), export: (r) => r.lastSignIn }, { key: 'daysSinceSignIn', label: 'Dias', render: daysWithout }, { key: 'stale', label: 'Obsoleto', render: (r) => r.stale ? badge('Sim', 'danger') : '—' }, { key: 'created', label: 'Criado', render: (r) => fmtDay(r.created), export: (r) => r.created },
+    const table = DataTable({ rows: p.rows, name: 'convidados', onRowClick: (r) => modal(r.displayName || r.upn, kv([['UPN', own(r.upn)], ['E-mail', own(r.mail)], ['Domínio', own(r.domain)], ['Convite', raw(word('invitation', r.state))], ['Ativo', yesNo(r.enabled)], ['Criado', fmtDate(r.created)], ['Último login', fmtDate(r.lastSignIn)], ['Dias sem login', daysWithout(r)], ['Empresa', own(r.company)]])), columns: [
+      { key: 'displayName', label: 'Nome' }, { key: 'upn', label: 'UPN' }, { key: 'domain', label: 'Domínio' }, wordColumn('state', 'Convite', 'invitation', (r) => (r.state === 'Accepted' ? 'ok' : r.pending ? 'warn' : '')), { key: 'enabled', label: 'Ativo', render: (r) => bool(r.enabled) }, { key: 'lastSignIn', label: 'Último login', render: (r) => fmtDate(r.lastSignIn), export: (r) => r.lastSignIn }, { key: 'daysSinceSignIn', label: 'Dias', render: daysWithout }, { key: 'stale', label: 'Obsoleto', render: (r) => r.stale ? badge('Sim', 'danger') : '—' }, { key: 'created', label: 'Criado', render: (r) => fmtDay(r.created), export: (r) => r.created },
       { key: 'mail', label: 'E-mail', exportOnly: true }, { key: 'company', label: 'Empresa', exportOnly: true },
       { key: 'stateChanged', label: 'Convite atualizado em', exportOnly: true, export: (r) => r.stateChanged }, { key: 'id', label: 'Object ID', exportOnly: true },
     ], filters: [{ id: 'pending', label: 'Pendentes', fn: (r) => r.pending }, { id: 'stale', label: 'Obsoletos', fn: (r) => r.stale }, { id: 'disabled', label: 'Desabilitados', fn: (r) => !r.enabled }, { id: 'never', label: 'Nunca logaram', fn: (r) => !!p._meta.premium && r.daysSinceSignIn === null }] });
@@ -3390,13 +3416,13 @@
     if (s.total) box.append(vizRow(vizCard('Nível de risco', donut([['Alto', s.high, null, 'danger'], ['Médio', s.medium, null, 'warn'], ['Baixo', s.low, null, 'info']], { total: s.total, centerLabel: t('usuários'), key: 'level' }))));
     box.append(h('h3', null, 'Usuários em risco'));
     box.append(DataTable({ rows: p.rows, name: 'usuarios-risco', sheet: 'Risco · Usuários', emptyText: s.total === null ? 'A lista de usuários em risco está indisponível.' : 'Nenhum usuário em risco foi retornado.', columns: [
-      { key: 'displayName', label: 'Usuário' }, { key: 'upn', label: 'UPN' }, { key: 'level', label: 'Nível', render: (r) => badge(r.level, { high: 'danger', medium: 'warn', low: 'info' }[r.level] || '') }, { key: 'state', label: 'Estado', render: (r) => badge(r.state, r.state === 'confirmedCompromised' ? 'danger' : 'warn') }, { key: 'detail', label: 'Detalhe' }, { key: 'updated', label: 'Atualizado', render: (r) => fmtDate(r.updated), export: (r) => r.updated },
+      { key: 'displayName', label: 'Usuário' }, { key: 'upn', label: 'UPN' }, wordColumn('level', 'Nível', 'level', (r) => ({ high: 'danger', medium: 'warn', low: 'info' }[r.level] || '')), wordColumn('state', 'Estado', 'risk', (r) => (r.state === 'confirmedCompromised' ? 'danger' : 'warn')), wordColumn('detail', 'Detalhe', 'detail'), { key: 'updated', label: 'Atualizado', render: (r) => fmtDate(r.updated), export: (r) => r.updated },
     ], filters: [{ id: 'high', label: 'Alto', fn: (r) => r.level === 'high' }, { id: 'atrisk', label: 'Em risco', fn: (r) => r.state === 'atRisk' }] }));
     if (p.detections && p.detections.length) {
       box.append(h('h3', { style: 'margin-top:16px' }, 'Detecções dos últimos 30 dias'));
       box.append(DataTable({ rows: p.detections, name: 'deteccoes-risco', sheet: 'Risco · Detecções', pageSize: 25, columns: [
-        { key: 'detected', label: 'Quando', render: (r) => fmtDate(r.detected), export: (r) => r.detected }, { key: 'upn', label: 'Usuário' }, { key: 'type', label: 'Tipo' }, { key: 'level', label: 'Nível', render: (r) => badge(r.level, { high: 'danger', medium: 'warn' }[r.level] || '') }, { key: 'ip', label: 'IP' }, { key: 'location', label: 'Local' }, { key: 'state', label: 'Estado' },
-        { key: 'detectionTiming', label: 'Momento da detecção', exportOnly: true },
+        { key: 'detected', label: 'Quando', render: (r) => fmtDate(r.detected), export: (r) => r.detected }, { key: 'upn', label: 'Usuário' }, wordColumn('type', 'Tipo', 'detection'), wordColumn('level', 'Nível', 'level', (r) => ({ high: 'danger', medium: 'warn' }[r.level] || '')), { key: 'ip', label: 'IP' }, { key: 'location', label: 'Local' }, wordColumn('state', 'Estado', 'risk'),
+        wordColumn('detectionTiming', 'Momento da detecção', 'timing', null, { exportOnly: true }),
       ] }));
     }
     return box;
@@ -4738,7 +4764,8 @@
       h('button', { class: 'btn primary', type: 'submit', disabled: !can.manageApps }, 'Adicionar'));
     if (!can.manageApps) form.querySelectorAll('input,select').forEach((el) => { el.disabled = true; });
     const rulesOut = h('div', { style: 'margin-top:12px' });
-    rulesPanel.append(can.manageApps ? null : note('Somente Global Administrator, Intune Administrator ou Security Administrator (atribuição ativa) podem homologar aplicativos.'), form, rulesOut);
+    if (!can.manageApps) rulesPanel.append(note('Somente Global Administrator, Intune Administrator ou Security Administrator (atribuição ativa) podem homologar aplicativos.'));
+    rulesPanel.append(form, rulesOut);
     async function loadRules() {
       rulesOut.innerHTML = ''; rulesOut.append(skeleton(3));
       try {

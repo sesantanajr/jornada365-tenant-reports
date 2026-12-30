@@ -56,10 +56,16 @@ final class Mfa extends Report_Base {
 		];
 	}
 
+	/** Names some tenants still receive in the system-preferred method → the documented ones. */
+	private const SAME_METHOD = [
+		'phoneappnotification' => 'push', 'phoneappotp' => 'oath', 'sms' => 'sms', 'onewaysms' => 'sms', 'twowayvoicemobile' => 'voiceMobile',
+		'twowayvoicealternatemobile' => 'voiceAlternateMobile', 'twowayvoiceoffice' => 'voiceOffice', 'fido2' => 'fido2', 'windowshelloforbusiness' => 'windowsHelloForBusiness',
+	];
+
 	private static function effective_default( array $r ): string {
 		$system = array_values( array_filter( (array) ( $r['systemPreferredAuthenticationMethods'] ?? [] ), fn( $m ) => $m && 'none' !== $m ) );
 		if ( ! empty( $r['isSystemPreferredAuthenticationMethodEnabled'] ) && $system ) {
-			return (string) $system[0];
+			return self::SAME_METHOD[ strtolower( (string) $system[0] ) ] ?? (string) $system[0];
 		}
 		$user = (string) ( $r['userPreferredMethodForSecondaryAuthentication'] ?? '' );
 		return 'none' === $user ? '' : $user;

@@ -61,10 +61,15 @@ function server(folder) {
     if (/\/result$/.test(route)) return answer(200, ready.get(route.split('/')[1]));
     if (/\/discard$/.test(route)) return answer(200, { discarded: true });
     if (/^audit\b/.test(route)) return answer(200, audit());
+    if (/^jobs\b/.test(route)) return answer(200, { jobs: [] });
+    if (/^allowlist\b/.test(route)) return answer(200, { rules: [{ id: 1, app_name: '7-Zip', publisher: 'Igor Pavlov', platform: 'windows', match_type: 'contains', notes: '', created_by: 'you', created_at: '2026-12-01 10:00:00' }] });
+    if (/^tenant\/logo\b/.test(route)) return answer(200, { source: 'none', url: '' });
+    if (/^tenant\/identity-score-history\b/.test(route)) return answer(200, { enabled: false, months: 0 });
+    if (/^actions\b/.test(route)) return answer(200, { scope: 'roles', caps: {} });
     return answer(404, { code: 'rest_no_route', message: 'unexpected: ' + route });
   };
 }
-const REPORT_VIEWS = ['overview', 'identity', 'inactive', 'mfa', 'guests', 'privileged', 'risk', 'devices', 'devicescore', 'apps', 'managed_apps', 'ca', 'authpolicies', 'appsec', 'securescore', 'identityscore', 'licensing', 'usage', 'mailboxes', 'storage', 'storage:sharepoint', 'audit', 'sync', 'groups', 'domains'];
+const REPORT_VIEWS = ['overview', 'identity', 'inactive', 'mfa', 'guests', 'privileged', 'risk', 'devices', 'devicescore', 'apps', 'managed_apps', 'ca', 'authpolicies', 'appsec', 'securescore', 'identityscore', 'licensing', 'usage', 'mailboxes', 'storage', 'storage:sharepoint', 'audit', 'sync', 'groups', 'domains', 'intune_assignments', 'activity', 'settings'];
 async function show(portal, view) {
   const [name, tab] = view.split(':');
   portal.App.params.storageTab = tab || 'onedrive';

@@ -355,7 +355,7 @@ final class Admin_Ui {
 			<h1>Diagnóstico</h1>
 			<table class="widefat striped" style="max-width:900px">
 				<?php foreach ( $checks as [ $label, $ok, $detail ] ) : ?>
-					<tr><td><?php echo esc_html( $label ); ?></td><td><?php echo null === $ok ? '—' : ( $ok ? '✅' : '❌' ); ?></td><td><code><?php echo esc_html( (string) $detail ); ?></code></td></tr>
+					<tr><td><?php echo esc_html( $label ); ?></td><td><?php echo null === $ok ? '—' : ( $ok ? '✅' : '❌' ); ?></td><td><code><?php echo esc_html( '' !== (string) $detail ? (string) $detail : ( $ok ? 'ok' : 'ausente' ) ); ?></code></td></tr>
 				<?php endforeach; ?>
 				<tr><td><?php echo Settings::per_tenant() ? 'Microsoft (descoberta de tenant, JWKS e Graph)' : 'Token de aplicativo (client credentials)'; ?></td><td><?php echo null === $graph_ok ? '—' : ( $graph_ok ? '✅' : '❌' ); ?></td><td><code><?php echo esc_html( $graph_msg ); ?></code></td></tr>
 			</table>
