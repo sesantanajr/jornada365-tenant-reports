@@ -8,6 +8,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 /** Is the server ready for the portal? Each check says what it found and what to do about it. */
 final class Health {
 
+	/** Last day of security fixes: https://www.php.net/supported-versions.php */
+	private const PHP_SECURITY_END = [ '8.1' => '2025-12-31', '8.2' => '2026-12-31', '8.3' => '2027-12-31', '8.4' => '2028-12-31', '8.5' => '2029-12-31', '8.6' => '2030-12-31' ];
+
 	/** Extensions the portal uses, and what for. */
 	private const EXTENSIONS = [ 'sodium' => 'criptografia das sessões', 'openssl' => 'validação do login da Microsoft', 'zlib' => 'compressão dos relatórios', 'mbstring' => 'textos com acentos', 'curl' => 'consultas à Microsoft', 'gd' => 'logotipos' ];
 
@@ -54,8 +57,18 @@ final class Health {
 	}
 
 	private static function php(): array {
-		$supported = version_compare( PHP_VERSION, '8.2', '>=' );
-		return [ 'Versão do PHP', $supported ? 'good' : 'warning', PHP_VERSION, 'O PHP 8.1 não recebe mais correções de segurança. Mude para uma versão mantida no painel da hospedagem.' ];
+		return self::php_support( PHP_VERSION, time() );
+	}
+
+	/** Warns two months before the version stops receiving security fixes. */
+	public static function php_support( string $version, int $now ): array {
+		$branch = implode( '.', array_slice( explode( '.', $version ), 0, 2 ) );
+		$end    = self::PHP_SECURITY_END[ $branch ] ?? '';
+		if ( '' === $end || $now < strtotime( $end . ' UTC' ) - 60 * DAY_IN_SECONDS ) {
+			return [ 'Versão do PHP', 'good', $version ];
+		}
+		$date = implode( '/', array_reverse( explode( '-', $end ) ) );
+		return [ 'Versão do PHP', 'warning', $version, 'O PHP ' . $branch . ( $now > strtotime( $end . ' 23:59:59 UTC' ) ? ' não recebe correções de segurança desde ' : ' recebe correções de segurança só até ' ) . $date . '. Mude para uma versão mais nova no painel da hospedagem.' ];
 	}
 
 	private static function extensions(): array {

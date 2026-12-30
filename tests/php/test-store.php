@@ -30,6 +30,14 @@ test( 'reports are summed up by type, the ones with failures first', function ()
 	same( [ 4, 1, 1 ], [ Evidence::status( 7 )['reports']['runs'] - 20, Evidence::status( 7 )['reports']['crash'], Evidence::status( 7 )['reports']['abandoned'] ] );
 } );
 
+test( 'a version of PHP is good only while it receives security fixes', function () {
+	$state = static fn( string $version, string $day ): string => Health::php_support( $version, (int) strtotime( $day . ' UTC' ) )[1];
+	same( [ 'good', 'warning', 'warning', 'warning' ], [ $state( '8.2.10', '2026-06-01' ), $state( '8.2.10', '2026-12-30' ), $state( '8.2.10', '2027-01-02' ), $state( '8.1.34', '2026-12-30' ) ] );
+	same( [ 'good', 'good', 'good' ], [ $state( '8.3.38', '2026-12-30' ), $state( '8.5.14', '2027-01-02' ), $state( '9.0.1', '2032-01-01' ) ], 'a version newer than this list' );
+	ok( str_contains( Health::php_support( '8.2.10', (int) strtotime( '2026-12-30 UTC' ) )[3], 'até 31/12/2026' ) );
+	ok( str_contains( Health::php_support( '8.2.10', (int) strtotime( '2027-01-02 UTC' ) )[3], 'desde 31/12/2026' ) );
+} );
+
 test( 'old records are deleted', function () {
 	global $wpdb;
 	clean();

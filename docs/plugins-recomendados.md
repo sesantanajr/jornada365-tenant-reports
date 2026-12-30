@@ -37,7 +37,7 @@ Conferido em 29/12/2026, com WordPress 7.1.
 
 ## Além dos plugins
 
-- **PHP:** 8.2 ou superior, `memory_limit` de 512M e `max_execution_time` de 60 segundos ou mais.
+- **PHP:** 8.3 ou superior, `memory_limit` de 512M e `max_execution_time` de 60 segundos ou mais.
 - **Tarefas automáticas:** se o site recebe poucas visitas, crie no painel da hospedagem uma tarefa a cada 15 minutos que abra `/wp-cron.php?doing_wp_cron`.
 - **Cloudflare:** ative **Always Use HTTPS** e não crie regras de cache para o endereço do portal. Para o servidor MCP, veja [Cloudflare no guia do MCP](mcp.md#cloudflare).
 
