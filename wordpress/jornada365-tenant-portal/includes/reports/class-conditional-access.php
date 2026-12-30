@@ -33,6 +33,10 @@ final class Conditional_Access extends Report_Base {
 		'all'                 => 'Todos os usuários',
 		'none'                => 'Nenhum',
 		'guestsorexternalusers' => 'Convidados ou usuários externos',
+	];
+
+	private const WELL_KNOWN_LOCATIONS = [
+		'all'                 => 'Todos os locais',
 		'alltrusted'          => 'Todos os locais confiáveis',
 		'allcompliantnetwork' => 'Rede compatível (Global Secure Access)',
 	];
@@ -197,7 +201,7 @@ final class Conditional_Access extends Report_Base {
 
 	public function finalize( array $state, array $params ): array {
 		$rows    = [];
-		$summary = [ 'total' => 0, 'enabled' => 0, 'reportOnly' => 0, 'disabled' => 0, 'requireMfa' => 0, 'authStrength' => 0, 'blockLegacy' => 0, 'requireCompliant' => 0, 'noExclusions' => 0 ];
+		$summary = [ 'total' => 0, 'enabled' => 0, 'reportOnly' => 0, 'disabled' => 0, 'requireMfa' => 0, 'authStrength' => 0, 'requireCompliant' => 0, 'noExclusions' => 0 ];
 
 		foreach ( $state['policies'] as $p ) {
 			$c  = $p['conditions'] ?? [];
@@ -271,7 +275,8 @@ final class Conditional_Access extends Report_Base {
 			$summary['total']++;
 			$summary[ [ 'enabled' => 'enabled', 'disabled' => 'disabled', 'enabledForReportingButNotEnforced' => 'reportOnly' ][ $st ] ?? 'disabled' ]++;
 			if ( 'enabled' === $st ) {
-				if ( in_array( 'mfa', $built_in, true ) ) {
+				// A custom strength can accept a single factor; Microsoft says which ones satisfy MFA.
+				if ( in_array( 'mfa', $built_in, true ) || ( $strength && 'none' !== ( $g['authenticationStrength']['requirementsSatisfied'] ?? 'mfa' ) ) ) {
 					$summary['requireMfa']++;
 				}
 				if ( $strength ) {
@@ -280,11 +285,7 @@ final class Conditional_Access extends Report_Base {
 				if ( in_array( 'compliantDevice', $built_in, true ) ) {
 					$summary['requireCompliant']++;
 				}
-				$cat = (array) ( $c['clientAppTypes'] ?? [] );
-				if ( in_array( 'block', $built_in, true ) && ( in_array( 'exchangeActiveSync', $cat, true ) || in_array( 'other', $cat, true ) ) ) {
-					$summary['blockLegacy']++;
-				}
-				if ( empty( $row['excludeUsers'] ) && empty( $row['excludeGroups'] ) && empty( $row['excludeRoles'] ) ) {
+				if ( empty( $row['excludeUsers'] ) && empty( $row['excludeGroups'] ) && empty( $row['excludeRoles'] ) && '' === $row['excludeGuests'] ) {
 					$summary['noExclusions']++;
 				}
 			}
@@ -308,7 +309,7 @@ final class Conditional_Access extends Report_Base {
 	}
 
 	private function locations( array $ids, array $state ): array {
-		return array_map( fn( $id ) => self::WELL_KNOWN_PRINCIPALS[ strtolower( $id ) ] ?? ( $state['locations'][ strtolower( $id ) ] ?? ( 'all' === strtolower( $id ) ? 'Todos os locais' : $id ) ), $ids );
+		return array_map( fn( $id ) => self::WELL_KNOWN_LOCATIONS[ strtolower( $id ) ] ?? ( $state['locations'][ strtolower( $id ) ] ?? $id ), $ids );
 	}
 
 	private function guests( ?array $g ): string {

@@ -63,6 +63,7 @@ final class Overview extends Report_Base {
 		$requests[] = [ 'id' => 'intune', 'method' => 'GET', 'url' => '/deviceManagement/managedDeviceOverview' ];
 		$requests[] = [ 'id' => 'skus', 'method' => 'GET', 'url' => '/subscribedSkus?$select=skuId,skuPartNumber,consumedUnits,prepaidUnits,capabilityStatus,appliesTo' ];
 		$requests[] = [ 'id' => 'subscriptions', 'method' => 'GET', 'url' => '/directory/subscriptions' ];
+		$requests[] = [ 'id' => 'defaults', 'method' => 'GET', 'url' => '/policies/identitySecurityDefaultsEnforcementPolicy?$select=isEnabled' ];
 
 		$res = $this->fetch_batch( $state, '_overview_batch', $requests );
 		$checked = gmdate( 'c' );
@@ -98,6 +99,10 @@ final class Overview extends Report_Base {
 		} elseif ( 'unavailable' === $ca_status ) {
 			$this->source_error( $state, 'Acesso Condicional', $ca );
 		}
+
+		// Without policies in force this decides whether anything asks for MFA. Optional: null is "unknown".
+		$defaults                = 200 === ( $res['defaults']['status'] ?? 0 ) ? ( $res['defaults']['body']['isEnabled'] ?? null ) : null;
+		$out['securityDefaults'] = is_bool( $defaults ) ? $defaults : null;
 
 		$it = $res['intune'] ?? [];
 		$devices = Graph_Client::entity( $it['body'] ?? null );

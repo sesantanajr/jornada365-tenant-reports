@@ -184,6 +184,32 @@ test( 'legacy authentication: the same answer in both reports, and security defa
 	same( null, report( Auth_Policies::class )['legacyAuth'] ?? null, 'not known' );
 } );
 
+test( 'conditional access: names of the locations and MFA required by an authentication strength', function () {
+	$policy = static fn( string $name, array $grant, array $more = [] ) => [
+		'id' => guid( $name ), 'displayName' => $name, 'state' => 'enabled', 'createdDateTime' => days_ago( 9 ),
+		'conditions' => $more + [ 'users' => [ 'includeUsers' => [ 'All' ] ], 'applications' => [ 'includeApplications' => [ 'All' ] ], 'clientAppTypes' => [ 'all' ], 'locations' => [ 'includeLocations' => [ 'All' ], 'excludeLocations' => [ 'AllTrusted' ] ] ],
+		'grantControls' => [ 'operator' => 'OR' ] + $grant,
+	];
+	graph( [ 'conditionalAccess/policies' => [ 'value' => [
+		$policy( 'strong', [ 'builtInControls' => [], 'authenticationStrength' => [ 'id' => guid( 's' ), 'displayName' => 'Phishing-resistant MFA', 'requirementsSatisfied' => 'mfa' ] ] ),
+		$policy( 'password', [ 'builtInControls' => [], 'authenticationStrength' => [ 'id' => guid( 'p' ), 'displayName' => 'Password only', 'requirementsSatisfied' => 'none' ] ] ),
+		$policy( 'classic', [ 'builtInControls' => [ 'mfa' ] ] ),
+		$policy( 'guests out', [ 'builtInControls' => [ 'mfa' ] ], [ 'users' => [ 'includeUsers' => [ 'All' ], 'excludeGuestsOrExternalUsers' => [ 'guestOrExternalUserTypes' => 'b2bCollaborationGuest' ] ] ] ),
+	] ], '/v1.0/' => [ 'value' => [] ], '/beta/' => [ 'value' => [] ] ] );
+	$r    = report( Conditional_Access::class );
+	$rows = by( $r['rows'], 'name' );
+	same( [ [ 'Todos os locais' ], 1 ], [ $rows['strong']['locationsInc'], count( $rows['strong']['locationsExc'] ) ], '"All" in a location is not "all users"' );
+	same( [ 3, 2, 3 ], [ $r['summary']['requireMfa'], $r['summary']['authStrength'], $r['summary']['noExclusions'] ] );
+} );
+
+test( 'overview: security defaults protect an organization without policies', function () {
+	$policy = static fn( $answer ) => [ '/organization' => [ 'value' => [ [ 'id' => TENANT, 'displayName' => 'Contoso' ] ] ], 'identitySecurityDefaultsEnforcementPolicy' => $answer, '$count' => http( 200, '0' ), '/v1.0/' => [ 'value' => [] ], '/beta/' => [ 'value' => [] ] ];
+	foreach ( [ [ [ 'isEnabled' => true ], true ], [ [ 'isEnabled' => false ], false ], [ http( 403, [ 'error' => [ 'code' => 'Forbidden' ] ] ), null ] ] as [ $answer, $expected ] ) {
+		graph( $policy( $answer ) );
+		same( $expected, report( Overview::class )['securityDefaults'] );
+	}
+} );
+
 test( 'applications: certificates counted once and Microsoft\'s own apps left out', function () {
 	$soon  = days_ago( -10 );
 	$cert  = static fn( string $usage ) => [ 'customKeyIdentifier' => 'AbC=', 'displayName' => 'CN=SAML', 'endDateTime' => $soon, 'keyId' => guid( $usage ), 'usage' => $usage, 'type' => 'AsymmetricX509Cert' ];
@@ -277,7 +303,7 @@ test( 'overview: a refusal from Intune does not end the page', function () {
 	same( [ 'Contoso', 42, null ], [ $r['org']['name'], $r['counts']['users'], $r['counts']['intuneDevices'] ] );
 	same( [ [ 'SPE_E3', 'paid' ], [ 'STREAM', 'free' ], [ 'SPE_E5', 'trial' ] ], array_map( static fn( $l ) => [ $l['part'], $l['kind'] ], $r['licenses'] ) );
 	same( [ [ 'Microsoft 365 E5', true, 7 ] ], array_map( static fn( $x ) => [ $x['name'], $x['trial'], $x['days'] ], $r['renewals'] ), 'what ends in the next 30 days' );
-	ok( count( $GLOBALS['calls'] ) <= 13, 'one organization request and one batch' );
+	ok( count( $GLOBALS['calls'] ) <= 14, 'one organization request and one batch' );
 } );
 
 /** Answers a usage report the way Microsoft does: a redirect to a CSV file. */
