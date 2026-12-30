@@ -2,6 +2,10 @@
 
 O plugin de diagnóstico e o servidor MCP usam o número de versão do portal: os três são publicados juntos, no mesmo lançamento.
 
+## 3.0.3
+
+- Publicação compatível com o portal 3.0.3. O diagnóstico e o servidor MCP continuam opcionais e somente leitura.
+
 ## 3.0.2
 
 - O diagnóstico reconhece Segurança de IA, Uso do Copilot e Alterações no Entra. Os endereços de diagnóstico mantêm os nomes dos recursos e descartam parâmetros e identificadores.

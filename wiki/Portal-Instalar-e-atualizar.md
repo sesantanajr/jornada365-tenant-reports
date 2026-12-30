@@ -31,6 +31,13 @@ Depois disso, cada empresa conecta o próprio tenant pelo portal. Veja [Conectar
 
 Nos dois casos, configurações, tenants conectados e auditoria são mantidos.
 
+### Depois de atualizar para a 3.0.3
+
+1. Confirme a versão em **Plugins**. Se a atualização automática estiver ativa, aguarde o ciclo do WordPress. O ZIP já inclui a busca e o motor de análise. Não instale Node.js, Rust ou um segundo plugin para usar esses recursos.
+2. Abra o portal em uma janela privada. Confira a identidade da empresa, o campo de e-mail e a busca por “Intune”. Em caso de estilos antigos, reveja o cache da página e dos arquivos estáticos do domínio.
+3. Após entrar, abra a visão geral e use a verificação dos relatórios. A 3.0.3 mantém as permissões da versão anterior. Se a organização não habilitou a leitura de identidades de agentes, essa parte permanece limitada.
+4. Para validar uma política adicional de segurança do servidor, confira se o navegador pode carregar o módulo local do painel. A ordenação de tabelas continua em JavaScript se o módulo não estiver disponível. Mantenha as restrições da página pública.
+
 ### Depois de atualizar para a 3.0.2
 
 1. Antes da troca, guarde o instalador anterior e uma cópia restaurável do banco e dos arquivos do site. O ZIP contém o motor compilado. O servidor precisa de PHP, sem novos serviços.

@@ -20,12 +20,23 @@ final class Copilot extends Report_Base {
 
 	/** Blank columns, a missing period and a real zero are different. */
 	private static function counts( array $row, string $prefix ): array {
-		$count = static function ( $value ): ?int {
-			if ( ! is_string( $value ) && ! is_int( $value ) ) {
+		$invalid = false;
+		$count = static function ( $value ) use ( &$invalid ): ?int {
+			if ( null === $value || ( is_string( $value ) && '' === trim( $value ) ) ) {
 				return null;
 			}
-			$value = filter_var( trim( (string) $value ), FILTER_VALIDATE_INT, [ 'options' => [ 'min_range' => 0 ] ] );
-			return false === $value ? null : $value;
+			if ( ! is_string( $value ) && ! is_int( $value ) ) {
+				$invalid = true;
+				return null;
+			}
+			// A padded decimal CSV field is still a count. Do not coerce negatives or malformed cells to zero.
+			$digits = trim( (string) $value );
+			$number = ctype_digit( $digits ) ? filter_var( ltrim( $digits, '0' ) ?: '0', FILTER_VALIDATE_INT ) : false;
+			if ( false === $number ) {
+				$invalid = true;
+				return null;
+			}
+			return $number;
 		};
 		$enabled = $count( $row[ $prefix . 'enabledusers' ] ?? null );
 		$active  = $count( $row[ $prefix . 'activeusers' ] ?? null );
@@ -33,7 +44,7 @@ final class Copilot extends Report_Base {
 		return [
 			'enabled' => $enabled, 'active' => $active, 'inactive' => $valid ? $enabled - $active : null,
 			'rate' => $valid && $enabled ? round( 100 * $active / $enabled, 1 ) : null,
-		];
+		] + ( $invalid ? [ 'invalid' => true ] : [] );
 	}
 
 	public function step( array $state, array $params, float $deadline ): array {

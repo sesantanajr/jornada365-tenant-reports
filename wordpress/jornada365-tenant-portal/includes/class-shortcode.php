@@ -40,7 +40,7 @@ final class Shortcode {
 	 * @return string[] Paths under assets/js, without the extension.
 	 */
 	public static function scripts( bool $signed_in ): array {
-		$scripts = array_merge( self::SIGN_IN_SCRIPTS, [ 'landing' ] );
+		$scripts = array_merge( self::SIGN_IN_SCRIPTS, [ 'finder', 'landing' ] );
 		if ( $signed_in ) {
 			foreach ( self::VIEWS as $view ) {
 				$scripts[] = 'views/' . $view;
@@ -79,7 +79,7 @@ final class Shortcode {
 		if ( ! self::is_portal_request() ) {
 			return $template;
 		}
-		self::security_headers();
+		self::security_headers( (bool) Session::current() );
 		I18n::current(); // resolve (and persist ?lang=) before any output
 		return J365TP_DIR . 'templates/app.php';
 	}
@@ -95,16 +95,22 @@ final class Shortcode {
 	 * Strict headers for the standalone app. Only same-origin XHR; scripts only from this site and the
 	 * inline config (nonce) — the Excel engine is the plugin's own file (assets/js/xlsx.js), no CDN.
 	 */
-	public static function security_headers(): void {
+	public static function security_headers( bool $workspace = false ): void {
 		if ( headers_sent() ) {
 			return;
 		}
-		$n = self::csp_nonce();
-		header( "Content-Security-Policy: default-src 'self'; script-src 'self' 'nonce-{$n}' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://login.microsoftonline.com; font-src 'self' data:; frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://login.microsoftonline.com; object-src 'none'" );
+		header( 'Content-Security-Policy: ' . self::policy( $workspace ) );
 		header( 'X-Frame-Options: DENY' );
 		header( 'X-Content-Type-Options: nosniff' );
-		header( 'Referrer-Policy: strict-origin-when-cross-origin' );
+		header( 'Referrer-Policy: no-referrer' );
 		header( 'Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()' );
+	}
+
+	/** Only the signed-in report workspace executes the local analysis engine. */
+	public static function policy( bool $workspace ): string {
+		$n    = self::csp_nonce();
+		$wasm = $workspace ? " 'wasm-unsafe-eval'" : '';
+		return "default-src 'self'; script-src 'self' 'nonce-{$n}'{$wasm}; script-src-attr 'none'; frame-src 'none'; worker-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://login.microsoftonline.com; font-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://login.microsoftonline.com; object-src 'none'";
 	}
 
 	/** The versioned address of a dictionary: the same one core.js asks for when the language changes in place. */

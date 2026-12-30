@@ -4,7 +4,7 @@
 
 [**Abrir o portal**](https://tenant.jornada365.cloud/) · [Português do Brasil](#português-do-brasil) · [English](#english) · [Wiki](https://github.com/sesantanajr/jornada365-tenant-reports/wiki) · [WordPress ZIP](https://github.com/sesantanajr/jornada365-tenant-reports/releases/latest/download/jornada365-tenant-portal.zip) · [Releases](https://github.com/sesantanajr/jornada365-tenant-reports/releases)
 
-**3.0.2** · Microsoft 365, Entra ID, Intune, Defender XDR & Copilot
+**3.0.3** · Microsoft 365, Entra ID, Intune, Defender XDR & Copilot
 
 Review access, licensing, device compliance and AI permissions in a single portal. Use the free hosted service or deploy the WordPress plugin on your own domain. Each organization connects its own Entra directory. All screenshots use a fictional organization.
 
@@ -16,13 +16,15 @@ Confira quem tem acesso, quais licenças estão em uso e quais aplicativos receb
 
 ## English
 
+**New in 3.0.3** · The redesigned [overview](docs/assets/overview-en.webp) links directly to the reports that need attention. Check application permissions, distinguish missing Copilot metrics from zero activity and compare the rate and volume of failed Entra changes.
+
 ### Security and AI
 
 - **[AI security](docs/assets/aigov-en.webp)** groups delegated and application permissions on Microsoft Graph. Review grants, sharing settings and optional Entra agent identities. A grant alone cannot establish actual use.
 - **[Copilot usage](docs/assets/copilot-en.webp)** compares active and enabled users across 28 days. The overall count comes from Microsoft because individual apps overlap.
 - **[Changes in Entra](docs/assets/changes-en.webp)** groups seven UTC calendar days of directory audit events by day, operation, category and outcome. No actor or target details are kept in this report.
 
-The new [sign-in page](docs/assets/public-entry-en.webp) lets visitors search the available reports and explore sample figures before signing in. Large numeric tables can use Rust and WebAssembly locally. [Performance measurements](docs/desempenho.md) · [Release details](docs/avaliacao-3.0.2.md)
+The new [sign-in page](docs/assets/public-entry-en.webp) lets visitors search the available reports and explore sample figures before signing in. A TypeScript search module recognizes common abbreviations. Rust and WebAssembly can sort large numeric and ISO date columns locally. [Performance measurements](docs/desempenho.md) · [Release details](docs/avaliacao-3.0.3.md)
 
 ### Use the free portal
 
@@ -70,7 +72,7 @@ People with an accepted Microsoft Entra role sign in with full access. For anyon
 
 ### New permissions are asked inside the portal
 
-Version 3.0.2 keeps existing permissions by default. Only the optional Entra agent identity module adds `AgentIdentity.Read.All` for administrator review. Version 3.0.0 reads eight more signals than the versions before it, all read-only. The app that already exists in a connected tenant does not change by itself. After sign-in, a dialog lists each new permission and what it unlocks. An administrator selects **Apply now**; anyone else sees who can apply and can copy a link for that person. Until then, everything that worked keeps working, and nobody is stopped at sign-in. [Every permission and its purpose](https://github.com/sesantanajr/jornada365-tenant-reports/wiki/Permissoes)
+Version 3.0.3 keeps existing permissions by default. Only the optional Entra agent identity module adds `AgentIdentity.Read.All` for administrator review. Version 3.0.0 reads eight more signals than the versions before it, all read-only. The app that already exists in a connected tenant does not change by itself. After sign-in, a dialog lists each new permission and what it unlocks. An administrator selects **Apply now**; anyone else sees who can apply and can copy a link for that person. Until then, everything that worked keeps working, and nobody is stopped at sign-in. [Every permission and its purpose](https://github.com/sesantanajr/jornada365-tenant-reports/wiki/Permissoes)
 
 ![Example of the permissions requested for the enabled modules, what each one unlocks and the Apply now button.](docs/assets/permissions-en.webp)
 
@@ -129,10 +131,11 @@ Two optional pieces for whoever hosts the portal live in [`diagnostics/`](diagno
 | Folder | What it holds |
 | --- | --- |
 | `wordpress/jornada365-tenant-portal/` | The portal: the WordPress plugin people install |
+| `frontend/` | TypeScript search module for the public catalog and the workspace menu |
 | `engine/` | The analysis engine, in Rust, compiled to the `.wasm` file inside the plugin |
 | `diagnostics/` | The diagnostics plugin and the MCP server |
 | `wiki/` | The pages of the [wiki](https://github.com/sesantanajr/jornada365-tenant-reports/wiki), published from here |
-| `tests/`, `scripts/`, `docs/` | Tests, build scripts, guides and the assessments behind versions [3.0.2](docs/avaliacao-3.0.2.md), [3.0.1](docs/avaliacao-3.0.1.md) and [3.0.0](docs/avaliacao-3.0.md) |
+| `tests/`, `scripts/`, `docs/` | Tests, build scripts, guides and the assessments behind versions [3.0.3](docs/avaliacao-3.0.3.md), [3.0.2](docs/avaliacao-3.0.2.md), [3.0.1](docs/avaliacao-3.0.1.md) and [3.0.0](docs/avaliacao-3.0.md) |
 
 ### Host and customize it for your company
 
@@ -150,6 +153,9 @@ The bundled Fluent icons have an MIT notice, and the fonts have SIL Open Font Li
 
 ## Português do Brasil
 
+**Novidades da 3.0.3** · A [visão geral](docs/assets/overview-pt-br.webp) leva direto aos pontos que precisam de atenção. Revise acessos de aplicativos, diferencie dados ausentes de atividade zero no Copilot e compare volume e taxa de falhas no Entra. A busca em TypeScript entende siglas e o motor Rust ordena também colunas de datas ISO.
+
+
 **O portal está disponível gratuitamente para todos em [tenant.jornada365.cloud](https://tenant.jornada365.cloud/).** Use o serviço para analisar o Microsoft 365, o Microsoft Entra ID, o Intune e o Microsoft Defender XDR da sua organização, e para ver o tenant como um invasor e um defensor veriam. [Guia completo na wiki](https://github.com/sesantanajr/jornada365-tenant-reports/wiki) Se a empresa precisar de domínio, identidade visual ou login próprios, pode modificar este plugin WordPress de código aberto e implantá-lo na hospedagem da empresa, inclusive em hospedagem compartilhada.
 
 ### Segurança e IA
@@ -160,7 +166,7 @@ The bundled Fluent icons have an MIT notice, and the fonts have SIL Open Font Li
 | Há licenças de Copilot sem atividade? | **Uso do Copilot** | Compare habilitados e ativos em 28 dias. O mesmo usuário pode aparecer em vários aplicativos. |
 | Quais operações falharam no diretório? | **Alterações no Entra** | Confira os sete dias em UTC por categoria e resultado. Para identificar um evento, consulte a auditoria do Entra. |
 
-[Guia de leitura e limites das fontes](https://github.com/sesantanajr/jornada365-tenant-reports/wiki/Seguranca-e-IA) · [O que mudou na 3.0.2](docs/avaliacao-3.0.2.md) · [Desempenho do motor Rust](docs/desempenho.md)
+[Guia de leitura e limites das fontes](https://github.com/sesantanajr/jornada365-tenant-reports/wiki/Seguranca-e-IA) · [O que mudou na 3.0.3](docs/avaliacao-3.0.3.md) · [Desempenho do motor Rust](docs/desempenho.md)
 
 ![Entrada com busca de relatórios e prévia interativa com dados fictícios](docs/assets/public-entry-pt-br.webp)
 
@@ -210,7 +216,7 @@ Quem tem uma função aceita no Microsoft Entra entra com acesso completo. Para 
 
 ### Novas permissões são pedidas dentro do portal
 
-A versão 3.0.2 mantém as permissões padrão. Somente o módulo opcional de identidades de agentes acrescenta `AgentIdentity.Read.All` para análise do administrador. A versão 3.0.0 lê oito sinais a mais que as anteriores, todos somente leitura. O aplicativo que já existe em um tenant conectado não muda sozinho. Depois da entrada, uma janela lista cada permissão nova e o que ela libera. Um administrador seleciona **Aplicar agora**. As outras pessoas veem quem pode aplicar e copiam um link para essa pessoa. Até lá, tudo o que funcionava continua funcionando, e ninguém é barrado na entrada. [Todas as permissões e para que servem](https://github.com/sesantanajr/jornada365-tenant-reports/wiki/Permissoes)
+A versão 3.0.3 mantém as permissões padrão. Somente o módulo opcional de identidades de agentes acrescenta `AgentIdentity.Read.All` para análise do administrador. A versão 3.0.0 lê oito sinais a mais que as anteriores, todos somente leitura. O aplicativo que já existe em um tenant conectado não muda sozinho. Depois da entrada, uma janela lista cada permissão nova e o que ela libera. Um administrador seleciona **Aplicar agora**. As outras pessoas veem quem pode aplicar e copiam um link para essa pessoa. Até lá, tudo o que funcionava continua funcionando, e ninguém é barrado na entrada. [Todas as permissões e para que servem](https://github.com/sesantanajr/jornada365-tenant-reports/wiki/Permissoes)
 
 ![Janela que lista as permissões dos módulos habilitados por módulo, o que cada uma libera e o botão Aplicar agora.](docs/assets/permissions-pt-br.webp)
 
@@ -269,10 +275,11 @@ Duas peças opcionais para quem hospeda o portal ficam em [`diagnostics/`](diagn
 | Pasta | O que guarda |
 | --- | --- |
 | `wordpress/jornada365-tenant-portal/` | O portal: o plugin de WordPress que as pessoas instalam |
+| `frontend/` | Busca em TypeScript para o catálogo e o menu do portal |
 | `engine/` | O motor de análise, em Rust, compilado para o arquivo `.wasm` que vai dentro do plugin |
 | `diagnostics/` | O plugin de diagnóstico e o servidor MCP |
 | `wiki/` | As páginas da [wiki](https://github.com/sesantanajr/jornada365-tenant-reports/wiki), publicadas a partir daqui |
-| `tests/`, `scripts/`, `docs/` | Testes, scripts de compilação, guias e as avaliações que levaram às versões [3.0.2](docs/avaliacao-3.0.2.md), [3.0.1](docs/avaliacao-3.0.1.md) e [3.0.0](docs/avaliacao-3.0.md) |
+| `tests/`, `scripts/`, `docs/` | Testes, scripts de compilação, guias e as avaliações que levaram às versões [3.0.3](docs/avaliacao-3.0.3.md), [3.0.2](docs/avaliacao-3.0.2.md), [3.0.1](docs/avaliacao-3.0.1.md) e [3.0.0](docs/avaliacao-3.0.md) |
 
 ### Hospedar e personalizar para sua empresa
 

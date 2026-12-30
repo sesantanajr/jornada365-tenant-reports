@@ -4,7 +4,7 @@ Tags: microsoft 365, entra id, intune, microsoft graph, reports
 Requires at least: 6.4
 Tested up to: 7.2
 Requires PHP: 8.1
-Stable tag: 3.0.2
+Stable tag: 3.0.3
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
 
@@ -27,6 +27,21 @@ Soluções com a conta de quem clica (permissões delegadas, RBAC da Microsoft):
 O login usa o Microsoft Entra ID. Ao entrar, a organização fornece sua identidade à Microsoft e aprova as permissões do aplicativo do seu diretório. Ao gerar um relatório, o WordPress envia a consulta ao Microsoft Graph com a credencial delegada do usuário. Os dados consultados dependem do relatório escolhido. As ações de Intune e Exchange enviam à Microsoft a operação e os recursos selecionados quando o usuário a confirma. O catálogo de nomes de licenças pode consultar periodicamente a lista pública da Microsoft. Consulte a [política de privacidade da Microsoft](https://privacy.microsoft.com/pt-br/privacystatement) e os [termos dos produtos](https://www.microsoft.com/licensing/terms/).
 
 == Changelog ==
+= 3.0.3 =
+**Portal e relatórios**
+
+* Nova entrada com prévia separada do acesso à conta. O catálogo tem filtros por área e compartilha a busca local em TypeScript com o menu do portal.
+* A visão geral destaca licenças e pontos de atenção. Segurança e IA apresenta prioridades de revisão, cobertura por produto no Copilot e distribuição de falhas no Entra.
+* Rust e WebAssembly 1.2.0 também ordenam datas ISO em tabelas grandes. O navegador continua usando JavaScript quando necessário.
+* O portal carrega os estilos dos relatórios somente após a entrada, restringe o envio das credenciais de Exchange e permite esquecer a última conta no navegador.
+* Não há novas permissões, serviços de servidor ou plugins obrigatórios. [Guia da versão](https://github.com/sesantanajr/jornada365-tenant-reports/wiki/Portal-Instalar-e-atualizar).
+
+**Portal and reports**
+
+* New public home, interactive examples, profile-aware search, executive overview and clearer AI, Copilot and Entra reports.
+* Faster local ISO date sorting with Rust and WebAssembly 1.2.0. JavaScript remains available. Report styles load only in the signed-in workspace.
+* Exchange credentials are restricted to mailbox actions. No additional consent, server runtime or companion plugin required.
+
 = 3.0.2 =
 **Segurança e IA**
 

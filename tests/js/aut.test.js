@@ -97,6 +97,10 @@ test('a page whose token another tab replaced takes the new one and repeats the 
   const { J } = boot({ scripts: ['core'], config: { nonce: 'old', person: 'p-1' }, fetch: async (url, init) => {
     asked.push(path(url));
     if (path(url) === 'auth/state') {
+      assert.equal(init.mode, 'same-origin');
+      assert.equal(init.redirect, 'error');
+      assert.equal(init.referrerPolicy, 'same-origin');
+      assert.equal(init.referrer, location.origin + '/');
       await wait(5);
       return answer(200, { ok: true, nonce: 'new', person: 'p-1', logoutUrl: 'https://portal.example/j365/auth/logout/?k=new' });
     }
@@ -196,6 +200,11 @@ test('tokens that are not of the account of the session are deleted, never sent'
   sessionStorage.setItem(KEY, JSON.stringify(tokens()));
   assert.equal(A.active(), true);
   assert.deepEqual(await A.headers(), { 'X-J365-Graph': ACCESS });
+  const cached = tokens();
+  cached.tokens.exo = { at: 'test-exo', exp: Date.now() + 36e5 };
+  sessionStorage.setItem(KEY, JSON.stringify(cached));
+  assert.deepEqual(await A.headers(false), { 'X-J365-Graph': ACCESS }, 'a report never receives the Exchange token');
+  assert.deepEqual(await A.headers(true), { 'X-J365-Graph': ACCESS, 'X-J365-Exo': 'test-exo' });
   sessionStorage.setItem(KEY, JSON.stringify(tokens({ account: { upn: 'ANA@Contoso.example', oid: 'o-1' } })));
   assert.equal(A.active(), true, 'the same person, written another way');
   for (const other of [{ tid: OTHER }, { account: { upn: 'bia@contoso.example', oid: 'o-2' } }]) {
@@ -499,6 +508,47 @@ test('the title of the tab names the screen, in the language of the page', async
   dom.document.title = 'Portal';
 });
 
+test('a visitor can clear local account hints, including saved tenant mappings, without contacting the server', () => {
+  const { root } = boot({ scripts: ['core', 'auth', 'landing'], config: PER_TENANT });
+  localStorage.setItem(MEM, JSON.stringify({ email: 'previous@contoso.example', tenants: { [TENANT]: { clientId: CLIENT } } }));
+  globalThis.J365Landing.render(root, '');
+  assert.equal(root.querySelector('.si-form input').value, 'previous@contoso.example');
+  root.querySelector('.forget-hint').click();
+  assert.equal(root.querySelector('.si-form input').value, '');
+  assert.equal(root.querySelector('.forget-hint'), null);
+  assert.equal(localStorage.getItem(MEM), null);
+  localStorage.setItem(MEM, JSON.stringify('malformed'));
+  assert.deepEqual(globalThis.J365Auth.memory(), { tenants: {} });
+  localStorage.removeItem(MEM);
+});
+
+test('typed search respects the configured catalogue and intersects area and phrase filters', () => {
+  const { root, Event } = boot({ scripts: ['core', 'auth', 'finder', 'landing'], config: { ...PER_TENANT, modules: [] } });
+  globalThis.J365Landing.render(root, '');
+  const input = root.querySelector('.catalog-search input');
+  const find = q => { input.value = q; input.dispatchEvent(new Event('input')); };
+  const visible = () => root.querySelectorAll('.bento .tile').filter(item => !item.hidden).map(item => item.id);
+  const buttons = root.querySelectorAll('.catalog-scopes button');
+  buttons[1].click();
+  find('Agentes AI');
+  assert.deepEqual(visible(), ['report-aigov']);
+  find('XDR');
+  assert.deepEqual(visible(), [], 'the disabled Defender module is never added to the catalog');
+  find('intune');
+  assert.deepEqual(visible(), []);
+  root.querySelector('.catalog-reset').click();
+  assert.equal(buttons[0].getAttribute('aria-pressed'), 'true');
+  find('intune');
+  assert.ok(visible().includes('report-phone_laptop'));
+  find('IA');
+  assert.deepEqual(visible(), ['report-aigov']);
+  buttons[2].click();
+  root.querySelector('.entry-topics a').click();
+  assert.equal(input.value, '');
+  assert.ok(visible().includes('report-aigov'));
+  delete globalThis.J365Finder;
+});
+
 test('the public home shows the reports this portal has, and its links lead to them', () => {
   const MODULES = ['device_compliance', 'privileged', 'appsec', 'securescore', 'identityscore', 'usage', 'defender', 'services', 'actions'];
   const shown = (modules, lang = 'pt-BR') => {
@@ -584,6 +634,10 @@ test('the sign-in form takes what the portal finds an organization by, and remem
   globalThis.__assigned = '';
   const asked = [];
   const { root } = boot({ scripts: ['core', 'auth', 'landing'], config: PER_TENANT, fetch: async (url, init) => {
+    assert.equal(init.mode, 'same-origin');
+    assert.equal(init.redirect, 'error');
+    assert.equal(init.referrerPolicy, 'same-origin');
+    assert.equal(init.referrer, location.origin + '/');
     asked.push([path(url), JSON.parse(init.body)]);
     return path(url) === 'auth/resolve' ? answer(200, { ok: true, connected: true, tenantId: TENANT, clientId: CLIENT, loginHint: '' }) : answer(200, { ok: true, nonce: 'n-1' });
   } });

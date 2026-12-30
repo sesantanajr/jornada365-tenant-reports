@@ -27,11 +27,11 @@ $j365_thumb   = $j365_page_id ? get_post_thumbnail_id( $j365_page_id ) : 0;
 $j365_image   = $j365_thumb ? wp_get_attachment_image_src( $j365_thumb, 'full' ) : false;
 $j365_alt     = $j365_image ? trim( (string) get_post_meta( $j365_thumb, '_wp_attachment_image_alt', true ) ) : '';
 if ( ! $j365_image ) {
-	$j365_image = [ J365TP_URL . 'assets/img/portal-share.jpg', 1200, 627 ];
+	$j365_image = [ add_query_arg( 'ver', $j365_ver, J365TP_URL . 'assets/img/portal-share.jpg' ), 1200, 627 ];
 }
 $j365_css     = add_query_arg( 'ver', $j365_ver, J365TP_URL . 'assets/css/portal.css' );
 $j365_desc    = I18n::t( 'Conecte o tenant Microsoft 365 da sua organização e gere relatórios de identidade, MFA, dispositivos, Acesso Condicional, licenças, segurança de aplicativos e uso — somente leitura, via Microsoft Graph.' );
-$j365_icon    = Brand::favicon_url() ?: ( 'data:image/svg+xml,' . rawurlencode( '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#50d8f8"/><stop offset="1" stop-color="#0068b8"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#g)"/><path d="M20 44h24a9 9 0 0 0 1-17.9A12 12 0 0 0 22 25a9.5 9.5 0 0 0-2 19z" fill="#fff"/></svg>' ) );
+$j365_icon    = Brand::favicon_url() ?: J365TP_URL . 'assets/img/tenant.svg';
 $j365_theme   = isset( $_COOKIE['j365_theme'] ) && in_array( $_COOKIE['j365_theme'], [ 'light', 'dark' ], true ) ? (string) $_COOKIE['j365_theme'] : '';
 // The public home and the portal wait for the texts of their language (J.whenReady), so the page reads
 // them from the file the browser keeps instead of carrying them in every answer.
@@ -66,7 +66,12 @@ $j365_dict    = Shortcode::late_dictionary( true );
 <?php endif; ?>
 <link rel="stylesheet" href="<?php echo esc_url( $j365_css ); ?>">
 <?php if ( $j365_session ) : ?>
-<link rel="stylesheet" href="<?php echo esc_url( add_query_arg( 'ver', $j365_ver, J365TP_URL . 'assets/css/intelligence.css' ) ); ?>">
+<?php foreach ( [ 'workspace', 'intelligence', 'overview' ] as $j365_sheet ) : ?>
+<link rel="stylesheet" href="<?php echo esc_url( add_query_arg( 'ver', $j365_ver, J365TP_URL . 'assets/css/' . $j365_sheet . '.css' ) ); ?>">
+<?php endforeach; ?>
+<?php else : ?>
+<link rel="preload" as="image" href="<?php echo esc_url( J365TP_URL . 'assets/img/strata-1984.webp' ); ?>" media="(min-width: 901px)">
+<link rel="preload" as="image" href="<?php echo esc_url( J365TP_URL . 'assets/img/strata-900.webp' ); ?>" media="(max-width: 900px)">
 <?php endif; ?>
 <script nonce="<?php echo esc_attr( $j365_nonce ); ?>">(function(d){try{var m=d.cookie.match(/(?:^|; )j365_theme=(light|dark)/);d.documentElement.dataset.theme=m&&m[1]==='dark'?'dark':'light';}catch(e){}})(document);window.J365TP = <?php echo Shortcode::config_json( $j365_dict ); // phpcs:ignore WordPress.Security.EscapeOutput -- JSON with HEX flags ?>;</script>
 <?php foreach ( Shortcode::scripts( (bool) $j365_session ) as $j365_js ) : ?>

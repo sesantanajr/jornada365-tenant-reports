@@ -63,14 +63,16 @@
     ]);
 
     // Highlights computed from the overview itself (no extra Graph calls).
+    // Name the destination of each action. A profile without that report still sees the finding.
     const notes = [];
+    const note = (tone, text, label, open) => notes.push({ tone, text, act: open ? [label, open] : null });
     const paid = licenses.filter(l => seatKind(l) && overviewNumber(l.consumed) && overviewNumber(l.enabled));
     const syncTime = o.adSync && o.adLastSync ? new Date(o.adLastSync).getTime() : NaN;
     const hrs = Number.isFinite(syncTime) ? Math.max(0, Math.floor((Date.now() - syncTime) / 3600000)) : null;
     if (o.adSync) {
-      if (hrs === null) notes.push(['warn', t('Sincronização com o AD habilitada, mas sem data da última sincronização.')]);
-      else if (hrs >= 24) notes.push(['danger', t('Última sincronização do AD (Entra Connect / Cloud Sync) há {n} horas — verifique o servidor de sincronização.', { n: num(hrs) })]);
-      else if (hrs >= 3) notes.push(['warn', t('Última sincronização do AD registrada há {n} horas. Confira o horário esperado no seu ambiente.', { n: num(hrs) })]);
+      if (hrs === null) note('warn', t('Sincronização com o AD habilitada, mas sem data da última sincronização.'), 'Saúde dos serviços', go('health'));
+      else if (hrs >= 24) note('danger', t('Última sincronização do AD (Entra Connect / Cloud Sync) há {n} horas — verifique o servidor de sincronização.', { n: num(hrs) }), 'Saúde dos serviços', go('health'));
+      else if (hrs >= 3) note('warn', t('Última sincronização do AD registrada há {n} horas. Confira o horário esperado no seu ambiente.', { n: num(hrs) }), 'Saúde dos serviços', go('health'));
     }
     const over = paid.filter((l) => l.consumed > l.enabled);
     const full = paid.filter((l) => l.enabled > 0 && l.consumed <= l.enabled && l.consumed / l.enabled >= 0.95);
@@ -83,24 +85,32 @@
     ].filter(Boolean) : [];
     if (strange.length) {
       const update = window.J365Landing?.openConnect && App.me.user?.can?.updateTenantApp;
-      notes.push(['danger', t('O aplicativo do portal neste tenant tem itens que o portal não criou ({s}). Com eles, outra pessoa pode pedir acesso em nome do aplicativo. A atualização do aplicativo remove esses itens.', { s: strange.join('; ') }),
-        update ? () => window.J365Landing.openConnect({ tenantId: App.me.tenant.id, update: true }) : go('appsec'), update ? 'Atualizar o aplicativo' : null]);
+      note('danger', t('O aplicativo do portal neste tenant tem itens que o portal não criou ({s}). Com eles, outra pessoa pode pedir acesso em nome do aplicativo. A atualização do aplicativo remove esses itens.', { s: strange.join('; ') }),
+        update ? 'Atualizar o aplicativo' : 'Apps e consentimentos', update ? () => window.J365Landing.openConnect({ tenantId: App.me.tenant.id, update: true }) : go('appsec'));
     }
-    if (over.length) notes.push(['danger', t('Revise os produtos com mais atribuições que licenças habilitadas ({n}).', { n: over.length }), go('licensing')]);
-    if (full.length) notes.push(['warn', t('Revise os produtos com pelo menos 95% das licenças atribuídas ({n}).', { n: full.length }), go('licensing')]);
-    if (idle.length) notes.push(['warn', t('{n} licença(s) paga(s) sem nenhum usuário atribuído.', { n: idle.length }), go('licensing')]);
+    if (over.length) note('danger', t('Revise os produtos com mais atribuições que licenças habilitadas ({n}).', { n: over.length }), 'Excedidas', go('licensing', 'over'));
+    if (full.length) note('warn', t('Revise os produtos com pelo menos 95% das licenças atribuídas ({n}).', { n: full.length }), 'Quase esgotadas (≥ 95%)', go('licensing', 'near'));
+    if (idle.length) note('warn', t('{n} licença(s) paga(s) sem nenhum usuário atribuído.', { n: idle.length }), 'Sem atribuição', go('licensing', 'unused'));
     // Some of them count as seats and some do not (Sku_Catalog::describe): the licensing report says which.
     const unclassified = licenses.filter((l) => l.unclassed ?? l.kind === 'review').length;
-    if (unclassified) notes.push(['info', t('{n} produto(s) "A classificar". Veja no relatório de licenças como cada um entra nos totais.', { n: num(unclassified) }), go('licensing')]);
+    if (unclassified) note('info', t('{n} produto(s) "A classificar". Veja no relatório de licenças como cada um entra nos totais.', { n: num(unclassified) }), 'A classificar', go('licensing', 'review'));
     const renewals = p.renewals || [];
-    if (renewals.length) notes.push(['warn', t('{n} assinatura(s) ou avaliação(ões) chegam ao fim do período nos próximos 30 dias. A primeira é {s}, em {d} dia(s).', { n: num(renewals.length), s: renewals[0].name, d: num(renewals[0].days) }), go('licensing')]);
+    if (renewals.length) note('warn', t('{n} assinatura(s) ou avaliação(ões) chegam ao fim do período nos próximos 30 dias. A primeira é {s}, em {d} dia(s).', { n: num(renewals.length), s: renewals[0].name, d: num(renewals[0].days) }), 'A vencer', go('licensing', 'within30'));
     if (unprotected) {
       const off = p.securityDefaults === false ? ' ' + t('Os padrões de segurança também estão desativados.') : ' ' + t('Confira os padrões de segurança e a estratégia de MFA do tenant.');
-      notes.push(['danger', (c.caTotal === 0 ? t('O tenant não tem políticas de Acesso Condicional.')
-        : t('Nenhuma política de Acesso Condicional está em vigor: {n} só registram o que fariam, sem exigir MFA nem bloquear acessos.', { n: num(c.caReportOnly) })) + off, go(c.caTotal === 0 ? 'authpolicies' : 'ca')]);
-    } else if (c.caReportOnly) notes.push(['info', t('{n} política(s) em modo somente relatório. Revise os resultados da simulação antes de decidir pela ativação.', { n: c.caReportOnly }), go('ca')]);
-    if (!notes.length) notes.push(['info', t('As contagens disponíveis não acionaram os critérios de atenção desta visão.')]);
-    notes.sort((a, b) => SEVERITY[a[0]] - SEVERITY[b[0]]);
+      note('danger', (c.caTotal === 0 ? t('O tenant não tem políticas de Acesso Condicional.')
+        : t('Nenhuma política de Acesso Condicional está em vigor: {n} só registram o que fariam, sem exigir MFA nem bloquear acessos.', { n: num(c.caReportOnly) })) + off,
+        c.caTotal === 0 ? 'Autenticação' : 'Acesso Condicional', go(c.caTotal === 0 ? 'authpolicies' : 'ca'));
+    } else if (c.caReportOnly) note('info', t('{n} política(s) em modo somente relatório. Revise os resultados da simulação antes de decidir pela ativação.', { n: c.caReportOnly }), 'Acesso Condicional', go('ca', 'report'));
+    if (!notes.length) note('info', t('As contagens disponíveis não acionaram os critérios de atenção desta visão.'));
+    notes.sort((a, b) => SEVERITY[a.tone] - SEVERITY[b.tone]);
+    const highlights = insightList(notes, 'Pontos de atenção');
+    const severity = { danger: 'Crítico', warn: 'Atenção', info: 'Informativo' };
+    highlights.querySelectorAll('.dot').forEach((marker, i) => {
+      marker.removeAttribute('aria-hidden');
+      marker.setAttribute('role', 'img');
+      marker.setAttribute('aria-label', t(severity[notes[i].tone]));
+    });
     // The way into the screens that read the tenant as an attacker and as a defender would.
     const locked = (App.me?.permissions?.blocked) || [];
     // Each tile shows the number this overview already read about its subject: [value, what it counts, tone].
@@ -124,23 +134,36 @@
     // Open only the reports of this profile. Do not fetch three extra Graph datasets on sign-in.
     const intelligence = [['aigov', 'shield', 'Segurança de IA'], ['copilot', 'chart', 'Uso do Copilot'], ['changes', 'list', 'Alterações no Entra']]
       .filter(([view]) => available.includes(view));
-    if (intelligence.length && !offscreen) {
-      box.append(h('nav', { class: 'overview-intelligence', 'aria-label': t('Segurança e IA') },
+    box.append(numbers);
+    const critical = notes.filter(n => n.tone === 'danger').length;
+    if (!offscreen && (critical || intelligence.length)) {
+      const shortcuts = h('div', { class: 'overview-shortcuts' });
+      if (critical) {
+        const heading = highlights.querySelector('h3');
+        heading.tabIndex = -1;
+        shortcuts.append(h('button', { class: 'overview-jump', type: 'button', onclick: () => {
+          heading.focus({ preventScroll: true });
+          highlights.scrollIntoView({ block: 'start' });
+        } }, h('b', null, raw(num(critical))), critical === 1 ? 'Crítico' : 'Críticos', h('span', null, 'Pontos de atenção')));
+      }
+      if (intelligence.length) shortcuts.append(h('nav', { class: 'overview-intelligence', 'aria-label': t('Segurança e IA') },
         ...intelligence.map(([view, ic, label]) => h('button', { type: 'button', onclick: () => App.go(view) },
           icon(ic), h('span', null, label), locked.includes(view) ? h('small', null, icon('lock2'), 'Requer novas permissões') : null,
           h('span', { class: 'focus-go', 'aria-hidden': 'true' })))));
+      box.append(shortcuts);
     }
-    box.append(numbers,
-      h('div', { class: 'overview-lead' }, insightList(notes.map(([tone, text, go, label]) => ({ tone, text, act: go ? [label || 'Ver relatório', go] : null })), 'Pontos de atenção'), security),
-      overviewCharts(c, licenses, sources, go));
+    box.append(overviewCharts(c, licenses, sources, go), h('div', { class: 'overview-lead' }, highlights, security));
 
     const sourceNames = { organization: 'Organização', directory: 'Diretório Microsoft Entra', ca: 'Acesso Condicional', intune: 'Intune', licenses: 'Licenças' };
     const statuses = { ok: 'Consultado', partial: 'Parcial', unavailable: 'Indisponível' };
-    const sourceRows = Object.entries(sources).filter(([id]) => sourceNames[id]).map(([id, info]) => ({ source: t(sourceNames[id]), status: t(statuses[info.status] || 'Indisponível'), checked: info.checked_at }));
+    const sourceRows = Object.entries(sources).filter(([id]) => sourceNames[id]).map(([id, info]) => {
+      const state = info?.status === 'ok' || info?.status === 'partial' ? info.status : 'unavailable';
+      return { source: t(sourceNames[id]), state, status: t(statuses[state]), checked: info?.checked_at };
+    });
     let consulted = null;
     if (sourceRows.length) {
       consulted = h('section', { class: 'panel overview-sources' }, h('h3', null, 'Fontes e horários de consulta'),
-        h('ul', null, ...sourceRows.map((row) => h('li', null, h('strong', null, raw(row.source)), h('span', null, raw(row.status)), h('time', { datetime: row.checked }, raw(fmtDate(row.checked)))))));
+        h('ul', null, ...sourceRows.map((row) => h('li', null, h('strong', null, raw(row.source)), h('span', { class: 'source-' + row.state }, raw(row.status)), h('time', { datetime: row.checked }, raw(fmtDate(row.checked)))))));
       TABLE_DATA.set(consulted, { sheet: t('Fontes da visão geral'), title: t('Fontes e horários de consulta'), name: 'fontes', rows: sourceRows, columns: [
         { key: 'source', label: 'Fonte' }, { key: 'status', label: 'Estado' }, { key: 'checked', label: 'Consultado em' }] });
     }

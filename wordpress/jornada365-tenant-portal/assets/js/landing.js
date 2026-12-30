@@ -15,6 +15,8 @@
 
   /* UI line icons (controls only) */
   const I = {
+    github: '<path fill="currentColor" stroke="none" d="M12 .7a11.6 11.6 0 0 0-3.66 22.61c.58.11.8-.25.8-.56v-2.19c-3.25.7-3.94-1.38-3.94-1.38-.53-1.36-1.3-1.72-1.3-1.72-1.07-.74.08-.72.08-.72 1.18.08 1.8 1.2 1.8 1.2 1.05 1.8 2.75 1.28 3.42.98.1-.77.41-1.28.74-1.57-2.6-.29-5.34-1.3-5.34-5.78 0-1.28.46-2.32 1.21-3.14-.12-.29-.52-1.49.12-3.1 0 0 .99-.32 3.2 1.2a11.12 11.12 0 0 1 5.85 0c2.22-1.52 3.2-1.2 3.2-1.2.64 1.61.24 2.81.12 3.1.76.82 1.21 1.86 1.21 3.14 0 4.49-2.74 5.48-5.35 5.77.42.36.8 1.08.8 2.17v3.24c0 .32.21.68.81.56A11.6 11.6 0 0 0 12 .7Z"/>',
+    sample: '<circle cx="12" cy="12" r="9"/><path d="m10 8.5 5.2 3.5-5.2 3.5Z"/>',
     arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
     down: '<path d="M12 5v14M6 13l6 6 6-6"/>',
     chevron: '<path d="m6 9 6 6 6-6"/>',
@@ -101,11 +103,13 @@
     const mark = brandMark('nav-logo');
     return h('header', { class: 'lx-nav' },
       h('a', { class: 'brand', href: '#top', 'aria-label': BRAND }, mark),
-      links, h('div', { class: 'nav-tools' }, langSwitch(), themeToggle(), h('div', { class: 'nav-cta' }, signInButton('sm'))));
+      links, h('div', { class: 'nav-tools' }, h('a', { class: 'project-source', href: SOURCE, 'aria-label': 'Código aberto no GitHub', title: 'Código aberto no GitHub', target: '_blank', rel: 'noopener noreferrer' }, ic('github')), langSwitch(), themeToggle(), h('div', { class: 'nav-cta' }, signInButton('sm'))));
   }
 
   function brandMark(cls) {
-    return logo(cls);
+    const mark = logo(cls);
+    return CFG.brand && CFG.brand !== CFG.appName ? mark : h('span', { class: 'portal-signature' }, mark, h('span', { class: 'product-name' }, raw('Tenant')));
+
   }
 
   // A local illustration with fictional, mutually exclusive counts. The labels carry
@@ -150,14 +154,15 @@
           h('dt', null, label), h('dd', null, raw(num(n)))))));
     }
     show(0);
-    return h('section', { class: 'entry-sample', 'aria-labelledby': 'sample-title' },
+    return h('section', { class: 'entry-sample', id: 'demonstracao', 'aria-labelledby': 'sample-title' },
       h('div', { class: 'sample-top' }, h('p', { id: 'sample-title' }, ic('chart'), 'Dados fictícios'),
         h('div', { class: 'sample-filters', role: 'group', 'aria-label': 'Prévia dos relatórios' }, ...buttons)), data);
   }
 
   function hero(message) {
     const entry = h('section', { class: 'entry-card hero-cta', id: 'entrada', 'aria-labelledby': 'entry-title' },
-      h('h2', { class: 'sr-only', id: 'entry-title' }, 'Acessar o portal'));
+      h('h2', { id: 'entry-title' }, 'Acessar o portal'),
+      message ? h('div', { class: 'entry-message note warn', role: 'alert' }, raw(message)) : null);
     if (PER) {
       const body = h('div', { class: 'si' });
       entry.append(body);
@@ -167,16 +172,16 @@
         CFG.setup?.can ? 'Configure o aplicativo desta instalação para liberar o acesso ao portal.' : 'Portal em configuração. O login estará disponível em breve.'),
         signInButton('lg'));
     }
-    const [before, after] = t('Relatórios do Microsoft 365').split('Microsoft 365');
     return h('section', { class: 'lx-hero', id: 'top', 'aria-labelledby': 'public-title' },
-      h('div', { class: 'hero-copy' },
-        h('p', { class: 'entry-brand' }, raw(BRAND)),
-        h('h1', { id: 'public-title' }, raw(before), after !== undefined ? h('strong', null, raw('Microsoft 365')) : null, raw(after)),
-        h('p', { class: 'lead' }, 'Revise acessos, encontre licenças ociosas e confira as permissões de IA da sua organização.'),
-        message ? h('div', { class: 'entry-message note warn', role: 'alert' }, raw(message)) : null,
-        entry, h('div', { class: 'entry-links' }, h('a', { href: '#relatorios' }, 'Explorar relatórios', ic('down')),
-          h('a', { href: SOURCE, target: '_blank', rel: 'noopener' }, 'Código aberto no GitHub', ic('ext')))),
-      sampleReport(),
+      h('div', { class: 'entry-scene' },
+        h('div', { class: 'hero-copy' },
+          h('p', { class: 'entry-brand' }, ic('chart'), 'Relatórios e segurança'),
+          h('h1', { id: 'public-title' }, 'Seu Microsoft 365', raw(' '), h('strong', null, 'em detalhes.')),
+          h('p', { class: 'lead' }, 'Confira quem tem acesso, quais licenças estão em uso e o que os aplicativos de IA podem fazer na sua organização.'),
+          h('div', { class: 'entry-links' },
+            h('a', { href: '#relatorios' }, 'Explorar relatórios', ic('arrow')),
+            h('a', { href: '#demonstracao' }, ic('sample'), 'Ver exemplo'))),
+        entry),
       h('nav', { class: 'entry-topics', 'aria-label': 'Destaques do catálogo' },
         ...['people_team', 'aigov', 'copilot', 'phone_laptop'].map(id => REPORTS.find(r => (r.id || r.icon) === id)).filter(Boolean).map(r =>
           h('a', { href: '#' + reportId(r) }, fi(r.icon), h('span', null, r.icon === 'people_team' ? 'Identidades' : r.title), ic('arrow')))));
@@ -185,6 +190,7 @@
   function steps() {
     const step = (title, text) => h('li', { class: 'step' }, h('h3', null, title), h('p', null, text));
     return h('section', { class: 'lx-section', id: 'como-funciona' },
+      h('div', { class: 'step-intro' },
       h('div', { class: 'sec-head left' }, h('h2', null, 'Do login ao relatório em três passos')),
       h('ol', { class: 'steps-track' },
         COMPANY ? step('Entre com sua conta corporativa', 'Sua senha é solicitada apenas na página da Microsoft.')
@@ -193,7 +199,7 @@
         PER ? step('Conecte o seu tenant (uma vez)', 'Um administrador registra o aplicativo no diretório da empresa e aprova as permissões dos módulos habilitados.')
           : step('Aprove o Tenant Jornada365', 'Na primeira vez, o Global Administrator vê a tela de permissões da Microsoft e clica em Aceitar. O aplicativo empresarial é criado no seu tenant.'),
         step('Relatórios prontos', PER ? 'Os relatórios são consultados com a sua própria conta e entregues direto ao seu navegador, prontos para filtrar e exportar.'
-          : 'Os relatórios são gerados pelo aplicativo aprovado e entregues direto ao seu navegador, prontos para filtrar e exportar.')));
+          : 'Os relatórios são gerados pelo aplicativo aprovado e entregues direto ao seu navegador, prontos para filtrar e exportar.'))), sampleReport());
   }
 
   function bento() {
@@ -204,23 +210,49 @@
     const count = h('span', { class: 'catalog-count', role: 'status' });
     const fold = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
     const tokens = s => fold(s).split(/[^a-z0-9]+/).filter(Boolean);
-    const index = REPORTS.map(r => tokens([r.title, r.text, r.tag].map(s => t(s)).join(' ')));
+    const finder = window.J365Finder;
+    const index = REPORTS.map(r => {
+      const source = [r.title, r.text, r.tag].map(s => t(s)).join(' ');
+      return finder ? finder.index(source, r.id || r.icon) : tokens(source);
+    });
+    const scopes = [
+      ['Todos', []],
+      ['Segurança e IA', ['aigov','changes','document_lock','dismiss_circle','shield_checkmark','lock_shield','warning','contact_card','gauge','certificate','lock_closed']],
+      ['Identidade', ['people_team','person_key','clock','people_list','guest','globe_shield']],
+      ['Dispositivos', ['phone_laptop','apps','devicescore','arrow_sync']],
+      ['Licenças e uso', ['coin_multiple','copilot','data_trending','mail','cloud','mail_clock']],
+      ['Operação', ['cloud_dismiss','data_pie']],
+    ].filter(([, ids]) => !ids.length || REPORTS.some(r => ids.includes(r.id || r.icon)));
+    let selected = 0;
+    const chips = scopes.map(([label], i) => h('button', {
+      type: 'button', 'aria-controls': 'report-list', onclick: () => { selected = i; refresh(); },
+    }, label));
+    const clear = h('button', { type: 'button', class: 'catalog-reset', onclick: () => {
+      filter.value = ''; selected = 0; refresh(); filter.focus();
+    } }, 'Limpar filtros');
     function refresh() {
-      const words = tokens(filter.value);
+      const words = finder ? finder.query(filter.value) : tokens(filter.value);
+      const group = scopes[selected][1];
+      chips.forEach((chip, i) => chip.setAttribute('aria-pressed', String(i === selected)));
+      clear.hidden = !selected && !filter.value;
       let found = 0;
       tiles.forEach((tile, i) => {
         // A short term such as "IA" must not match the end of "auditoria".
-        tile.hidden = !words.every(word => index[i].some(token => word.length < 3 ? token === word : token.includes(word)));
+        const inGroup = !group.length || group.includes(REPORTS[i].id || REPORTS[i].icon);
+        tile.hidden = !inGroup || !(finder ? index[i](words) :
+          words.every(word => index[i].some(token => word.length < 3 ? token === word : token.includes(word))));
         if (!tile.hidden) found++;
       });
       count.textContent = found ? t('{a} de {b} itens', { a: found, b: tiles.length }) : t('Nenhum resultado. Tente outro termo.');
     }
     filter.addEventListener('input', refresh);
+    filter.addEventListener('reset-catalog', () => { filter.value = ''; selected = 0; refresh(); });
     refresh();
     return h('section', { class: 'lx-section', id: 'relatorios' },
       h('div', { class: 'catalog-head' }, h('h2', null, 'Catálogo de relatórios'),
         h('div', { class: 'catalog-search' }, ic('search'), filter), count),
-      h('div', { class: 'bento' }, ...tiles));
+      h('div', { class: 'catalog-scopes', role: 'group', 'aria-label': 'Filtrar por área' }, ...chips, clear),
+      h('div', { id: 'report-list', class: 'bento' }, ...tiles));
   }
 
   function permissionsPanel() {
@@ -545,7 +577,7 @@
   function openSignIn(opts = {}) { entryFocus?.(opts); }
 
   function signInForm(body) {
-    const mem = AUTH.memory();
+    let mem = AUTH.memory();
     const email = h('input', { type: 'email', class: 'j365-input', name: 'email', autocomplete: 'username', inputmode: 'email', autocapitalize: 'none', spellcheck: 'false', required: true, placeholder: 'nome@empresa.com', 'aria-describedby': 'entry-hint entry-feedback' });
     email.value = mem.email || '';
     const go = h('button', { class: 'btn-solid si-go', type: 'submit' },
@@ -561,8 +593,17 @@
       go.disabled = false; email.readOnly = false;
       email.removeAttribute('aria-invalid');
       note.className = 'si-note'; note.textContent = '';
-      body.replaceChildren(h('p', { id: 'entry-hint', class: COMPANY ? 'lead-sm' : 'sr-only' }, COMPANY ? 'Continue com a conta corporativa da sua organização.' : 'Informe seu e-mail de trabalho para localizar a sua organização.'),
-        form, note, h('p', { class: 'fine si-fine' }, ic('shield'), 'Sua senha é solicitada apenas na página da Microsoft.'));
+      const forget = !COMPANY && mem.email && AUTH.forgetHint ? h('button', {
+        type: 'button', class: 'forget-hint', onclick: () => {
+          AUTH.forgetHint();
+          mem = { tenants: {} };
+          email.value = '';
+          show();
+          email.focus();
+        },
+      }, 'Esquecer os dados de entrada neste navegador') : null;
+      body.replaceChildren(h('p', { id: 'entry-hint', class: 'lead-sm' }, COMPANY ? 'Continue com a conta corporativa da sua organização.' : 'Informe seu e-mail de trabalho para localizar a sua organização.'),
+        form, note, ...(forget ? [forget] : []), h('p', { class: 'fine si-fine' }, ic('shield'), 'Sua senha é solicitada apenas na página da Microsoft.'));
     };
     function showUnconnected(r) {
       const roles = CFG.spa?.connectRoles || [];
@@ -831,7 +872,7 @@
     // A shortcut to a specific report may have been hidden by a previous search.
     const search = page.querySelector('.catalog-search input');
     for (const link of page.querySelectorAll('.entry-topics a')) link.addEventListener('click', () => {
-      if (search.value) { search.value = ''; search.dispatchEvent(new Event('input')); }
+      search.dispatchEvent(new Event('reset-catalog'));
     });
     pageTitle('');
     if (reason) window.scrollTo(0, 0); // the reason is at the top of the page
@@ -849,6 +890,15 @@
     if (CFG.setup && CFG.setup.can && (CFG.setup.autoOpen || location.hash === '#setup')) setTimeout(openSetup, 400);
     if (PER) {
       const q = new URLSearchParams(location.search);
+      // Keep a hint long enough to prefill the form, but not in the history
+      // entry that people copy and share. Other parameters and fragments survive.
+      if (q.has('login_hint')) {
+        try {
+          const clean = new URL(location.href);
+          clean.searchParams.delete('login_hint');
+          history.replaceState(history.state, '', clean.href);
+        } catch (e) { /* A restricted browser may deny the history API. */ }
+      }
       const tid = GUID_RE.test(q.get('t') || '') ? q.get('t') : '';
       const dom = /^[a-z0-9.-]{3,253}$/i.test(q.get('d') || '') ? q.get('d') : '';
       if (q.get('connect') === '1') setTimeout(() => openConnect({ tenantId: tid, domain: dom }), 400);

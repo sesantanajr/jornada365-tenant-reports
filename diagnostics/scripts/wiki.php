@@ -8,7 +8,7 @@ namespace J365TD;
 define( 'ABSPATH', __DIR__ );
 final class Plugin {
 	public const PORTAL = 'jornada365-tenant-portal';
-	public static function portal_version(): string { return '3.0.2'; }
+	public static function portal_version(): string { return '3.0.3'; }
 }
 require dirname( __DIR__ ) . '/wordpress/jornada365-tenant-diagnostics/includes/class-hints.php';
 

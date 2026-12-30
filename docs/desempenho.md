@@ -2,6 +2,23 @@
 
 O Tenant Jornada365 é um portal de código aberto para relatórios de Microsoft 365 no WordPress. O inventário e os relatórios do Intune usam etapas curtas, compatíveis com hospedagem compartilhada. [Portal gratuito](https://tenant.jornada365.cloud/)
 
+## Ordenação de datas na versão 3.0.3
+
+Ao ordenar uma tabela grande por **Último login**, **Criado em** ou **Última sincronização**, o portal pode usar o motor Rust/WebAssembly 1.2.0. A parte nova ocupa 4.835 bytes no módulo de 216.333 bytes. A página usa o mesmo arquivo para ordenar números e datas e calcular a postura de segurança.
+
+Para uma seleção de 5 mil a 500 mil linhas, o navegador entrega somente as datas ISO ao motor e recebe as posições das linhas. O intervalo aceito e a ordem de desempate são os mesmos na tabela e na exportação. Datas em branco e a data sentinela do Graph (`0001-01-01`) ficam no fim em ambas as direções. Os valores seguem a ordem textual ISO já usada na versão anterior. Se uma coluna misturar fusos, essa ordem pode diferir da ordem cronológica em UTC. A exibição continua no idioma do leitor.
+
+O navegador usa JavaScript enquanto o módulo carrega ou se estiver indisponível, desatualizado ou falhar. Colunas mistas, datas em formatos locais e textos livres também continuam com o comparador JavaScript. A ordenação dispensa novas chamadas ao Microsoft Graph.
+
+| Linhas fictícias | Coluna | JavaScript | Com o motor 1.2.0 pronto |
+| ---: | --- | ---: | ---: |
+| 5.000 | Último login com hora e milissegundos | 9,94 ms | 2,63 ms |
+| 5.000 | Dia sem horário | 8,40 ms | 2,22 ms |
+| 60.000 | Último login com hora e milissegundos | 158,15 ms | 40,39 ms |
+| 60.000 | Dia sem horário | 110,37 ms | 27,67 ms |
+
+Execute `node tests/js/measure-sort.js --dates` na raiz do repositório para repetir a comparação. A medição em Windows x64 com Node.js 26.1.0 alternou as implementações, descartou cinco rodadas de aquecimento e usou a mediana das 21 seguintes. O teste confere a identidade de cada linha em cada posição. Inclui o preparo das chaves, a cópia para o módulo e a recuperação das linhas ordenadas. O tempo de rede, a inicialização do motor e o desenho da página ficam fora da medição. O ganho observado se aplica apenas a essa etapa local.
+
 ## Ordenação local de tabelas na versão 3.0.2
 
 Ao passar o ponteiro ou levar o foco ao cabeçalho de uma tabela de 5 mil a 500 mil linhas, o portal prepara o mesmo motor Rust/WebAssembly 1.1.0 que atende à tela **Ataque e defesa**. O módulo de 211.498 bytes é compartilhado pela página. O primeiro clique funciona durante o carregamento. O servidor continua usando PHP e dispensa a instalação de Rust.

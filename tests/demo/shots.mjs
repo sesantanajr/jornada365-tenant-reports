@@ -7,6 +7,8 @@
 //   --upgrade                   a tenant whose app lacks the permissions of this version (permissions.png)
 //   --check                     on the screen "selfcheck", runs the check of the reports before the picture and lists what it found
 //   --landing                   the public home too, as a visitor sees it (landing.png)
+//   --access                    scroll to access profiles on the settings screen
+//   --smoke                     additionally exercise session recovery and catalog controls (use with --landing)
 //   --excel[=view,view]         the executive workbook too, built in the browser (tenant-review.xlsx): these screens, or every one
 //   --media=print               the page as it goes to paper;  --forced  with the colours of the system (high contrast)
 //   --pdf                       each screen on paper too (<screen>.pdf, A4 on its side)
@@ -85,6 +87,15 @@ await context.addCookies([{ name: 'j365_lang', value: opt.lang ?? 'pt-BR', url }
 const page = await context.newPage();
 if (opt.media || opt.forced) await page.emulateMedia({ media: opt.media === 'print' ? 'print' : null, forcedColors: opt.forced ? 'active' : null });
 const problems = [];
+if (opt.smoke) {
+  // Simulate a stale nonce on the first read in the isolated demonstration only.
+  let stale = true;
+  await page.route('**/j365/v1/me*', route => {
+    if (!stale || route.request().method() !== 'GET') return route.continue();
+    stale = false;
+    return route.fulfill({ status: 403, json: { code: 'j365_csrf', message: 'Demo', data: { status: 403 } } });
+  });
+}
 page.on('console', (m) => { if (m.type() === 'error') problems.push(m.text().slice(0, 200)); });
 page.on('pageerror', (e) => problems.push(String(e).slice(0, 200)));
 const settle = async () => {
@@ -92,9 +103,34 @@ const settle = async () => {
   await page.waitForTimeout(700); // entrance animations
 };
 fs.mkdirSync(out, { recursive: true });
+let recovered = false;
+if (opt.smoke) page.on('response', async response => {
+  if (!response.url().endsWith('/j365/v1/auth/state')) return;
+  const req = response.request();
+  recovered = response.ok() && (await req.headerValue('origin')) === url && (await req.headerValue('referer')) === url + '/';
+});
+// The demo first serves a sign-in document, then navigates to the portal.
+let signedResponse;
+if (opt.smoke) page.on('response', response => {
+  if (response.request().resourceType() === 'document' && response.frame() === page.mainFrame()) signedResponse = response;
+});
 await page.goto(`${url}/?j365demo=signin&scenario=${opt.scenario ?? 'complete'}${opt.upgrade ? '&upgrade=1' : ''}`, { waitUntil: 'load' });
 await page.waitForSelector('.app-content', { timeout: 60_000 });
 await settle();
+if (opt.smoke) {
+  if (!recovered) problems.push('the same-origin session was not recovered');
+  const policy = (await signedResponse.allHeaders())['content-security-policy'];
+  if (!policy?.includes("'wasm-unsafe-eval'")) problems.push('workspace: engine is not allowed');
+  const ready = await page.evaluate(async () => {
+    try { return (await WebAssembly.compile(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]))) instanceof WebAssembly.Module; }
+    catch { return false; }
+  });
+  if (!ready) problems.push('workspace: WebAssembly unavailable in this browser');
+  // The first 403 is intentional. Do not mask any additional errors.
+  const expected = problems.findIndex(s => s.includes('Failed to load resource') && s.includes('403'));
+  if (expected !== -1) problems.splice(expected, 1);
+  console.log('session recovery:', recovered);
+}
 if (opt.upgrade) {
   await page.waitForSelector('.perm-dlg', { timeout: 10_000 });
   await page.waitForTimeout(500);
@@ -126,6 +162,11 @@ for (const view of views) {
   }
   await page.mouse.move(0, 0);
   await page.evaluate(() => { window.scrollTo(0, 0); document.activeElement?.blur(); });
+  if (opt.access && view === 'settings') {
+    await page.locator('.settings-nav button').nth(1).click();
+    await page.waitForTimeout(650);
+    await page.mouse.move(0, 0);
+  }
   if (opt.focus) await page.evaluate((selector) => document.querySelector(selector)?.focus({ focusVisible: true }), String(opt.focus));
   await page.screenshot({ path: path.join(out, `${view}.png`), fullPage: !!opt.full });
   if (opt.pdf) await page.pdf({ path: path.join(out, `${view}.pdf`), format: 'A4', landscape: true, printBackground: true, margin: { top: '10mm', right: '10mm', bottom: '10mm', left: '10mm' } });
@@ -176,15 +217,35 @@ if (opt.landing) {
   home.on('console', (m) => { if (m.type() === 'error') problems.push('landing: ' + m.text().slice(0, 200)); });
   home.on('pageerror', (e) => problems.push('landing: ' + String(e).slice(0, 200)));
   const t0 = Date.now();
-  await home.goto(page.url().split(/[?#]/)[0], { waitUntil: 'load' });
+  const publicResponse = await home.goto(page.url().split(/[?#]/)[0], { waitUntil: 'load' });
   await home.waitForSelector('.lx', { timeout: 30_000 }).catch(() => problems.push('landing: the public home was not drawn'));
   await home.waitForTimeout(700);
   await home.screenshot({ path: path.join(out, 'landing.png'), fullPage: !!opt.full });
   const scripts = await home.evaluate(() => [...document.scripts].map((s) => (s.src.match(/js\/([\w/-]+)\.js/) || [])[1]).filter(Boolean));
   console.log(`${'landing'.padEnd(20)} ${String(Date.now() - t0).padStart(5)} ms  scripts: ${scripts.join(' ')}`);
+  if (opt.smoke) {
+    const styles = await home.locator('link[rel="stylesheet"]').evaluateAll(nodes => nodes.map(n => n.href));
+    if (styles.some(s => /(?:workspace|intelligence|overview)\.css/.test(s))) problems.push('landing: report styles loaded');
+    const publicHeaders = await publicResponse.allHeaders();
+    const publicPolicy = publicHeaders['content-security-policy'];
+    if (!publicPolicy || publicPolicy.includes('wasm-unsafe-eval')) problems.push('landing: expected restrictive CSP');
+    if (publicHeaders['referrer-policy'] !== 'no-referrer') problems.push('landing: referrer policy missing');
+    if (!scripts.includes('finder')) problems.push('landing: missing search engine');
+    if (await home.locator('body').evaluate(body => body.scrollWidth > innerWidth + 1 || /\b(?:null|undefined)\b/.test(body.innerText))) problems.push('landing: bad layout or label');
+    const sample = home.locator('.sample-filters button').last();
+    await sample.click();
+    if ((await sample.getAttribute('aria-pressed')) !== 'true') problems.push('landing: sample');
+    await home.locator('.catalog-scopes button').nth(1).click();
+    const search = home.locator('.catalog-search input');
+    await search.fill('agentes ai');
+    if (await home.locator('#report-aigov:visible').count() !== 1) problems.push('landing: aliases');
+    await home.locator('.catalog-reset').click();
+    if (await search.inputValue()) problems.push('landing: reset');
+    console.log('public styles:', styles.map(s => new URL(s).pathname.split('/').pop()).join(', '));
+  }
   if (scripts.some((s) => s === 'portal' || s.startsWith('views/'))) problems.push('landing: a visitor received the scripts of the portal');
 }
 console.log(problems.length ? `problems:\n  ${[...new Set(problems)].join('\n  ')}` : 'no console errors');
 await browser.close();
 proxy.closeAllConnections(); proxy.close();
-process.exit(0);
+process.exit(problems.length ? 1 : 0);

@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const CSS = fs.readFileSync(path.join(__dirname, '../../wordpress/jornada365-tenant-portal/assets/css/portal.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+const CSS = ['portal', 'workspace'].map(sheet => fs.readFileSync(path.join(__dirname, '../../wordpress/jornada365-tenant-portal/assets/css/', sheet + '.css'), 'utf8')).join('\n').replace(/\/\*[\s\S]*?\*\//g, '');
 
 /** Every rule of the sheet with the at-rules around it, in the order of the file. */
 function rules() {

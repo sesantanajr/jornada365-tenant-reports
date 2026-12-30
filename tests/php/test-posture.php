@@ -205,9 +205,17 @@ test( 'the page loads every script that brings screens, and lets the analysis en
 	same( [], array_values( array_diff( $files, $page, [ 'xlsx' ] ) ), 'scripts of the plugin the page does not load' );
 	same( [], array_values( array_diff( $page, $files ) ), 'scripts the page asks for and the plugin does not have' );
 	same( 'portal', end( $page ), 'portal.js runs after the screens it installs' );
-	same( [ 'core', 'auth', 'landing' ], J365TP\Shortcode::scripts( false ), 'a visitor gets the public home alone' );
+	same( [ 'core', 'auth', 'finder', 'landing' ], J365TP\Shortcode::scripts( false ), 'a visitor gets the public home alone' );
 	$shortcode = (string) file_get_contents( "$plugin/includes/class-shortcode.php" );
-	ok( str_contains( $shortcode, "script-src 'self' 'nonce-{\$n}' 'wasm-unsafe-eval'" ), 'the policy of the page allows WebAssembly, and nothing else new' );
+	$public = J365TP\Shortcode::policy( false );
+	$private = J365TP\Shortcode::policy( true );
+	ok( ! str_contains( $public, 'wasm-unsafe-eval' ) );
+	same( str_replace( " 'wasm-unsafe-eval'", '', $private ), $public );
+	ok( str_contains( $private, "'wasm-unsafe-eval'" ) );
+	foreach ( [ "frame-ancestors 'none'", "base-uri 'none'", "worker-src 'none'", "script-src-attr 'none'", "frame-src 'none'", "object-src 'none'", "script-src 'self' 'nonce-" ] as $directive ) {
+		ok( str_contains( $public, $directive ), $directive );
+	}
+	ok( str_contains( $shortcode, 'Referrer-Policy: no-referrer' ) );
 	ok( ! str_contains( $shortcode, "'unsafe-eval'" ), 'no eval of text' );
 	ok( filesize( "$plugin/assets/wasm/j365-engine.wasm" ) > 50000, 'the engine is in the package' );
 	ok( str_contains( $shortcode, "assets/wasm/j365-engine.wasm?ver=" ), 'the page knows where the engine is' );

@@ -257,7 +257,9 @@
   function logo(cls = '') {
     const L = CFG.logo || {};
     if (!L.light && CFG.brand && CFG.brand !== CFG.appName) return h('b', { class: 'brand-name ' + cls }, raw(CFG.brand));
-    if (!L.light) return h('span', { class: 'logo logo-fallback ' + cls }, svg(cloudSvg()), h('b', null, raw('JORNADA')), h('em', null, raw('365')));
+    if (!L.light) return h('span', { class: 'logo logo-fallback ' + cls },
+      svg('<svg viewBox="0 0 36 36" width="36" height="36" aria-hidden="true"><path fill="#3157e6" d="M4 19 18 5q2-2 4 0l9 9q2 2 0 4L17 32q-2 2-4 0l-9-9q-2-2 0-4Z"/><path fill="#598dff" d="M4 12 15 1q2-2 4 0l9 9q2 2 0 4L17 25q-2 2-4 0l-9-9q-2-2 0-4Z"/><path fill="#82edec" d="m7 9 8-8q2-2 4 0l6 6-8 8q-2 2-4 0Z"/></svg>'),
+      h('b', null, raw('Jornada'), h('em', null, raw('365'))));
     return h('span', { class: 'logo ' + cls },
       h('img', { class: 'logo-light', src: L.light, alt: CFG.brand || 'Jornada 365', decoding: 'async' }),
       h('img', { class: 'logo-dark', src: L.dark || L.light, alt: '', 'aria-hidden': 'true', decoding: 'async' }));
@@ -318,8 +320,11 @@
   function sessionNow() {
     if (!asking) {
       const late = new Error('timeout');
+      // Keep the Origin required by auth/state even with no-referrer on the page.
+      // The only referrer for local API calls is the origin, never a callback URL.
       asking = withDeadline(20000, null, (signal) => fetch(CFG.restUrl + 'auth/state', {
-        method: 'POST', credentials: 'same-origin', signal,
+        method: 'POST', mode: 'same-origin', credentials: 'same-origin', redirect: 'error',
+        referrer: location.origin + '/', referrerPolicy: 'same-origin', signal,
         headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
         body: '{}',
       }).then((res) => res.json()), late).then((now) => {
@@ -371,7 +376,8 @@
     }
     const res = await fetch(url, {
       method: opts.method || 'GET',
-      credentials: 'same-origin',
+      mode: 'same-origin', credentials: 'same-origin', redirect: 'error',
+      referrer: location.origin + '/', referrerPolicy: 'same-origin',
       headers,
       signal,
       body: opts.body ? JSON.stringify(opts.body) : undefined,
@@ -467,7 +473,8 @@
 
   /** WordPress-authenticated calls (portal operator only). */
   const wpApi = (path, body) => fetch(CFG.restUrl + path, {
-    method: 'POST', credentials: 'same-origin',
+    method: 'POST', mode: 'same-origin', credentials: 'same-origin', redirect: 'error',
+    referrer: location.origin + '/', referrerPolicy: 'same-origin',
     headers: { 'Content-Type': 'application/json', 'X-WP-Nonce': (CFG.setup && CFG.setup.nonce) || '' },
     body: JSON.stringify(body || {}),
   }).catch((e) => { throw unreachable(e); }).then(async (res) => {

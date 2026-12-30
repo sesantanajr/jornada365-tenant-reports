@@ -67,13 +67,20 @@
   const active = () => { const st = state(); return enabled() && !!(st && st.rt && (!CFG.account || st.tid === CFG.account.tenantId)); };
 
   function remember(tid, clientId, email) {
-    const m = ls.get(MEM) || { tenants: {} };
-    m.tenants = m.tenants || {};
+    const m = memory();
     m.tenants[tid] = { clientId, at: Date.now() };
     if (email) m.email = email;
     ls.set(MEM, m);
   }
-  const memory = () => ls.get(MEM) || { tenants: {} };
+  function memory() {
+    const record = ls.get(MEM);
+    if (!record || typeof record !== 'object' || Array.isArray(record)) return { tenants: {} };
+    if (!record.tenants || typeof record.tenants !== 'object' || Array.isArray(record.tenants)) record.tenants = {};
+    if (typeof record.email !== 'string') delete record.email;
+    return record;
+  }
+  // Forget the previous login hint without ending sessions open in other tabs.
+  function forgetHint() { ls.del(MEM); }
 
   const msLocale = () => ({ 'pt-BR': 'pt-BR', pt: 'pt-BR', en: 'en-US', es: 'es-ES' }[CFG.lang] || CFG.lang || 'pt-BR');
 
@@ -93,7 +100,8 @@
   async function post(path, body, extra) {
     const send = async (signal) => {
       const res = await fetch(CFG.restUrl + path, {
-        method: 'POST', credentials: 'same-origin', signal,
+        method: 'POST', mode: 'same-origin', credentials: 'same-origin', redirect: 'error',
+        referrer: location.origin + '/', referrerPolicy: 'same-origin', signal,
         headers: Object.assign({ 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-J365-Lang': CFG.lang || 'pt-BR' }, extra || {}),
         body: JSON.stringify(body || {}),
       }).catch((e) => { throw J.unreachable(e); });
@@ -290,12 +298,10 @@
     return inflight[res];
   }
 
-  /** Graph reports never wait for the renewal of an unrelated Exchange token. */
+  /** Send Exchange credentials only on requests explicitly marked as mailbox actions. */
   async function headers(needExo = false) {
     const out = { 'X-J365-Graph': await token('graph') };
-    const cached = state()?.tokens?.exo;
     if (needExo) out['X-J365-Exo'] = await token('exo');
-    else if (cached && cached.exp - Date.now() > SKEW) out['X-J365-Exo'] = cached.at;
     return out;
   }
 
@@ -360,7 +366,7 @@
     ended('left');
   });
 
-  window.J365Auth = { enabled, active, signIn, completeRedirect, token, headers, resume, ensureCap, clear, signOut, memory, remember, claims, connectUrl, post };
+  window.J365Auth = { enabled, active, signIn, completeRedirect, token, headers, resume, ensureCap, clear, signOut, memory, forgetHint, remember, claims, connectUrl, post };
 
   if (document.body && document.body.dataset.j365Page === 'spa') completeRedirect();
   else document.addEventListener('DOMContentLoaded', () => { if (document.body && document.body.dataset.j365Page === 'spa') completeRedirect(); });

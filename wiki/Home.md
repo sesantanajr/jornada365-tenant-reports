@@ -35,6 +35,14 @@ O portal, o diagnóstico e o MCP usam a versão do lançamento. O motor Rust tem
 | Entender onde ficam os dados | [Como funciona](Como-funciona) |
 | Descobrir por que um relatório falhou | [Diagnóstico](Diagnostico) |
 
+## Novidades da versão 3.0.3
+
+- [A página de entrada](https://raw.githubusercontent.com/sesantanajr/jornada365-tenant-reports/main/docs/assets/public-entry-pt-br.webp) ganhou nova identidade, busca por siglas e uma opção para esquecer o e-mail salvo neste navegador.
+- A visão geral organiza as prioridades e leva diretamente ao relatório correspondente. [Segurança e IA](Seguranca-e-IA) separa permissões para aplicativos, uso do Copilot e falhas no Entra.
+- A ordenação de datas em tabelas grandes pode usar Rust no navegador. A busca foi escrita em TypeScript. Os dois recursos já vêm no ZIP do WordPress.
+
+[Decisões técnicas e testes da 3.0.3](https://github.com/sesantanajr/jornada365-tenant-reports/blob/main/docs/avaliacao-3.0.3.md) · [Como atualizar](Portal-Instalar-e-atualizar)
+
 ## Novidades da versão 3.0.2
 
 - [Segurança e IA](Seguranca-e-IA) reúne a revisão dos acessos de IA, uso do Copilot e alterações no Microsoft Entra. O inventário de identidades dos agentes é opcional.

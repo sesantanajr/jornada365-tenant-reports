@@ -10,6 +10,10 @@ For changes to the 2.0 Overview, check the banner and paid-seat indicator on des
 
 To publish a new version, update the plugin version header, the runtime version constant, the WordPress readme's stable tag and its changelog. The diagnostics plugin and the MCP server use the same number (`diagnostics/package.json`, `diagnostics/mcp/src/config.js`, the plugin header and `diagnostics/CHANGELOG.md`); the package script refuses a different one. On the default branch, GitHub Actions checks the archive and publishes the versioned release.
 
+## Search in the portal
+
+Edit `frontend/finder.ts`. From the root run `npm ci --prefix frontend --ignore-scripts` and `npm run build --prefix frontend`. Commit the generated `assets/js/finder.js` with the source. CI rebuilds and compares the shipped file. The compiler is only a development dependency.
+
 ## Português do Brasil
 
 ### Como contribuir
@@ -38,6 +42,16 @@ python3 scripts/package.py
 Ao alterar a Visão geral da 2.0, confira o banner e o indicador de licenças pagas em um computador e em um celular. Abra os relatórios pelos gráficos e exporte o Excel executivo. Se o layout mudar, atualize as capturas em português e inglês de `docs/assets/` usando dados fictícios.
 
 O código do projeto é distribuído sob a GPL-2.0-or-later. Ao incluir recursos de terceiros, preserve os créditos e a licença correspondente. [Licença do projeto](LICENSE)
+
+## Busca no catálogo e nos relatórios
+
+A fonte do mecanismo de busca é `frontend/finder.ts`. Execute na raiz do projeto e inclua o JavaScript gerado no mesmo commit. A integração contínua compila novamente e confere o resultado.
+
+```sh
+npm ci --prefix frontend --ignore-scripts
+npm run build --prefix frontend
+git diff -- wordpress/jornada365-tenant-portal/assets/js/finder.js
+```
 
 ## Outras partes do repositório
 

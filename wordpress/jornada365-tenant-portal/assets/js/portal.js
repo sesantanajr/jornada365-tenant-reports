@@ -147,7 +147,8 @@
     }
     onProgress({ ...job, message: t('Recebendo o relatório…') });
     const result = await retryJobRequest(
-      () => api('jobs/' + id + '/result', { ...opts, timeout: REPORT_RESULT_MS }),
+      // The completed result is already on this server. Exchange is only needed while running the action.
+      () => api('jobs/' + id + '/result', { ...opts, exo: false, timeout: REPORT_RESULT_MS }),
       (seconds) => onProgress({ ...job, message: t('A conexão falhou durante a entrega. Nova tentativa em {n} s…', { n: seconds }) }),
       opts.signal, 5
     );
@@ -1053,6 +1054,10 @@
      One WebAssembly instance for tables and the posture screen. A table never
      waits for it and still works with an older module or with Wasm disabled. */
   const canOrder = (length) => length >= 5000 && length <= 500000;
+  // Only these bounded, ASCII-only timestamps can use the ISO path. Other
+  // strings stay with the locale-aware comparator. See engine/src/table.rs.
+  const ISO_WIDTH = 36;
+  const isoKey = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})?)?$/;
   const Engine = {
     loading: null,
     module: null,
@@ -1070,33 +1075,44 @@
       }
       return Engine.loading;
     },
-    numericRows(entries, direction) {
+    orderedRows(entries, direction) {
       const x = Engine.module;
       if (!x?.j365_order || !canOrder(entries.length)) return null;
-      // Keep text, dates and mixed columns on the locale-aware JS path. Avoid
-      // crossing the Wasm boundary when the source already has the right order.
-      let ordered = true, previous = -Infinity;
+      let dates, previous, ordered = true, missing = false;
       for (const { value } of entries) {
-        const missing = value == null || value === '';
-        if (!missing && !Number.isFinite(value)) return null;
-        const next = missing ? Infinity : value * direction;
-        if (next < previous) ordered = false;
-        previous = next;
+        if (value == null || value === '' || noMoment(value)) { missing = true; continue; }
+        const date = typeof value === 'string';
+        if (dates === undefined) dates = date;
+        if (date !== dates) return null;
+        if (date ? !x.j365_order_iso || value.length >= ISO_WIDTH || !isoKey.test(value) : !Number.isFinite(value)) return null;
+        if (missing || (previous !== undefined && (direction < 0 ? value > previous : value < previous))) ordered = false;
+        previous = value;
       }
       if (ordered) return entries.map(({ row }) => row);
-      const bytes = 8 * entries.length;
+      const bytes = (dates ? ISO_WIDTH : 8) * entries.length;
       try {
         const at = x.j365_alloc(bytes);
         try {
-          // Only numbers go in. Only row positions come back. Reopen the view
-          // after sorting because the engine may have grown its linear memory.
-          const keys = new DataView(x.memory.buffer, at, bytes);
-          for (let i = 0; i < entries.length; i++) {
-            const value = entries[i].value;
-            keys.setFloat64(i * 8, typeof value === 'number' ? value : NaN, true);
+          if (dates) {
+            // j365_alloc zeroes every slot. Keep unknown dates empty, and
+            // preserve the literal suffix and precision without Date.parse.
+            const keys = new Uint8Array(x.memory.buffer, at, bytes);
+            for (let i = 0; i < entries.length; i++) {
+              const value = entries[i].value;
+              if (!value || noMoment(value)) continue;
+              for (let j = 0; j < value.length; j++) keys[i * ISO_WIDTH + j] = value.charCodeAt(j);
+            }
+            if (!x.j365_order_iso(at, bytes, direction < 0)) return null;
+          } else {
+            const keys = new DataView(x.memory.buffer, at, bytes);
+            for (let i = 0; i < entries.length; i++) {
+              const value = entries[i].value;
+              keys.setFloat64(i * 8, typeof value === 'number' ? value : NaN, true);
+            }
+            if (!x.j365_order(at, bytes, direction < 0)) return null;
           }
-          if (!x.j365_order(at, bytes, direction < 0)) return null;
-          const indices = new DataView(x.memory.buffer, at, bytes / 2);
+          // Only row positions come back. The engine may have grown its memory.
+          const indices = new DataView(x.memory.buffer, at, entries.length * 4);
           return entries.map((_, i) => entries[indices.getUint32(i * 4, true)].row);
         } finally { x.j365_free(at, bytes); }
       } catch { return null; }
@@ -1293,7 +1309,7 @@
         };
         const empty = (value) => value === null || value === undefined || value === '' || noMoment(value);
         const entries = out.map((row) => ({ row, value: val(row) }));
-        const ordered = Engine.numericRows(entries, state.dir);
+        const ordered = Engine.orderedRows(entries, state.dir);
         if (ordered) return ordered;
         out = entries.sort(({ value: x }, { value: y }) => {
           if (x === y || (empty(x) && empty(y))) return 0;
@@ -2094,12 +2110,21 @@
     const navEl = h('nav', { class: 'side-nav', id: 'j365-report-nav', 'aria-label': 'Menu' });
     const navSearch = h('input', { type: 'search', placeholder: 'Localizar no menu', 'aria-label': 'Localizar no menu', 'aria-controls': navEl.id, autocomplete: 'off' });
     const noMatch = h('p', { class: 'nav-empty', role: 'status', hidden: true }, 'Nenhum item encontrado.');
+    // Index only the actual profile-filtered menu. The plain comparison still works
+    // if a cache or a content filter omitted the optional typed search helper.
+    const finder = window.J365Finder;
+    const menuIndex = new WeakMap();
     function filterMenu() {
-      const query = searchText(navSearch.value);
+      const query = finder ? finder.query(navSearch.value) : searchText(navSearch.value);
       for (const section of navEl.querySelectorAll('.nav-family')) {
         const groupMatch = searchText(section.firstElementChild.textContent).includes(query);
         const buttons = section.querySelectorAll('.side-link');
-        for (const button of buttons) button.hidden = !groupMatch && !searchText(button.textContent).includes(query);
+        for (const button of buttons) {
+          if (finder && !menuIndex.has(button)) {
+            menuIndex.set(button, finder.index(section.firstElementChild.textContent + ' ' + button.textContent, button.getAttribute('data-v')));
+          }
+          button.hidden = finder ? !menuIndex.get(button)(query) : !groupMatch && !searchText(button.textContent).includes(query);
+        }
         section.hidden = !section.querySelector('.side-link:not([hidden])');
       }
       noMatch.hidden = !!navEl.querySelector('.side-link:not([hidden])');
@@ -2564,7 +2589,7 @@
     const panel = h('div', { class: 'panel rp', 'data-report': type, 'data-graph-source': opts.graphSource });
     PANEL_META.set(panel, { type, title: t(title), subtitle: opts.subtitle ? t(opts.subtitle) : '' });
     const overview = type === 'overview';
-    const h2 = h('h2', null, overview ? 'Um raio-X do seu Microsoft 365.' : title);
+    const h2 = h('h2', null, title);
     const status = h('div', { class: 'rp-status', role: 'status' });
     const refreshLabel = h('span', null, 'Gerar novamente');
     const refresh = h('button', { class: 'btn sm glass', type: 'button', onclick: () => load(true), title: 'Consultar o Microsoft Graph novamente' }, icon('refresh'), refreshLabel);
@@ -2574,7 +2599,7 @@
     const tools = h('div', { class: 'rp-tools' }, opts.controls || null, refresh, cancel, opts.tools || null);
     const hero = overview ? h('header', { class: 'rp-hero overview-hero' },
       h('div', { class: 'overview-mast' }, h('div', { class: 'rp-txt' },
-        h('p', { class: 'rp-category' }, title), h2, opts.subtitle ? h('p', { class: 'rp-sub' }, opts.subtitle) : null)),
+        h('p', { class: 'rp-category' }, 'Microsoft 365'), h2, opts.subtitle ? h('p', { class: 'rp-sub' }, opts.subtitle) : null)),
       h('div', { class: 'overview-toolbar' }, ringBox, h('div', { class: 'overview-actions' }, status, tools))
     ) : screenHero(type, { heading: h2, subtitle: opts.subtitle, status, ring: ringBox, tools, glyph: opts.icon });
     const body = h('div', { class: 'rp-body' });

@@ -35,6 +35,12 @@ jobs:
           find wordpress tests -name '*.js' -print0 | xargs -0 -n1 node --check
       - name: Test the server code
         run: php tests/php/run.php
+      - name: Check the typed search module against the shipped JavaScript
+        if: matrix.php == '8.5'
+        run: |
+          npm ci --prefix frontend --ignore-scripts --no-audit --no-fund
+          npm run build --prefix frontend
+          git diff --exit-code -- wordpress/jornada365-tenant-portal/assets/js/finder.js
       - name: Test the browser code
         run: node --test tests/js/*.test.js
 
@@ -157,8 +163,14 @@ jobs:
           mapfile -t screens < <(cd wordpress && ls "$slug"/assets/js/views/*.js)
           test "${#screens[@]}" -ge 9
           unzip -tq "$archive" "$slug/LICENSE" \
-            "$slug/assets/img/overview-glass.webp" \
+            "$slug/assets/img/tenant.svg" \
             "$slug/assets/img/portal-share.jpg" \
+            "$slug/assets/css/portal.css" \
+            "$slug/assets/css/workspace.css" \
+            "$slug/assets/css/overview.css" \
+            "$slug/assets/img/strata-1984.webp" \
+            "$slug/assets/img/strata-900.webp" \
+            "$slug/assets/js/finder.js" \
             "$slug/assets/css/intelligence.css" \
             "$slug/assets/js/core.js" \
             "$slug/assets/js/portal.js" \

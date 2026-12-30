@@ -37,7 +37,13 @@ console.log(process.version, process.platform, process.arch);
 for (const length of [5000, 60000]) {
   let seed = 365;
   const random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32);
-  measure(length, 'days', (i) => i % 29 ? Math.floor(random() * 366) : null);
-  measure(length, 'scores', () => random() * 100);
-  measure(length, 'ordered', (i) => i);
+  if (process.argv.includes('--dates')) {
+    const date = () => new Date(Date.UTC(2026, 0, 1) + Math.floor(random() * 365 * 86400000)).toISOString();
+    measure(length, 'lastSignIn', (i) => i % 29 ? date() : '0001-01-01T00:00:00Z');
+    measure(length, 'day', (i) => i % 17 ? date().slice(0, 10) : null);
+  } else {
+    measure(length, 'days', (i) => i % 29 ? Math.floor(random() * 366) : null);
+    measure(length, 'scores', () => random() * 100);
+    measure(length, 'ordered', (i) => i);
+  }
 }

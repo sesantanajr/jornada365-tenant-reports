@@ -1,0 +1,13 @@
+{
+  "compilerOptions": {
+    "target": "ES2020",
+    "module": "none",
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noEmitOnError": true,
+    "removeComments": false,
+    "newLine": "lf",
+    "outFile": "../wordpress/jornada365-tenant-portal/assets/js/finder.js"
+  },
+  "files": ["finder.ts"]
+}

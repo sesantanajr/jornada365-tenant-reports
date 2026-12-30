@@ -159,6 +159,8 @@
   /* ------------------------------------------------------------- AI governance and usage */
   Object.assign(WORDS, {
     aiMode: { application: 'Sem usuário conectado', tenant: 'Delegado para todos', individual: 'Delegado individual' },
+    aiAbility: { change: 'Permite alterar', read: 'Leitura', verify: 'Conferir permissão' },
+    adoptionState: { measured: 'Com medição', empty: 'Sem habilitados', missing: 'Dados ausentes', conflict: 'Dados inconsistentes' },
     aiState: { enabled: 'Habilitada', disabled: 'Desabilitada', unknown: 'Não informado' },
     aiConsent: { all: 'Política ampla', scoped: 'Conforme política', none: 'Sem política de autoconsentimento' },
     auditCategory: {
@@ -167,8 +169,26 @@
       DirectoryManagement: 'Diretório',
     },
   });
-  const aiHeading = (label, message, review = false) => h('div', { class: 'intel-line' + (review ? ' review' : '') },
-    h('strong', null, label), h('p', null, message));
+  const intelLead = (label, title, note, detail, tone = '') => h('section', { class: 'intel-lead ' + tone },
+    h('div', { class: 'intel-story' }, h('span', { class: 'intel-label' }, label), h('h3', null, title), h('p', null, note)), detail);
+  const intelDetail = (label, ...children) => h('div', { class: 'intel-detail' },
+    h('span', { class: 'intel-label' }, label), ...children);
+  const percentage = (a, b) => {
+    if (!Number.isFinite(a) || !Number.isFinite(b) || b <= 0) return '—';
+    const n = 100 * a / b;
+    if (n > 0 && n < .1) return '<' + num(.1) + '%';
+    if (n < 100 && n > 99.9) return '>' + num(99.9) + '%';
+    return num(Math.round(n * 10) / 10) + '%';
+  };
+  // Use action tokens from the Graph permission reference. Neither a product name nor ".All"
+  // establishes write access. Unknown verbs stay unclassified, even when they contain "Write".
+  const aiAbility = (permission) => {
+    const verb = String(permission || '').split('.')[1] || '';
+    if (/^(ReadWrite|Create|CreateAsManager|DeleteRestore|EnableDisable|AddRemoveCreds|UpdateAuthProperties|UpdateBranding)$/i.test(verb)) return 'change';
+    return /^Read$/i.test(verb) ? 'read' : 'verify';
+  };
+  const aiPriority = (row) => ({ application: 0, tenant: 3, individual: 6 }[row.mode] ?? 9)
+    + ({ change: 0, verify: 1, read: 2 }[row.ability] ?? 1);
   const evidence = (p) => {
     const box = h('div', { class: 'intel-report' });
     const notice = unreadNotice(p.sources);
@@ -179,7 +199,9 @@
   const plainColumn = (key, label, extra) => ({ key, label, wrap: true, render: (r) => own(r[key]), export: (r) => r[key] ?? '', ...extra });
 
   views.aigov = () => reportPanel('aigov', {}, 'Segurança de IA', (p) => {
-    const box = evidence(p), rows = p.rows || [], agents = p.agents || [];
+    const box = evidence(p), agents = p.agents || [];
+    const rows = (p.rows || []).map((r) => ({ ...r, ability: aiAbility(r.permission) }))
+      .sort((a, b) => aiPriority(a) - aiPriority(b));
     box.classList.add('ai-governance');
     const ready = (key) => read(p.sources, key);
     const count = (mode, source) => {
@@ -189,6 +211,7 @@
     const apps = count('application', 'aiRoles'), broad = count('tenant', 'aiGrants');
     const covered = ready('aiRoles') && ready('aiGrants') && !p.skipped;
     const clients = new Set(rows.map((r) => r.client)).size;
+    const writes = rows.filter((r) => r.ability === 'change').length;
     const enabled = agents.filter((r) => r.state === 'enabled').length;
     const knownAgents = ready('agents') && !p.skipped && agents.every((r) => r.state !== 'unknown');
     if ((rows.length && !covered) || (agents.length && !knownAgents)) {
@@ -198,8 +221,13 @@
       emptyText: covered ? 'Nenhuma concessão dos tipos monitorados.' : 'Cobertura insuficiente para confirmar a ausência de concessões.',
       columns: [plainColumn('name', 'Aplicativo'), plainColumn('permission', 'Permissão'),
         wordColumn('mode', 'Alcance', 'aiMode', (r) => r.mode === 'individual' ? 'info' : 'warn'),
+        wordColumn('ability', 'Capacidade', 'aiAbility', (r) => r.ability === 'change' ? 'warn' : ''),
         { key: 'grants', label: 'Concessões' }, plainColumn('client', 'ID do objeto')],
-      filters: ['application', 'tenant', 'individual'].map((id) => ({ id, label: WORDS.aiMode[id], fn: (r) => r.mode === id })),
+      filters: [
+        ...['application', 'tenant', 'individual'].map((id) => ({ id, label: WORDS.aiMode[id], fn: (r) => r.mode === id })),
+        { id: 'writes', label: 'Permite alterar', fn: (r) => r.ability === 'change' },
+        { id: 'verify', label: 'Conferir permissão', fn: (r) => r.ability === 'verify' },
+      ],
     });
     const agentTable = p.sources?.agents ? DataTable({ rows: agents, name: 'agentes-entra', sheet: 'IA · Agentes', pageSize: 15,
       emptyText: ready('agents') && !p.skipped ? 'Nenhuma identidade de agente encontrada.' : 'Não foi possível confirmar o inventário.',
@@ -211,21 +239,32 @@
       { label: 'Apps com permissões de IA', value: covered ? clients : null },
       { label: 'Permissões sem usuário', value: apps, some: 'warn', onclick: () => table.setFilter('application') },
       { label: 'Delegadas para todos', value: broad, some: 'warn', onclick: () => table.setFilter('tenant') },
+      { label: 'Linhas com escrita', value: covered ? writes : null, some: 'warn', onclick: () => table.setFilter('writes') },
       agentTable ? { label: 'Agentes habilitados', value: knownAgents ? enabled : null, onclick: () => agentTable.setFilter('enabled') } : null,
     ]));
+    const first = rows[0];
+    if (first) {
+      const reason = first.mode === 'application' ? 'O aplicativo pode agir sem uma pessoa conectada. Valide o responsável e se a tarefa realmente exige acesso autônomo.'
+        : first.mode === 'tenant' ? 'O consentimento delegado abrange a organização. O acesso efetivo depende do usuário conectado. Confira se o alcance é necessário.'
+          : 'Confira a finalidade da concessão individual e quem ainda precisa do acesso.';
+      const follow = first.ability === 'change' ? 'Compare as alterações permitidas com a tarefa aprovada.'
+        : first.ability === 'verify' ? 'Confira a descrição da permissão no Microsoft Graph.' : 'Confira os dados que o aplicativo pode consultar.';
+      box.append(intelLead(covered ? 'Primeiro acesso a revisar' : 'Revisão da amostra', own(first.name || first.client), reason,
+        intelDetail(own(word('aiMode', first.mode)), h('code', null, own(first.permission)), h('p', null, follow)),
+        first.ability === 'change' ? 'caution' : ''));
+    }
     const anonymous = p.sharing === 'externalUserAndGuestSharing';
     const controls = facts({ name: 'governanca-ia', sheet: 'IA · Políticas' },
       ['Consentimento do usuário', p.consent ? badge(raw(word('aiConsent', p.consent)), p.consent === 'all' ? 'warn' : '') : badge('Não informado')],
       ['Links no SharePoint e OneDrive', p.sharing ? badge(raw(word('sharing', p.sharing)), anonymous ? 'warn' : '') : badge('Não informado')]);
-    box.append(vizRow(
-      vizCard('O que revisar primeiro', h('div', { class: 'intel-lines' },
-        rows.some((r) => r.mode === 'application' || r.mode === 'tenant') ? aiHeading('Acesso amplo', 'Confira o responsável, a finalidade e a aprovação de cada permissão ampla.', true)
-          : aiHeading('Revisão de acessos', 'Compare as permissões com a finalidade aprovada para cada aplicativo.'),
-        anonymous ? aiHeading('Links anônimos permitidos', 'Revise os sites com dados sensíveis e seus links de compartilhamento.', true)
-          : aiHeading('Conteúdo acessível à IA', 'Revise os grupos e as permissões dos sites usados pelas equipes.'))),
-      vizCard('Políticas da organização', controls, 'O limite de compartilhamento não comprova que um arquivo foi exposto ou usado por IA.')));
+    box.append(vizRow(vizCard('Políticas da organização', controls, anonymous
+      ? 'Links anônimos são permitidos. Revise o compartilhamento nos sites com dados sensíveis.'
+      : 'O limite de compartilhamento não comprova que um arquivo foi exposto ou usado por IA.')));
     box.append(section('Permissões de IA no Microsoft Graph',
-      'Cada linha reúne um aplicativo, uma permissão e um alcance. O relatório verifica as famílias AiEnterpriseInteraction, Copilot, Agent e IdentityRiskyAgent. Não lê conversas.', table));
+      'Cada linha reúne um aplicativo, uma permissão e um alcance. A revisão começa pelo acesso sem usuário, depois pelo delegado para todos e pelo individual. Em cada grupo, a escrita identificada vem primeiro.',
+      h('details', { class: 'intel-method' }, h('summary', null, 'Como interpretar a capacidade'),
+        h('p', null, 'Cada linha reúne um aplicativo, uma permissão e um alcance. O relatório verifica as famílias AiEnterpriseInteraction, Copilot, Agent e IdentityRiskyAgent. Não lê conversas.'),
+        h('p', null, 'A classificação usa ações explícitas da permissão, como Read e ReadWrite. O sufixo All sozinho não indica escrita. As linhas com escrita podem aparecer também nos indicadores de alcance.')), table));
     box.append(section('Identidades de agentes do Microsoft Entra',
       'A lista cobre apenas o Entra Agent ID. Agentes de outras plataformas podem ficar de fora.',
       agentTable || h('p', { class: 'intel-opt' }, 'Módulo opcional desligado. Para incluir o inventário, o operador do portal precisa ativá-lo e o administrador do tenant deve aprovar AgentIdentity.Read.All.')));
@@ -235,32 +274,67 @@
     graphSource: '/oauth2PermissionGrants /servicePrincipals /policies/authorizationPolicy /admin/sharepoint/settings', icon: 'shield',
   });
 
+  function adoptionState(record) {
+    if (record.invalid || [record.enabled, record.active].some((v) => v != null && (!Number.isInteger(v) || v < 0))) return 'conflict';
+    if (record.enabled == null || record.active == null) return 'missing';
+    if (record.active > record.enabled) return 'conflict';
+    return record.enabled === 0 ? 'empty' : 'measured';
+  }
   views.copilot = () => reportPanel('copilot', {}, 'Uso do Copilot', (p) => {
-    const box = h('div', { class: 'intel-report' }), s = p.summary, rows = p.rows || [];
+    const box = h('div', { class: 'intel-report copilot-report' }), s = p.summary;
     if (!s) {
       box.append(h('div', { class: 'alert warn report-limit' }, 'A Microsoft não devolveu o resumo de 28 dias. Verifique a disponibilidade do relatório no centro de administração.'));
       return box;
     }
-    if (s.inactive == null || !rows.length || rows.some((r) => r.inactive == null)) {
-      box.append(h('div', { class: 'alert warn report-limit' }, 'Há contagens ausentes ou inconsistentes. As taxas correspondentes ficaram em branco.'));
-    }
-    const percent = (n) => new Intl.NumberFormat(CFG.intl || 'pt-BR', { maximumFractionDigits: 1 }).format(n) + '%';
+    const state = adoptionState(s);
+    const rows = (p.rows || []).map((r) => ({ ...r, state: adoptionState(r) }));
+    const measured = rows.filter((r) => r.state === 'measured');
+    const refreshed = p.refreshed ? t('Dados da Microsoft até {d}', { d: new Intl.DateTimeFormat(CFG.intl || 'pt-BR', { timeZone: 'UTC' }).format(new Date(p.refreshed + 'T00:00:00Z')) }) : t('Data de atualização indisponível');
     box.append(kpis([
       { label: 'Contas habilitadas', value: s.enabled }, { label: 'Contas ativas', value: s.active },
-      { label: 'Sem atividade registrada', value: s.inactive }, { label: 'Taxa de adoção', value: s.rate, format: percent },
+      { label: 'Sem atividade registrada', value: s.inactive }, { label: 'Taxa de adoção', value: s.rate, format: () => percentage(s.active, s.enabled) },
     ]));
+    if (state !== 'measured') {
+      const empty = state === 'empty';
+      const title = empty ? 'Nenhuma conta habilitada no resumo' : state === 'missing' ? 'O total geral está incompleto' : 'O total geral é inconsistente';
+      const message = empty ? 'A Microsoft informou zero contas habilitadas e zero ativas. Sem uma base de contas habilitadas, a taxa de adoção não se aplica.'
+        : state === 'missing' ? 'A Microsoft não informou uma ou ambas as contagens gerais. Não somamos os aplicativos porque uma pessoa pode usar vários.'
+          : 'Uma contagem é inválida ou o total de contas ativas supera o de habilitadas. A taxa foi omitida.';
+      const summary = intelLead(refreshed, title, message, intelDetail('O que conferir',
+        h('p', null, 'Confira as licenças e o relatório de uso no centro de administração do Microsoft 365. Os dados costumam levar até 48 horas para aparecer.')), empty ? 'quiet' : 'caution');
+      if (!empty) summary.classList.add('alert', 'warn', 'report-limit');
+      box.append(summary);
+    } else {
+      box.append(h('p', { class: 'intel-date' }, raw(refreshed), raw(' · '), '28 dias'));
+    }
+    const issues = [];
+    if (!rows.length) issues.push('A Microsoft não devolveu o detalhamento por aplicativo.');
+    for (const [id, message] of [
+      ['missing', 'Sem uma ou ambas as contagens em {names}.'],
+      ['conflict', 'Ativos acima dos habilitados ou contagem inválida em {names}.'],
+    ]) {
+      const list = rows.filter((r) => r.state === id).map((r) => r.app);
+      if (list.length) issues.push(raw(t(message, { names: list.join(', ') })));
+    }
+    if (state === 'empty' && measured.length) issues.push('Há aplicativos com contas habilitadas apesar do total geral zerado. Confira as duas medições antes de comparar.');
+    if (issues.length) {
+      box.append(h('div', { class: 'alert warn report-limit intel-note' },
+        h('strong', null, 'Limites do detalhamento'), h('ul', { class: 'list' }, ...issues.map((issue) => h('li', null, issue))),
+        h('p', null, 'O traço indica uma medida indisponível. Zero é uma contagem informada pela Microsoft.')));
+    }
     const cards = [];
-    if (s.rate != null) cards.push(vizCard('Uso em qualquer aplicativo',
+    if (state === 'measured') cards.push(vizCard('Uso em qualquer aplicativo',
       donut([[t('Ativas'), s.active, null, '1'], [t('Sem atividade registrada'), s.inactive, null, 'muted']], { total: s.enabled, centerLabel: t('habilitadas'), key: 'copilot' }),
       'O total de pessoas vem da Microsoft. A mesma pessoa pode usar vários aplicativos.'));
-    if (rows.length) cards.push(vizCard('Pessoas ativas por aplicativo', barList(rows.map((r) => [own(r.app), r.active]), null, { every: true })));
+    if (measured.length) cards.push(vizCard('Pessoas ativas por aplicativo', barList(measured.map((r) => [own(r.app), r.active]), null, { every: true }),
+      'Apenas aplicativos com contas habilitadas e contagens válidas.'));
     if (cards.length) box.append(vizRow(...cards));
-    box.append(section('Adoção por aplicativo', 'A taxa divide contas ativas pelas habilitadas em cada aplicativo. Sem contas habilitadas não há taxa.',
-      p.refreshed ? h('p', { class: 'intel-date' }, t('Dados da Microsoft até {d}', { d: new Intl.DateTimeFormat(CFG.intl || 'pt-BR', { timeZone: 'UTC' }).format(new Date(p.refreshed + 'T00:00:00Z')) })) : null,
+    if (rows.length) box.append(section('Adoção por aplicativo', 'A taxa divide contas ativas pelas habilitadas em cada aplicativo. Sem contas habilitadas não há taxa.',
       DataTable({ rows, name: 'adocao-copilot', sheet: 'Copilot · Adoção', columns: [
         plainColumn('app', 'Aplicativo'), { key: 'enabled', label: 'Habilitadas' }, { key: 'active', label: 'Ativas' },
         { key: 'inactive', label: 'Sem atividade registrada' },
-        { key: 'rate', label: 'Taxa de adoção', render: (r) => r.rate == null ? own('') : meter(r.rate), export: (r) => r.rate == null ? '' : percent(r.rate) },
+        { key: 'rate', label: 'Taxa de adoção', render: (r) => r.state === 'measured' ? meter(r.rate) : own(''), export: (r) => r.state === 'measured' ? percentage(r.active, r.enabled) : '' },
+        wordColumn('state', 'Medição', 'adoptionState', (r) => r.state === 'conflict' ? 'warn' : r.state === 'measured' ? 'ok' : ''),
       ] })));
     return box;
   }, {
@@ -269,17 +343,54 @@
   });
 
   views.changes = () => reportPanel('changes', {}, 'Alterações no Entra', (p) => {
-    const box = evidence(p), s = p.summary, rows = p.rows || [];
+    const box = evidence(p), s = p.summary;
     if (!s) return box;
+    const complete = read(p.sources, 'changes') && !p.skipped;
+    const rows = (p.rows || []).map((r) => ({ ...r,
+      within: r.total > 0 ? r.failure / r.total : null,
+      share: s.failure > 0 ? r.failure / s.failure : null,
+    })).sort((a, b) => b.failure - a.failure || b.total - a.total);
+    const concentration = (key, label, denominator) => ({ key, label,
+      render: (r) => own(percentage(r.failure, denominator(r))),
+      export: (r) => r[key] == null ? '' : percentage(r.failure, denominator(r)),
+    });
+    const auditTable = DataTable({ rows, name: 'auditoria-entra', sheet: 'Entra · Alterações', pageSize: 20, columns: [
+      plainColumn('action', 'Operação'), wordColumn('category', 'Categoria', 'auditCategory'), { key: 'total', label: 'Eventos' },
+      { key: 'success', label: 'Com sucesso' }, { key: 'failure', label: 'Falhas ou tempo esgotado' },
+      concentration('within', 'Taxa na operação', (r) => r.total), concentration('share', 'Parcela das falhas', () => s.failure),
+      { key: 'other', label: 'Outros resultados' }, dateColumn('last', 'Evento mais recente'),
+    ], filters: [{ id: 'failure', label: 'Com falhas', fn: (r) => r.failure > 0 },
+      { id: 'roles', label: 'Funções administrativas', fn: (r) => r.category === 'RoleManagement' },
+      { id: 'apps', label: 'Aplicativos', fn: (r) => r.category === 'ApplicationManagement' }] });
     box.append(kpis([
       { label: 'Eventos de auditoria', value: s.total }, { label: 'Com sucesso', value: s.success },
       { label: 'Falhas ou tempo esgotado', value: s.failure, some: 'warn' }, { label: 'Outros resultados', value: s.other },
     ]));
+    if (s.failure && rows.length) {
+      const first = rows[0];
+      const scope = complete ? 'Maior concentração de falhas' : 'Falhas na amostra parcial';
+      const distribution = t('{n} de {total} falhas ou tempos esgotados ({pct}) ocorreram nesta operação.', {
+        n: num(first.failure), total: num(s.failure), pct: percentage(first.failure, s.failure),
+      });
+      const impact = t('{n} de {total} eventos da operação falharam ou esgotaram o tempo.', { n: num(first.failure), total: num(first.total) });
+      const note = complete ? 'No Entra, filtre a auditoria pela operação e confira o motivo e o horário das falhas com a equipe responsável.'
+        : 'A leitura está incompleta. Confirme os volumes na auditoria do Entra antes de comparar operações.';
+      box.append(intelLead(scope, own(first.action || first.category),
+        h('span', null, raw(distribution), raw(' '), note),
+        intelDetail(own(word('auditCategory', first.category)),
+          h('strong', { class: 'intel-ratio' }, raw(percentage(first.failure, first.total))),
+          h('p', null, raw(impact)),
+          h('button', { type: 'button', class: 'intel-action', onclick: () => auditTable.setFilter('failure') }, 'Ver operações com falhas', icon('list'))),
+        complete ? '' : 'caution'));
+    } else {
+      const message = !s.total ? 'A consulta não devolveu eventos no intervalo.'
+        : complete ? 'Nenhum evento com falha ou tempo esgotado entre os registros recebidos.' : 'Nenhuma falha nos eventos recebidos. A amostra é parcial.';
+      box.append(h('p', { class: 'intel-opt' }, message));
+    }
     if (s.total) {
       const categories = new Map();
       for (const r of rows) categories.set(r.category, (categories.get(r.category) || 0) + r.total);
       const counts = [...categories].sort((a, b) => b[1] - a[1]).map(([key, n]) => [own(word('auditCategory', key)), n]);
-      const complete = read(p.sources, 'changes') && !p.skipped;
       // Missing days in a page-limited sample must never appear as dates without activity.
       box.append(vizRow(
         complete ? vizCard('Resultados por dia em UTC', trend('Resultados por dia em UTC', p.days || [],
@@ -287,14 +398,7 @@
         vizCard('Eventos por categoria', barList(counts, s.total))));
     }
     box.append(section('Operações do diretório',
-      'Confira as falhas com a equipe responsável. Uma operação pode gerar vários eventos. Para investigar um evento, abra a auditoria no Microsoft Entra.',
-      DataTable({ rows, name: 'auditoria-entra', sheet: 'Entra · Alterações', pageSize: 20, columns: [
-        plainColumn('action', 'Operação'), wordColumn('category', 'Categoria', 'auditCategory'), { key: 'total', label: 'Eventos' },
-        { key: 'success', label: 'Com sucesso' }, { key: 'failure', label: 'Falhas ou tempo esgotado' },
-        { key: 'other', label: 'Outros resultados' }, dateColumn('last', 'Evento mais recente'),
-      ], filters: [{ id: 'failure', label: 'Com falhas', fn: (r) => r.failure > 0 },
-        { id: 'roles', label: 'Funções administrativas', fn: (r) => r.category === 'RoleManagement' },
-        { id: 'apps', label: 'Aplicativos', fn: (r) => r.category === 'ApplicationManagement' }] })));
+      'A taxa usa o total de eventos da própria operação. A parcela usa todas as falhas da consulta. Ambas incluem tempos esgotados. Uma ação pode gerar vários eventos.', auditTable));
     return box;
   }, {
     subtitle: 'Auditoria do Microsoft Entra nos sete dias de calendário em UTC, incluindo hoje. Os totais agrupam eventos por categoria, operação e resultado.',
