@@ -215,7 +215,9 @@ jobs:
           if [[ "$GITHUB_EVENT_NAME" == push && ! "$BEFORE" =~ ^0+$ ]]; then
             if git cat-file -e "$BEFORE:$entry" 2>/dev/null; then
               previous=$(git show "$BEFORE:$entry" | sed -nE 's/^[[:space:]]*\*[[:space:]]*Version:[[:space:]]*([0-9]+\.[0-9]+\.[0-9]+)[[:space:]]*$/\1/p')
-              if [[ "$previous" == "$version" ]]; then exit 0; fi
+              # A failed CI run may have introduced the version without publishing it.
+              # Retry an untagged version after the fix. Never replace a published tag.
+              if [[ "$previous" == "$version" ]] && git show-ref --verify --quiet "refs/tags/v$version"; then exit 0; fi
             fi
           fi
           # The assets keep stable names for the latest-release links and for the updates in WordPress.

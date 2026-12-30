@@ -134,6 +134,7 @@ final class Hints {
 			'ca' => 'Acesso Condicional', 'authpolicies' => 'Políticas de autenticação', 'appsec' => 'Apps e consentimentos', 'securescore' => 'Secure Score', 'identityscore' => 'Identity Score',
 			'licensing' => 'Licenciamento', 'usage' => 'Uso do M365', 'mailboxes' => 'Caixas de correio', 'storage' => 'OneDrive e SharePoint', 'groups' => 'Grupos', 'domains' => 'Domínios',
 			'posture' => 'Ataque e defesa', 'defender' => 'Incidentes e alertas', 'health' => 'Saúde dos serviços',
+			'aigov' => 'Segurança de IA', 'copilot' => 'Uso do Copilot', 'changes' => 'Alterações no Entra',
 			'act_sync' => 'Ação em dispositivos', 'act_archive' => 'Ação em caixas de correio',
 		][ $type ] ?? $type;
 	}

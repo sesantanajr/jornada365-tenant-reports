@@ -4,6 +4,7 @@ O plugin de diagnóstico e o servidor MCP usam o número de versão do portal: o
 
 ## 3.0.2
 
+- O diagnóstico reconhece Segurança de IA, Uso do Copilot e Alterações no Entra. Os endereços de diagnóstico mantêm os nomes dos recursos e descartam parâmetros e identificadores.
 - Publicação conjunta com o portal 3.0.2. Mesma interface de diagnóstico e de consulta pelo MCP. Nenhum acesso adicional ao WordPress.
 
 ## 3.0.1

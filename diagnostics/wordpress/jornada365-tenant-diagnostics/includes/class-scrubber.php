@@ -23,6 +23,7 @@ final class Scrubber {
 		'roleManagement', 'roleDefinitions', 'roleAssignments', 'roleAssignmentScheduleInstances', 'roleEligibilityScheduleInstances', 'roleEligibilitySchedules', 'roleAssignmentSchedules',
 		'security', 'secureScores', 'secureScoreControlProfiles', 'incidents', 'alerts_v2', 'attackSimulation', 'simulations', 'auditLogs', 'signIns', 'directoryAudits',
 		'reports', 'authenticationMethods', 'userRegistrationDetails', 'admin', 'reportSettings', 'serviceAnnouncement', 'healthOverviews', 'issues',
+		'copilot', 'sharepoint', 'settings',
 		'deviceManagement', 'managedDevices', 'managedDeviceOverview', 'detectedApps', 'deviceCompliancePolicies', 'deviceCompliancePolicyStates', 'deviceConfigurations', 'settingStates', 'configurationPolicies', 'depOnboardingSettings',
 		'userExperienceAnalyticsOverview', 'userExperienceAnalyticsDeviceScores', 'userExperienceAnalyticsBaselines', 'userExperienceAnalyticsScoreHistory', 'userExperienceAnalyticsAppHealthOverview', 'workFromAnywhereMetrics', 'resourcePerformanceMetrics', 'deviceBootPerformanceMetrics', 'batteryHealthMetrics', 'appHealthMetrics',
 		'syncDevice', 'rebootNow', 'windowsDefenderScan', 'windowsDefenderUpdateSignatures', 'deviceAppManagement', 'mobileApps', 'assignments',

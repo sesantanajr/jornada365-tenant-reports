@@ -30,6 +30,8 @@ test( 'two resources the portal reads never share one address', function () {
 		'https://graph.microsoft.com/v1.0/security/alerts_v2?$top=100'                              => 'graph /v1.0/security/alerts_v2',
 		'https://graph.microsoft.com/v1.0/security/attackSimulation/simulations'                    => 'graph /v1.0/security/attackSimulation/simulations',
 		'https://graph.microsoft.com/v1.0/admin/serviceAnnouncement/healthOverviews'                => 'graph /v1.0/admin/serviceAnnouncement/healthOverviews',
+		'https://graph.microsoft.com/v1.0/admin/sharepoint/settings?$select=sharingCapability'       => 'graph /v1.0/admin/sharepoint/settings',
+		"https://graph.microsoft.com/v1.0/copilot/reports/getMicrosoft365CopilotUserCountSummary(period='D28')" => 'graph /v1.0/copilot/reports/getMicrosoft365CopilotUserCountSummary(…)',
 		'https://graph.microsoft.com/v1.0/admin/serviceAnnouncement/issues?$filter=isResolved eq false' => 'graph /v1.0/admin/serviceAnnouncement/issues',
 		'https://graph.microsoft.com/v1.0/directory/deviceLocalCredentials?$select=id&$top=999'     => 'graph /v1.0/directory/deviceLocalCredentials',
 		'https://graph.microsoft.com/v1.0/directory/subscriptions'                                  => 'graph /v1.0/directory/subscriptions',
