@@ -14,6 +14,7 @@ final class Admin_Page {
 	private const KINDS    = [ 'job' => 'Relatório', 'graph' => 'Microsoft', 'php' => 'PHP', 'js' => 'Tela', 'cron' => 'Tarefa automática' ];
 	private const OUTCOMES = [ 'done' => [ 'Concluído', 'good' ], 'error' => [ 'Erro', 'critical' ], 'crash' => [ 'Interrompido', 'critical' ], 'abandoned' => [ 'Abandonado', 'warning' ], 'running' => [ 'Em andamento', 'info' ] ];
 	private const STATES   = [ 'critical' => 'Corrigir', 'warning' => 'Atenção', 'info' => 'Informação', 'good' => 'Certo' ];
+	private const RANK     = [ 'critical' => 0, 'warning' => 1, 'info' => 2 ];
 
 	/** Access created in this request. The password exists only here, and on the screen. */
 	private static mixed $made = null;
@@ -159,21 +160,29 @@ final class Admin_Page {
 		self::tile( 'Saúde do servidor', $count['critical'] + $count['warning'] ? self::n( $count['critical'] + $count['warning'] ) : 'Tudo certo', $count['critical'] + $count['warning'] ? 'pontos para ajustar' : self::n( $count['good'] ) . ' itens conferidos', $count['critical'] ? 'critical' : ( $count['warning'] ? 'warning' : 'good' ) );
 		echo '</div>';
 
-		$todo = array_filter( $checks, static fn( array $c ): bool => in_array( $c['status'], [ 'critical', 'warning' ], true ) );
-		usort( $todo, static fn( array $a, array $b ): int => ( 'critical' === $b['status'] ) <=> ( 'critical' === $a['status'] ) );
+		$todo = [];
+		foreach ( $checks as $c ) {
+			if ( isset( self::RANK[ $c['status'] ] ) && 'info' !== $c['status'] ) {
+				$todo[] = [ $c['status'], $c['label'] . ': ' . $c['value'], $c['advice'], '' ];
+			}
+		}
+		foreach ( array_slice( self::causes( $failures ), 0, 6 ) as $c ) {
+			$todo[] = [ $c['state'], $c['meaning'], $c['advice'], self::n( $c['hits'] ) . ( 1 === $c['hits'] ? ' vez' : ' vezes' ) . ' · ' . $c['where'] . ( $c['others'] ? ' · e mais ' . self::n( $c['others'] ) : '' ) ];
+		}
+		usort( $todo, static fn( array $a, array $b ): int => self::RANK[ $a[0] ] <=> self::RANK[ $b[0] ] );
 		echo '<h2>O que fazer agora</h2>';
-		if ( ! $todo && ! $failures ) {
+		if ( ! $todo ) {
 			echo '<p class="j365td-empty">Nada a corrigir no período.</p>';
 		} else {
 			echo '<ul class="j365td-todo">';
-			foreach ( $todo as $c ) {
-				self::todo( $c['status'], $c['label'] . ': ' . $c['value'], $c['advice'] );
-			}
-			foreach ( array_slice( self::causes( $failures ), 0, 6 ) as $c ) {
-				self::todo( $c['state'], $c['meaning'], $c['advice'], self::n( $c['hits'] ) . ( 1 === $c['hits'] ? ' vez' : ' vezes' ) . ' · ' . $c['where'] . ( $c['others'] ? ' · e mais ' . self::n( $c['others'] ) : '' ) );
+			foreach ( $todo as $item ) {
+				self::todo( ...$item );
 			}
 			echo '</ul>';
 		}
+
+		$version = Plugin::portal_version();
+		$none    = Plugin::portal_reports_events() || '' === $version ? 'Nenhum relatório gerado no período.' : 'O portal ' . $version . ' não informa as gerações. Atualize para a versão 2.1.0 para ver duração, memória e resultado de cada relatório.';
 
 		echo '<h2>Relatórios</h2>';
 		self::table(
@@ -192,7 +201,7 @@ final class Admin_Page {
 				],
 				$reports
 			),
-			Plugin::portal_reports_events() || '' === $version = Plugin::portal_version() ? 'Nenhum relatório gerado no período.' : 'O portal ' . $version . ' não informa as gerações. Atualize para a versão 2.1.0 para ver duração, memória e resultado de cada relatório.'
+			$none
 		);
 
 		echo '<h2>Servidor</h2>';
@@ -205,8 +214,7 @@ final class Admin_Page {
 
 	/** Failures with the same explanation become one, the ones that stopped a report first. */
 	private static function causes( array $failures ): array {
-		$rank = [ 'critical' => 0, 'warning' => 1, 'info' => 2 ];
-		$out  = [];
+		$out = [];
 		foreach ( $failures as $f ) {
 			$state = match ( true ) {
 				'job' === $f['kind'], str_starts_with( $f['code'], 'Fatal' )                              => 'critical',
@@ -218,7 +226,7 @@ final class Admin_Page {
 			if ( '' === $f['advice'] || ( 'php' === $f['kind'] && 'critical' !== $state ) ) {
 				continue;
 			}
-			$first = ! $seen || $rank[ $state ] < $rank[ $seen['state'] ];
+			$first = ! $seen || self::RANK[ $state ] < self::RANK[ $seen['state'] ];
 			$out[ $f['meaning'] ] = [
 				'state'   => $first ? $state : $seen['state'],
 				'meaning' => $f['meaning'],
@@ -228,7 +236,7 @@ final class Admin_Page {
 				'others'  => $seen ? $seen['others'] + 1 : 0,
 			];
 		}
-		usort( $out, static fn( array $a, array $b ): int => [ $rank[ $a['state'] ], $b['hits'] ] <=> [ $rank[ $b['state'] ], $a['hits'] ] );
+		usort( $out, static fn( array $a, array $b ): int => [ self::RANK[ $a['state'] ], $b['hits'] ] <=> [ self::RANK[ $b['state'] ], $a['hits'] ] );
 		return $out;
 	}
 

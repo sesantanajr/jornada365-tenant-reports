@@ -95,7 +95,10 @@ final class Health {
 		$late = time() - $next;
 		$last = Portal_Data::maintenance()['last_cron'];
 		$text = ( $last ? 'última execução: ' . wp_date( 'd/m/Y H:i', (int) strtotime( $last ) ) : 'nenhuma execução registrada' ) . ( $late > 0 ? ' · atraso: ' . human_time_diff( $next ) : '' );
-		return [ 'Tarefas automáticas (WP-Cron)', $late > 3 * HOUR_IN_SECONDS ? 'warning' : 'good', $text, 'O WP-Cron não está rodando. Crie no painel da hospedagem uma tarefa a cada 15 minutos que abra ' . site_url( 'wp-cron.php?doing_wp_cron' ) . '.' ];
+		if ( $late <= 3 * HOUR_IN_SECONDS ) {
+			return [ 'Tarefas automáticas (WP-Cron)', $last ? 'good' : 'info', $text, 'A tarefa roda de hora em hora. O portal registra as execuções a partir da versão 2.1.0.' ];
+		}
+		return [ 'Tarefas automáticas (WP-Cron)', 'warning', $text, 'O WP-Cron não está rodando. Crie no painel da hospedagem uma tarefa a cada 15 minutos que abra ' . site_url( 'wp-cron.php?doing_wp_cron' ) . '.' ];
 	}
 
 	private static function tables(): array {
