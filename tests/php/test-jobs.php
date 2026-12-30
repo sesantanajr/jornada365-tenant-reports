@@ -50,9 +50,9 @@ function taken( string $id, string $status ): void { set_job( $id, [ 'status' =>
 function crash( string $taken = '' ): array {
 	$file = sys_get_temp_dir() . '/j365tp-test-' . getmypid() . '.sqlite';
 	$ini  = php_ini_loaded_file();
-	exec( escapeshellarg( PHP_BINARY ) . ( $ini ? ' -c ' . escapeshellarg( $ini ) : '' ) . ' ' . escapeshellarg( __FILE__ ) . ' crash ' . escapeshellarg( $file ) . " $taken 2>&1", $out );
+	exec( escapeshellarg( PHP_BINARY ) . ( $ini ? ' -c ' . escapeshellarg( $ini ) : '' ) . ' ' . escapeshellarg( __FILE__ ) . ' crash ' . escapeshellarg( $file ) . " $taken 2>&1", $out, $code );
 	ok( str_contains( implode( "\n", $out ), 'Allowed memory size' ), 'the child died: ' . implode( ' ', array_slice( $out, -3 ) ) );
-	$GLOBALS['child_said'] = 'PHP ' . PHP_VERSION . ', the child said: ' . implode( ' | ', array_slice( $out, -6 ) );
+	$GLOBALS['child_said'] = 'PHP ' . PHP_VERSION . ', exit ' . $code . ', the child said: ' . implode( ' | ', array_slice( $out, -12 ) );
 	$row = ( new Test_Database( $file ) )->get_row( 'SELECT * FROM wp_j365_jobs' );
 	@unlink( $file );
 	return $row;
@@ -74,6 +74,12 @@ if ( 'crash' === ( $argv[1] ?? '' ) ) { // child process of the test about fatal
 		}
 	} ] );
 	$id = start( 'guests' );
+	register_shutdown_function( static function () {
+		echo "\n[first] used=" . memory_get_usage() . ' real=' . memory_get_usage( true ) . ' limit=' . ini_get( 'memory_limit' ) . ' last=' . substr( (string) ( error_get_last()['message'] ?? 'none' ), 0, 30 );
+		register_shutdown_function( static function () {
+			echo "\n[last] used=" . memory_get_usage() . ' row=' . json_encode( $GLOBALS['wpdb']->get_row( 'SELECT status, message, cache_key, updated_at FROM wp_j365_jobs' ) );
+		} );
+	} );
 	Jobs::run( $id, session() );
 	exit;
 }
