@@ -52,6 +52,7 @@ function crash( string $taken = '' ): array {
 	$ini  = php_ini_loaded_file();
 	exec( escapeshellarg( PHP_BINARY ) . ( $ini ? ' -c ' . escapeshellarg( $ini ) : '' ) . ' ' . escapeshellarg( __FILE__ ) . ' crash ' . escapeshellarg( $file ) . " $taken 2>&1", $out );
 	ok( str_contains( implode( "\n", $out ), 'Allowed memory size' ), 'the child died: ' . implode( ' ', array_slice( $out, -3 ) ) );
+	$GLOBALS['child_said'] = 'PHP ' . PHP_VERSION . ', the child said: ' . implode( ' | ', array_slice( $out, -6 ) );
 	$row = ( new Test_Database( $file ) )->get_row( 'SELECT * FROM wp_j365_jobs' );
 	@unlink( $file );
 	return $row;
@@ -127,7 +128,7 @@ test( 'a step whose worker vanished runs once more; the second time the user is 
 
 test( 'out of memory: the user reads why, and no data stays behind', function () {
 	$row = crash();
-	same( [ 'error', null ], [ $row['status'], $row['state'] ] );
+	same( [ 'error', null ], [ $row['status'], null === $row['state'] ? null : 'kept' ], $GLOBALS['child_said'] );
 	ok( str_contains( $row['message'], 'sem memória' ) && str_contains( $row['message'], '64M' ), $row['message'] );
 } );
 

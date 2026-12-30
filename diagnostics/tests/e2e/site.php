@@ -12,10 +12,15 @@ const PLUGINS = [ 'jornada365-tenant-portal/jornada365-tenant-portal.php', 'jorn
 
 /** The answer to run.mjs. An error of the database never passes in silence. */
 function answer( array $data = [] ): void {
-	foreach ( (array) ( $GLOBALS['EZSQL_ERROR'] ?? [] ) as $e ) {
-		fwrite( STDERR, 'Database: ' . wp_strip_all_tags( $e['error'] ) . "\n  " . $e['query'] . "\n" );
+	// Before it creates a table, WordPress (dbDelta) asks MySQL to describe it and keeps the "no such table" answer.
+	$errors = array_filter(
+		(array) ( $GLOBALS['EZSQL_ERROR'] ?? [] ),
+		static fn( $e ) => ! preg_match( '/^DESCRIBE \S+;?$/', trim( (string) $e['query'] ) )
+	);
+	foreach ( $errors as $e ) {
+		fwrite( STDERR, 'Database: ' . wp_strip_all_tags( (string) $e['error_str'] ) . "\n  " . $e['query'] . "\n" );
 	}
-	if ( ! empty( $GLOBALS['EZSQL_ERROR'] ) ) {
+	if ( $errors ) {
 		exit( 1 );
 	}
 	echo wp_json_encode( (object) $data );
