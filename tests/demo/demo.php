@@ -7,7 +7,8 @@
  * environment type must be 'local' and the address must be a loopback address with HTTPS.
  *
  * Usage: create wp-content/mu-plugins/demo.php with the line below, activate the plugin and open
- * https://localhost/?j365demo=signin (add &scenario=basic or &scenario=empty for the other tenants).
+ * https://localhost/?j365demo=signin (add &scenario=basic or &scenario=empty for the other tenants,
+ * and &upgrade=1 for a tenant whose app still has only the permissions of the previous version).
  *
  *     <?php require '/path/to/the/repository/tests/demo/demo.php';
  */
@@ -53,7 +54,11 @@ add_action( 'template_redirect', static function (): void {
 	update_option( 'j365demo_scenario', in_array( $scenario, [ 'basic', 'empty' ], true ) ? $scenario : 'complete', false );
 	J365TP\Tenant_Repository::register_app( TENANT, APP_ID, guid( 'portal app' ), DEMO_UPN, 'auto' );
 	J365TP\Session::create( TENANT, OID, DEMO_UPN, DEMO_NAME, [ [ 'id' => '62e90394-69f5-4237-9190-012177145e10', 'name' => 'Global Administrator' ] ], [ 'name' => 'Northwind Traders', 'domain' => 'northwind.example' ] );
-	$scopes = implode( ' ', J365TP\Settings::graph_scopes() );
+	$granted = J365TP\Settings::graph_scopes();
+	if ( ! empty( $_GET['upgrade'] ) ) {
+		$granted = array_values( array_diff( $granted, array_keys( J365TP\Settings::PERMISSION_UNLOCKS ) ) );
+	}
+	$scopes = implode( ' ', $granted );
 	$state  = [
 		'tid' => TENANT, 'clientId' => APP_ID, 'rt' => 'demo', 'rtExp' => 1000 * ( time() + DAY_IN_SECONDS ),
 		'tokens'  => [ 'graph' => [ 'at' => token( [ 'scp' => $scopes ] ), 'exp' => 1000 * ( time() + DAY_IN_SECONDS ), 'scp' => explode( ' ', $scopes ) ] ],

@@ -62,9 +62,16 @@
 
   const msLocale = () => ({ 'pt-BR': 'pt-BR', pt: 'pt-BR', en: 'en-US', es: 'es-ES' }[CFG.lang] || CFG.lang || 'pt-BR');
 
-  function scopesFor(purpose) {
+  /**
+   * Signing in asks for what the tenant already granted to its app (".default"), never for a list of
+   * names: a permission added by a new version of the portal would otherwise send every person who
+   * is not an administrator to "needs admin approval" at Microsoft. What is missing is seen in the
+   * token and asked of an administrator inside the portal. The names go only with the request for
+   * consent of the manual connection, where the administrator is the one answering.
+   */
+  function scopesFor(purpose, named = false) {
     if (purpose === 'exo') return ['openid', 'profile', 'offline_access', ...(SPA.exoScopes || [])];
-    return SPA.scopes;
+    return named ? SPA.scopes : (SPA.loginScopes || SPA.scopes);
   }
 
   /** Public auth endpoints of the portal: JSON in, JSON out (problems come back as { ok:false, url }). */
@@ -89,19 +96,19 @@
    * Full-page redirect to Microsoft with the tenant's own app. purpose: login | resume | exo.
    * prompt: '' | 'none' (silent) | 'select_account' | 'consent'.
    */
-  async function signIn({ tenantId, clientId, loginHint = '', prompt = '', purpose = 'login', returnTo = '' }) {
+  async function signIn({ tenantId, clientId, loginHint = '', prompt = '', purpose = 'login', returnTo = '', named = prompt === 'consent' }) {
     if (!enabled()) throw new Error('per-tenant sign-in disabled');
     const begin = await post('auth/begin');
     if (!begin.ok || !begin.nonce) throw new Error(t(begin.message || 'Não foi possível iniciar a entrada. Tente novamente.'));
     const verifier = rand(48);
     const st = rand(24);
-    ss.set(PEND, { st, verifier, tid: tenantId, clientId, nonce: begin.nonce, purpose, returnTo: returnTo || location.href, loginHint, prompt, at: Date.now() });
+    ss.set(PEND, { st, verifier, tid: tenantId, clientId, nonce: begin.nonce, purpose, returnTo: returnTo || location.href, loginHint, prompt, named, at: Date.now() });
     const q = new URLSearchParams({
       client_id: clientId,
       response_type: 'code',
       redirect_uri: SPA.redirectUri,
       response_mode: 'fragment',
-      scope: scopesFor(purpose).join(' '),
+      scope: scopesFor(purpose, named).join(' '),
       state: st,
       nonce: begin.nonce,
       code_challenge: await pkce(verifier),
@@ -169,6 +176,11 @@
         await signIn({ tenantId: pend.tid, clientId: pend.clientId, loginHint: pend.loginHint, purpose: 'resume', returnTo: pend.returnTo });
         return;
       }
+      // An app that Microsoft refuses to answer by ".default": ask once more, by name.
+      if (pend && !pend.named && pend.purpose !== 'exo' && pend.prompt !== 'none' && (err === 'invalid_scope' || /AADSTS(70011|650053|65005)\b/.test(p.get('error_description') || ''))) {
+        await signIn({ tenantId: pend.tid, clientId: pend.clientId, loginHint: pend.loginHint, prompt: pend.prompt, purpose: pend.purpose, returnTo: pend.returnTo, named: true });
+        return;
+      }
       await fail(err, p.get('error_description'));
       return;
     }
@@ -184,7 +196,7 @@
       code: p.get('code'),
       redirect_uri: SPA.redirectUri,
       code_verifier: pend.verifier,
-      scope: scopesFor(pend.purpose).join(' '),
+      scope: scopesFor(pend.purpose, !!pend.named).join(' '),
     });
     if (!tok.access_token || !tok.id_token) { await fail(tok.error || 'invalid_token', tok.error_description); return; }
 
@@ -192,7 +204,7 @@
     const st = { tid: String(idc.tid || pend.tid).toLowerCase(), clientId: pend.clientId, rt: '', tokens: {}, account: { upn: idc.preferred_username || '', name: idc.name || '', oid: idc.oid || '' }, rtExp: Date.now() + 23.5 * 3600 * 1000 };
     keep(st, pend.purpose === 'exo' ? 'exo' : 'graph', tok);
     if (!st.tokens.graph) {
-      const g = await tokenRequest(st.tid, { client_id: st.clientId, grant_type: 'refresh_token', refresh_token: st.rt, scope: SPA.scopes.join(' ') });
+      const g = await tokenRequest(st.tid, { client_id: st.clientId, grant_type: 'refresh_token', refresh_token: st.rt, scope: scopesFor('login').join(' ') });
       if (!g.access_token) { await fail(g.error || 'invalid_token', g.error_description); return; }
       keep(st, 'graph', g);
     }

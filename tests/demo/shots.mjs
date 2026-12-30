@@ -4,6 +4,7 @@
 //   --views=overview,identity   screens (default: every screen of the menu)
 //   --lang=pt-BR|en|es  --theme=light|dark  --width=1440  --height=900  --scenario=complete|basic|empty
 //   --full                      whole page instead of the first screen
+//   --upgrade                   a tenant whose app lacks the permissions of this version (permissions.png)
 // PHP: environment variable PHP ("php|-c|php.ini"). Browser: PLAYWRIGHT (folder of the module) and CHROME.
 import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -80,9 +81,16 @@ const settle = async () => {
   await page.waitForTimeout(700); // entrance animations
 };
 fs.mkdirSync(out, { recursive: true });
-await page.goto(`${url}/?j365demo=signin&scenario=${opt.scenario ?? 'complete'}`, { waitUntil: 'load' });
+await page.goto(`${url}/?j365demo=signin&scenario=${opt.scenario ?? 'complete'}${opt.upgrade ? '&upgrade=1' : ''}`, { waitUntil: 'load' });
 await page.waitForSelector('.app-content', { timeout: 60_000 });
 await settle();
+if (opt.upgrade) {
+  await page.waitForSelector('.perm-dlg', { timeout: 10_000 });
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: path.join(out, 'permissions.png') });
+  await page.click('.perm-dlg .perm-ask-act button');
+  await page.waitForTimeout(400);
+}
 const all = await page.evaluate(() => [...document.querySelectorAll('.side-nav [data-v]')].map((b) => b.dataset.v));
 const views = opt.views ? String(opt.views).split(',') : [...new Set(all)];
 for (const view of views) {

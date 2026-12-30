@@ -1393,6 +1393,53 @@
     return ul;
   }
 
+  /**
+   * A new version of the portal reads more than the app of the tenant was granted. On arrival, once
+   * for each set of missing permissions, the portal says what is new and why, and asks before
+   * anything changes. The notice at the top of the page stays for whoever answers "not now".
+   */
+  function askForPermissions(perm, ten, u) {
+    const missing = perm.missing || [];
+    if (!missing.length || !['partial', 'blocked'].includes(perm.state)) return null;
+    const mark = ten.id + '|' + [...missing].sort().join(' ');
+    try {
+      if (sessionStorage.getItem('j365.perm.asked') === mark) return null;
+      sessionStorage.setItem('j365.perm.asked', mark);
+    } catch (_) { /* without storage the question comes back with the next page */ }
+    const perTenant = perm.mode === 'per_tenant';
+    const can = !!(u.can && (perTenant ? u.can.updateTenantApp : u.can.manageAccess));
+    const connect = perTenant && window.J365Landing && window.J365Landing.openConnect;
+    const details = perm.details && perm.details.length ? perm.details : missing.map((name) => ({ name }));
+    const readOnly = missing.every((name) => /\.Read(Basic)?\./.test(name));
+    const roles = perTenant ? ((CFG.spa && CFG.spa.connectRoles) || []) : ['Global Administrator', 'Privileged Role Administrator'];
+    let d = null;
+    const apply = !can ? null : perTenant
+      ? (connect ? h('button', { class: 'btn primary', type: 'button', onclick: () => { d.close(); connect({ tenantId: ten.id, update: true }); } }, 'Aplicar agora') : null)
+      : h('a', { class: 'btn primary', href: perm.approveUrl }, 'Aprovar agora');
+    const fact = (text) => h('li', null, icon('check'), h('span', null, text));
+    const groups = new Map();
+    for (const p of details) groups.set(p.module || '', [...(groups.get(p.module || '') || []), p]);
+    const body = h('div', { class: 'dlg-body perm-ask' },
+      h('p', null, raw(t('Esta versão do portal lê mais sinais do Microsoft 365. O aplicativo {s}, que já existe no seu tenant, precisa de {n} permissão(ões) a mais para liberar os relatórios abaixo.', { s: APP, n: missing.length }))),
+      ...[...groups].map(([module, list]) => h('section', { class: 'perm-ask-group' },
+        module ? h('h3', null, module) : null,
+        h('ul', { class: 'perm-ask-list' }, ...list.map((p) => h('li', { title: p.why || null },
+          h('code', null, raw(p.name)), h('span', null, p.unlocks || p.why || '')))))),
+      h('ul', { class: 'cx-list' },
+        readOnly ? fact('Somente leitura: nenhuma delas altera algo no tenant.') : null,
+        fact('Delegadas: cada pessoa continua vendo só o que as funções dela no Microsoft Entra permitem.'),
+        fact('Sem segredo e sem certificado, como hoje. O que já funciona continua funcionando.')),
+      h('p', { class: 'perm-ask-how' }, raw(apply
+        ? t(perTenant ? 'Ao aplicar, você entra de novo como administrador e o portal atualiza o aplicativo. Leva cerca de um minuto.' : 'Ao aprovar, a Microsoft mostra as permissões e pede a sua confirmação.')
+        : t('Quem pode aplicar: {s}. Envie o link para uma dessas pessoas.', { s: roles.join(', ') }))),
+      h('div', { class: 'perm-ask-act' },
+        h('button', { class: 'btn', type: 'button', onclick: () => d.close() }, 'Agora não'),
+        perm.approveUrl ? h('button', { class: 'btn', type: 'button', onclick: (e) => { J.copyText(perm.approveUrl, e.currentTarget); } }, 'Copiar link para o administrador') : null,
+        apply));
+    d = J.dialog({ title: raw(t('Novas permissões para o aplicativo do seu tenant')), body, wide: true, cls: 'perm-dlg' });
+    return d;
+  }
+
   function modal(title, body) {
     const d = J.dialog({ title: typeof title === 'string' ? raw(title) : title, body: h('div', { class: 'dlg-body' }, body), wide: true });
     return { remove: d.close };
@@ -1869,6 +1916,7 @@
       App.detachMenu = null;
     };
     restoreMenu();
+    askForPermissions(perm, ten, u);
 
     const go = (v, keepScroll = false, replace = false) => {
       App.onReportSettled = null;

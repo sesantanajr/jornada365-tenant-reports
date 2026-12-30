@@ -74,6 +74,8 @@ final class Spa_Auth {
 		return [
 			'authority'   => Token_Service::AUTHORITY,
 			'redirectUri' => self::redirect_uri(),
+			// Signing in takes what the tenant granted; the names are for the consent of a manual connection.
+			'loginScopes' => array_merge( Settings::OIDC_SCOPES, [ Token_Service::GRAPH . '/.default' ] ),
 			'scopes'      => array_merge( Settings::OIDC_SCOPES, array_map( static fn( $s ) => Token_Service::GRAPH . '/' . $s, Settings::graph_scopes() ) ),
 			'exoScopes'   => array_map( static fn( $s ) => Settings::RESOURCE_APPS['exchange']['audience'] . '/' . $s, Settings::exchange_scopes() ),
 			'connectRoles' => array_values( Settings::CONNECT_ROLES ),

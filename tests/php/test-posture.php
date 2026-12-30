@@ -208,3 +208,10 @@ test( 'the page loads every script that brings screens, and lets the analysis en
 	ok( filesize( "$plugin/assets/wasm/j365-engine.wasm" ) > 50000, 'the engine is in the package' );
 	ok( str_contains( $shortcode, "assets/wasm/j365-engine.wasm?ver=" ), 'the page knows where the engine is' );
 } );
+
+test( 'sign-in: a new version never sends who signs in to ask for consent', function () {
+	$config = J365TP\Spa_Auth::client_config();
+	same( [ 'openid', 'profile', 'email', 'offline_access', 'https://graph.microsoft.com/.default' ], $config['loginScopes'], 'what the tenant granted, whatever it is' );
+	same( count( Settings::graph_scopes() ) + 4, count( $config['scopes'] ), 'the consent of a manual connection still names every permission' );
+	ok( in_array( 'https://graph.microsoft.com/SecurityIncident.Read.All', $config['scopes'], true ) );
+} );
