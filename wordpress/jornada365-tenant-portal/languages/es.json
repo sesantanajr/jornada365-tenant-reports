@@ -3238,5 +3238,10 @@
  "Ao aprovar, a Microsoft mostra as permissões e pede a sua confirmação.": "Al aprobar, Microsoft muestra los permisos y pide su confirmación.",
  "Quem pode aplicar: {s}. Envie o link para uma dessas pessoas.": "Quién puede aplicar: {s}. Envíe el enlace a una de esas personas.",
  "Aplicar agora": "Aplicar ahora",
- "Agora não": "Ahora no"
+ "Agora não": "Ahora no",
+ "Segurança em foco": "Seguridad en foco",
+ "Caminhos de ataque abertos, controles reprovados e o que corrigir primeiro.": "Caminos de ataque abiertos, controles reprobados y qué corregir primero.",
+ "Incidentes do Defender XDR em aberto, alertas por técnica e simulações de phishing.": "Incidentes abiertos de Defender XDR, alertas por técnica y simulaciones de phishing.",
+ "Serviços degradados, certificados que vencem, sincronização e compartilhamento.": "Servicios degradados, certificados por vencer, sincronización y uso compartido.",
+ "Requer novas permissões": "Requiere nuevos permisos"
 }

@@ -2377,8 +2377,20 @@
     } else if (c.caReportOnly) notes.push(['info', t('{n} política(s) em modo somente relatório. Revise os resultados da simulação antes de decidir pela ativação.', { n: c.caReportOnly }), go('ca')]);
     if (!notes.length) notes.push(['info', t('As contagens disponíveis não acionaram os critérios de atenção desta visão.')]);
     notes.sort((a, b) => SEVERITY[a[0]] - SEVERITY[b[0]]);
+    // The way into the screens that read the tenant as an attacker and as a defender would.
+    const locked = (App.me?.permissions?.blocked) || [];
+    const focus = [
+      ['posture', 'target', 'Ataque e defesa', 'Caminhos de ataque abertos, controles reprovados e o que corrigir primeiro.'],
+      ['defender', 'siren', 'Incidentes e alertas', 'Incidentes do Defender XDR em aberto, alertas por técnica e simulações de phishing.'],
+      ['health', 'heart', 'Saúde dos serviços', 'Serviços degradados, certificados que vencem, sincronização e compartilhamento.'],
+    ].filter(([view]) => available.includes(view));
+    const focusStrip = focus.length ? h('section', { class: 'focus', 'aria-label': 'Segurança em foco' }, h('h3', null, 'Segurança em foco'),
+      h('div', { class: 'focus-grid' }, ...focus.map(([view, ic, title, text]) => h('button', { class: 'focus-card', type: 'button', onclick: () => App.go(view) },
+        h('span', { class: 'focus-ic' }, icon(ic)),
+        h('span', { class: 'focus-txt' }, h('strong', null, title), h('span', null, text), locked.includes(view) ? h('small', null, icon('lock2'), h('span', null, 'Requer novas permissões')) : null),
+        h('span', { class: 'focus-go', 'aria-hidden': 'true' }, raw('→')))))) : null;
     box.append(insightList(notes.map(([tone, text, go, label]) => ({ tone, text, act: go ? [label || 'Ver relatório', go] : null })), 'Pontos de atenção'),
-      overviewCharts(c, licenses, sources, available), numbers);
+      focusStrip, overviewCharts(c, licenses, sources, available), numbers);
 
     const sourceNames = { organization: 'Organização', directory: 'Diretório Microsoft Entra', ca: 'Acesso Condicional', intune: 'Intune', licenses: 'Licenças' };
     const statuses = { ok: 'Consultado', partial: 'Parcial', unavailable: 'Indisponível' };
@@ -3567,6 +3579,8 @@
   function scoreHistory(days) {
     const chart = h('div', { class: 'score-days' });
     const items = [];
+    const line = days.map((day) => ({ date: String(day.date).slice(0, 10), score: pctOf(day.current, day.max) })).filter((point) => point.score != null)
+      .map((point) => ({ date: point.date, score: Math.round(point.score * 10) / 10 }));
     const dates = new Intl.DateTimeFormat(CFG.intl || 'pt-BR', { month: 'short', day: 'numeric', timeZone: 'UTC' });
     for (const day of days.slice(-8)) {
       const value = pctOf(day.current, day.max);
@@ -3578,6 +3592,11 @@
         h('strong', null, raw(fmtPct(value))),
         h('span', { class: 'score-track', 'aria-hidden': 'true' }, value == null ? null : h('i', { style: 'height:' + Math.max(0, Math.min(value, 100)) + '%' })),
         h('span', null, raw(label))));
+    }
+    // The line shows every measurement and a scale; the bars stay for a page without the pack of screens.
+    if (PACK.trend && line.length > 1) {
+      return vizCard('Evolução da pontuação', PACK.trend('Evolução da pontuação', line.slice(-90), [['score', 'Microsoft Secure Score', '']],
+        { zoom: true, wide: true, fmt: (value) => fmtPct(value), legend: 'last', kind: 'scoreHistory', items }));
     }
     BAR_DATA.set(chart, { items, total: null, opts: { kind: 'scoreHistory' } });
     return vizCard('Evolução da pontuação', chart);

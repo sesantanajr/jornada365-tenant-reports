@@ -2,26 +2,9 @@
 'use strict';
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const zlib = require('node:zlib');
-const { boot, wait } = require('./portal.js');
+const { boot, wait, unzip } = require('./portal.js');
 const samples = require('./samples.js');
 
-/** Files of a ZIP, read by its central directory. A wrong size or CRC throws. */
-function unzip(bytes) {
-  const files = {};
-  let at = bytes.readUInt32LE(bytes.length - 6);
-  for (let n = bytes.readUInt16LE(bytes.length - 12); n > 0; n--) {
-    assert.equal(bytes.readUInt32LE(at), 0x02014b50);
-    const [method, crc, packed, size, name, extra, comment, local] = [bytes.readUInt16LE(at + 10), bytes.readUInt32LE(at + 16), bytes.readUInt32LE(at + 20), bytes.readUInt32LE(at + 24), bytes.readUInt16LE(at + 28), bytes.readUInt16LE(at + 30), bytes.readUInt16LE(at + 32), bytes.readUInt32LE(at + 42)];
-    const start = local + 30 + bytes.readUInt16LE(local + 26) + bytes.readUInt16LE(local + 28);
-    const data = bytes.subarray(start, start + packed), raw = method === 8 ? zlib.inflateRawSync(data) : data;
-    assert.equal(raw.length, size);
-    assert.equal(zlib.crc32(raw), crc);
-    files[bytes.toString('utf8', at + 46, at + 46 + name)] = raw;
-    at += 46 + name + extra + comment;
-  }
-  return files;
-}
 const bytesOf = async (blob) => Buffer.from(await blob.arrayBuffer());
 
 test('the workbook keeps values, dates and text that looks like a formula', async () => {

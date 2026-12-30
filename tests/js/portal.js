@@ -3,6 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const zlib = require('node:zlib');
 const dom = require('./dom.js');
 
 const PLUGIN = process.env.J365TP_TEST_PLUGIN || path.join(__dirname, '../../wordpress/jornada365-tenant-portal');
@@ -61,4 +62,21 @@ const text = (el) => el.textContent.replace(/\s+/g, ' ').trim();
 /** What the browser gets from the REST API. */
 const answer = (status, body, headers = {}) => ({ ok: status >= 200 && status < 300, status, headers: { get: (k) => headers[k] ?? null }, json: async () => body });
 
-module.exports = { boot, account, wait, text, answer, read, dictionary, dom, PLUGIN };
+/** Files of a ZIP, read by its central directory. A wrong size or CRC throws. */
+function unzip(bytes) {
+  const files = {};
+  let at = bytes.readUInt32LE(bytes.length - 6);
+  for (let n = bytes.readUInt16LE(bytes.length - 12); n > 0; n--) {
+    if (bytes.readUInt32LE(at) !== 0x02014b50) throw new Error('not a ZIP directory');
+    const [method, crc, packed, size, name, extra, comment, local] = [bytes.readUInt16LE(at + 10), bytes.readUInt32LE(at + 16), bytes.readUInt32LE(at + 20), bytes.readUInt32LE(at + 24), bytes.readUInt16LE(at + 28), bytes.readUInt16LE(at + 30), bytes.readUInt16LE(at + 32), bytes.readUInt32LE(at + 42)];
+    const start = local + 30 + bytes.readUInt16LE(local + 26) + bytes.readUInt16LE(local + 28);
+    const data = bytes.subarray(start, start + packed), raw = method === 8 ? zlib.inflateRawSync(data) : data;
+    if (raw.length !== size) throw new Error('wrong size in the ZIP');
+    if (zlib.crc32(raw) !== crc) throw new Error('wrong CRC in the ZIP');
+    files[bytes.toString('utf8', at + 46, at + 46 + name)] = raw;
+    at += 46 + name + extra + comment;
+  }
+  return files;
+}
+
+module.exports = { boot, account, wait, text, answer, unzip, read, dictionary, dom, PLUGIN };

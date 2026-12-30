@@ -69,34 +69,44 @@
 
   /* ------------------------------------------------------------- charts */
   const niceStep = (top) => { const raw10 = Math.pow(10, Math.floor(Math.log10(Math.max(1, top) / 4))); const f = top / 4 / raw10; return Math.max(1, (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * raw10); };
-  /** Lines over days, with a scale: points [{ date, <key>: n }], series [[key, label, tone]]. Exported to Excel as a table with its chart. */
-  function trend(title, points, series) {
-    const W = 640, H = 210, L = 40, R = 12, T = 12, B = 28;
-    const top = Math.max(1, ...points.flatMap((p) => series.map(([key]) => +p[key] || 0)));
-    const step = niceStep(top), max = Math.ceil(top / step) * step;
+  /**
+   * Lines over days, with a scale: points [{ date, <key>: n }], series [[key, label, tone]]. Exported to
+   * Excel as a table with its chart. opts.zoom: the scale follows the data instead of starting at zero
+   * (a score that moves from 56% to 62% is otherwise a flat line); opts.fmt writes a value;
+   * opts.legend 'last' shows the latest value where a count shows the total; opts.wide is for a chart
+   * alone in its row, drawn wider so that its text keeps the size of the text around it.
+   */
+  function trend(title, points, series, opts = {}) {
+    const W = opts.wide && window.innerWidth >= 1100 ? 1180 : 640, H = 210, L = opts.fmt ? 52 : 40, R = 12, T = 12, B = 28;
+    const fmt = opts.fmt || num;
+    const values = points.flatMap((p) => series.map(([key]) => +p[key] || 0));
+    const top = Math.max(1, ...values), low = opts.zoom && values.length ? Math.min(...values) : 0;
+    const step = niceStep(opts.zoom ? Math.max(4, top - low) : top);
+    const min = opts.zoom ? Math.max(0, Math.floor(low / step) * step) : 0;
+    const max = Math.max(min + step, Math.ceil(top / step) * step);
     const x = (i) => L + (points.length > 1 ? (i * (W - L - R)) / (points.length - 1) : (W - L - R) / 2);
-    const y = (v) => T + (H - T - B) * (1 - v / max);
+    const y = (v) => T + (H - T - B) * (1 - (v - min) / (max - min));
     const days = new Intl.DateTimeFormat(CFG.intl || 'pt-BR', { day: 'numeric', month: 'short', timeZone: 'UTC' });
     const short = new Intl.DateTimeFormat(CFG.intl || 'pt-BR', { day: '2-digit', month: '2-digit', timeZone: 'UTC' });
     const day = (p, f) => { const d = new Date(p.date + 'T00:00:00Z'); return Number.isFinite(d.getTime()) ? f.format(d) : String(p.date); };
     const label = (p) => day(p, days);
     const el = h('figure', { class: 'trendline' });
-    BAR_DATA.set(el, { title: t(title), items: points.map((p) => [label(p), +p[series[0][0]] || 0]), total: null, opts: { kind: 'trend' } });
+    BAR_DATA.set(el, { title: t(title), items: opts.items || points.map((p) => [label(p), +p[series[0][0]] || 0]), total: null, opts: { kind: opts.kind || 'trend' } });
     if (!points.length) { el.append(h('p', { class: 'muted small' }, 'Nenhum registro.')); return el; }
     let g = '';
-    for (let v = 0; v <= max + step / 2; v += step) g += `<line class="tr-grid" x1="${L}" x2="${W - R}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}"/><text class="tr-ax" x="${L - 7}" y="${(y(v) + 3.5).toFixed(1)}" text-anchor="end">${esc(num(v))}</text>`;
-    const marks = points.length <= 10 ? points.length : 7;
+    for (let v = min; v <= max + step / 2; v += step) g += `<line class="tr-grid" x1="${L}" x2="${W - R}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}"/><text class="tr-ax" x="${L - 7}" y="${(y(v) + 3.5).toFixed(1)}" text-anchor="end">${esc(fmt(v))}</text>`;
+    const marks = points.length <= (W > 640 ? 16 : 10) ? points.length : (W > 640 ? 12 : 7);
     for (let k = 0; k < marks; k++) { const i = marks > 1 ? Math.round((k * (points.length - 1)) / (marks - 1)) : 0; g += `<text class="tr-ax" x="${x(i).toFixed(1)}" y="${H - 8}" text-anchor="${k === 0 && marks > 1 ? 'start' : k === marks - 1 && marks > 1 ? 'end' : 'middle'}">${esc(day(points[i], short))}</text>`; }
     series.forEach(([key, name, tone], s) => {
       const line = points.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${y(+p[key] || 0).toFixed(1)}`).join(' ');
-      if (!s) g += `<path class="tr-area ${tone}" d="${line} L${x(points.length - 1).toFixed(1)} ${y(0).toFixed(1)} L${x(0).toFixed(1)} ${y(0).toFixed(1)} Z"/>`;
+      if (!s && !opts.zoom) g += `<path class="tr-area ${tone}" d="${line} L${x(points.length - 1).toFixed(1)} ${y(0).toFixed(1)} L${x(0).toFixed(1)} ${y(0).toFixed(1)} Z"/>`;
       g += `<path class="tr-line ${tone}" d="${line}"/>`;
-      points.forEach((p, i) => { g += `<circle class="tr-dot ${tone}" cx="${x(i).toFixed(1)}" cy="${y(+p[key] || 0).toFixed(1)}" r="3"><title>${esc(label(p) + ' · ' + t(name) + ': ' + num(+p[key] || 0))}</title></circle>`; });
+      points.forEach((p, i) => { g += `<circle class="tr-dot ${tone}" cx="${x(i).toFixed(1)}" cy="${y(+p[key] || 0).toFixed(1)}" r="3"><title>${esc(label(p) + ' · ' + t(name) + ': ' + fmt(+p[key] || 0))}</title></circle>`; });
     });
-    const total = (key) => points.reduce((a, p) => a + (+p[key] || 0), 0);
-    const chart = h('div', { class: 'tr-chart', role: 'img', 'aria-label': t(title) + ' — ' + series.map(([key, name]) => t(name) + ': ' + num(total(key))).join(', ') });
+    const total = (key) => (opts.legend === 'last' ? fmt(+points[points.length - 1][key] || 0) : num(points.reduce((a, p) => a + (+p[key] || 0), 0)));
+    const chart = h('div', { class: 'tr-chart', role: 'img', 'aria-label': t(title) + ' — ' + series.map(([key, name]) => t(name) + ': ' + total(key)).join(', ') });
     chart.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" aria-hidden="true">${g}</svg>`;
-    el.append(chart, h('figcaption', { class: 'tr-legend' }, ...series.map(([key, name, tone]) => h('span', null, h('i', { class: tone }), name, h('b', null, raw(num(total(key))))))));
+    el.append(chart, h('figcaption', { class: 'tr-legend' }, ...series.map(([key, name, tone]) => h('span', null, h('i', { class: tone }), name, h('b', null, raw(total(key)))))));
     return el;
   }
   P.trend = trend;

@@ -3411,5 +3411,10 @@
  "Ao aprovar, a Microsoft mostra as permissões e pede a sua confirmação.": "When you approve, Microsoft shows the permissions and asks for your confirmation.",
  "Quem pode aplicar: {s}. Envie o link para uma dessas pessoas.": "Who can apply: {s}. Send the link to one of these people.",
  "Aplicar agora": "Apply now",
- "Agora não": "Not now"
+ "Agora não": "Not now",
+ "Segurança em foco": "Security in focus",
+ "Caminhos de ataque abertos, controles reprovados e o que corrigir primeiro.": "Open attack paths, failed controls and what to fix first.",
+ "Incidentes do Defender XDR em aberto, alertas por técnica e simulações de phishing.": "Open Defender XDR incidents, alerts by technique and phishing simulations.",
+ "Serviços degradados, certificados que vencem, sincronização e compartilhamento.": "Degraded services, expiring certificates, synchronization and sharing.",
+ "Requer novas permissões": "Needs new permissions"
 }

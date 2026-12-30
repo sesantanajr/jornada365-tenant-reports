@@ -6,7 +6,7 @@ const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { boot, wait, text, answer, dom, PLUGIN } = require('./portal.js');
+const { boot, wait, text, answer, dom, PLUGIN, unzip } = require('./portal.js');
 
 const [PHP, ...PHP_OPTIONS] = (process.env.J365TP_PHP || 'php').split(' '); // "php -c other.ini"
 const folders = {};
@@ -250,4 +250,18 @@ test('every collection says what it cost', async () => {
     assert.match(text(box.querySelector('summary')), /^Telemetria desta consulta ?\d+ chamadas ao Microsoft Graph em [\d,]+ m?s$/);
     assert.equal(box.querySelectorAll('dl > div').length, 8);
   }
+});
+
+test('attack and defense goes to Excel with its numbers, its chart and every control', async () => {
+  const portal = boot({ fetch: server(payloads('complete')) });
+  const panel = await show(portal, 'posture');
+  const table = [...panel.querySelectorAll('.dt')].pop();
+  globalThis.__blobs.length = 0;
+  [...table.querySelectorAll('button')].find((b) => (b.getAttribute('title') || '').endsWith('Excel')).click();
+  for (let i = 0; i < 400 && !globalThis.__blobs.length; i++) await wait(5);
+  const files = unzip(Buffer.from(await globalThis.__blobs[0].arrayBuffer()));
+  const strings = files['xl/sharedStrings.xml'].toString();
+  for (const expected of ['Caminhos de ataque abertos', 'Controles reprovados', 'MFA exigida de todos os usuários', 'SigninLogs', 'Dia (UTC)', 'T1110.003']) assert.ok(strings.includes(expected), expected);
+  assert.ok(Object.keys(files).some((name) => /^xl\/charts\/chart\d+\.xml$/.test(name)), 'the sign-in telemetry keeps its chart');
+  assert.doesNotMatch(strings, BROKEN);
 });
