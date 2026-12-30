@@ -39,7 +39,8 @@ test( 'a file that is not the published one is refused', function () {
 	unlink( $file );
 	$give = 'outro arquivo';
 	ok( is_wp_error( apply_filters( 'upgrader_pre_download', false, $url ) ) );
-	ok( is_wp_error( apply_filters( 'upgrader_pre_download', false, Updater::REPO . '/releases/download/v8.0.0/x.zip' ) ), 'an old address' );
+	ok( is_wp_error( apply_filters( 'upgrader_pre_download', false, Updater::REPO . '/releases/download/v8.0.0/jornada365-tenant-diagnostics.zip' ) ), 'an old address' );
+	same( false, apply_filters( 'upgrader_pre_download', false, Updater::REPO . '/releases/download/v9.0.0/jornada365-tenant-portal.zip' ), 'the portal, published in the same release, checks its own file' );
 	same( false, apply_filters( 'upgrader_pre_download', false, 'https://downloads.wordpress.org/x.zip' ) );
 	delete_site_transient( Updater::CACHE );
 } );

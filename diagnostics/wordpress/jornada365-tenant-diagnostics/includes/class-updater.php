@@ -10,12 +10,13 @@ if ( ! defined( 'ABSPATH' ) ) {
 /**
  * Updates in the WordPress panel, from the official releases on GitHub ("Update URI" in the plugin
  * header). A file is installed only when its SHA-256 matches the one GitHub published for it.
+ * The portal, this plugin and the MCP server are published together: one release, one version.
  */
 final class Updater {
 
-	public const REPO  = 'https://github.com/sesantanajr/jornada365-tenant-diagnostics';
+	public const REPO  = 'https://github.com/sesantanajr/jornada365-tenant-reports';
 	public const CACHE = 'j365td_release';
-	private const API  = 'https://api.github.com/repos/sesantanajr/jornada365-tenant-diagnostics/releases/latest';
+	private const API  = 'https://api.github.com/repos/sesantanajr/jornada365-tenant-reports/releases/latest';
 	private const SLUG = 'jornada365-tenant-diagnostics';
 
 	public static function register(): void {
@@ -87,7 +88,8 @@ final class Updater {
 
 	/** Downloads the package of this plugin and compares its SHA-256 before WordPress opens the file. */
 	public static function download( $reply, $package ) {
-		if ( false !== $reply || ! is_string( $package ) || ! str_starts_with( $package, self::REPO . '/releases/download/' ) ) {
+		// Only the file of this plugin: the portal is published in the same releases and checks its own.
+		if ( false !== $reply || ! is_string( $package ) || ! str_starts_with( $package, self::REPO . '/releases/download/' ) || ! str_ends_with( $package, '/' . self::SLUG . '.zip' ) ) {
 			return $reply;
 		}
 		$release = self::release();

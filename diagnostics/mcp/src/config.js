@@ -1,7 +1,7 @@
 import os from 'node:os';
 import path from 'node:path';
 
-export const VERSION = '1.0.0';
+export const VERSION = '3.0.0';
 const LOCAL = new Set(['localhost', '127.0.0.1', '[::1]']);
 
 /**

@@ -24,7 +24,7 @@ Sem acesso, a ferramenta `verificar_portal` funciona mesmo assim. Basta o endere
 
 ## Claude Desktop
 
-1. Baixe [`jornada365-tenant-mcp.mcpb`](https://github.com/sesantanajr/jornada365-tenant-diagnostics/releases/latest/download/jornada365-tenant-mcp.mcpb).
+1. Baixe [`jornada365-tenant-mcp.mcpb`](https://github.com/sesantanajr/jornada365-tenant-reports/releases/latest/download/jornada365-tenant-mcp.mcpb).
 2. Abra **Settings → Desktop app → Extensions → Manage → Advanced settings → Install Extension…** e escolha o arquivo. Em versões mais antigas, o caminho é **Settings → Extensions**.
 3. Preencha o endereço do site, o usuário e a senha. A pasta das evidências é opcional: o padrão é `Documentos/Jornada365`.
 
@@ -36,7 +36,7 @@ Extensões instaladas por arquivo não se atualizam sozinhas. Para atualizar, ba
 
 Requer Node.js 20 ou superior.
 
-1. Baixe [`jornada365-tenant-mcp.mjs`](https://github.com/sesantanajr/jornada365-tenant-diagnostics/releases/latest/download/jornada365-tenant-mcp.mjs) para uma pasta fixa, por exemplo `C:\Jornada365`.
+1. Baixe [`jornada365-tenant-mcp.mjs`](https://github.com/sesantanajr/jornada365-tenant-reports/releases/latest/download/jornada365-tenant-mcp.mjs) para uma pasta fixa, por exemplo `C:\Jornada365`.
 2. No terminal, troque os três valores e o caminho do arquivo:
 
 ```bash

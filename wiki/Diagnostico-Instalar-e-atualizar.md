@@ -4,7 +4,7 @@
 
 ## Instalar
 
-1. Baixe [`jornada365-tenant-diagnostics.zip`](https://github.com/sesantanajr/jornada365-tenant-diagnostics/releases/latest/download/jornada365-tenant-diagnostics.zip).
+1. Baixe [`jornada365-tenant-diagnostics.zip`](https://github.com/sesantanajr/jornada365-tenant-reports/releases/latest/download/jornada365-tenant-diagnostics.zip).
 2. No WordPress, abra **Plugins → Adicionar plugin → Enviar plugin**, escolha o arquivo e ative.
 3. Abra **Tenant Jornada365 → Falhas e evidências**.
 

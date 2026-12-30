@@ -4,7 +4,7 @@
 Pouco. Ele guarda na memória o que aconteceu em cada pedido e grava uma única vez, no fim.
 
 **Ele vê os dados dos meus clientes?**
-Não. O plugin registra nomes de relatórios, códigos, tempos e quantidades. Nomes, e-mails, IDs de tenant, endereços IP, senhas e o conteúdo dos relatórios não são registrados. [Lista completa](https://github.com/sesantanajr/jornada365-tenant-diagnostics/blob/main/docs/dados-coletados.md)
+Não. O plugin registra nomes de relatórios, códigos, tempos e quantidades. Nomes, e-mails, IDs de tenant, endereços IP, senhas e o conteúdo dos relatórios não são registrados. [Lista completa](https://github.com/sesantanajr/jornada365-tenant-reports/blob/main/diagnostics/docs/dados-coletados.md)
 
 **Alguma coisa é enviada para fora?**
 Não automaticamente. O site consulta o GitHub para saber se há versão nova. O pacote de evidências só sai quando você o baixa ou quando o seu assistente o coleta.

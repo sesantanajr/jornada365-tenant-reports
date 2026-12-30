@@ -104,7 +104,9 @@ final class Updater {
 
 	/** Downloads our own package and compares its SHA-256 before WordPress opens the file. */
 	public static function download( $reply, $package ) {
-		if ( false !== $reply || ! is_string( $package ) || ! str_starts_with( $package, self::REPO . '/releases/download/' ) ) {
+		// Only our own file: the diagnostics plugin is published in the same releases and checks its own.
+		if ( false !== $reply || ! is_string( $package ) || ! str_starts_with( $package, self::REPO . '/releases/download/' )
+			|| ! preg_match( '#/' . self::SLUG . '(-\d+\.\d+\.\d+)?\.zip$#D', $package ) ) {
 			return $reply;
 		}
 		$release = self::release();

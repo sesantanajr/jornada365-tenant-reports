@@ -34,4 +34,4 @@ Colete as evidências **antes** e **depois** da mudança e compare. A falha só 
 
 ## Pedir ajuda
 
-Baixe o pacote em **MCP e evidências → Baixar evidências** e anexe a uma [issue](https://github.com/sesantanajr/jornada365-tenant-diagnostics/issues/new/choose). Ele não traz nomes, e-mails, IDs de tenant nem senhas.
+Baixe o pacote em **MCP e evidências → Baixar evidências** e anexe a uma [issue](https://github.com/sesantanajr/jornada365-tenant-reports/issues/new/choose). Ele não traz nomes, e-mails, IDs de tenant nem senhas.

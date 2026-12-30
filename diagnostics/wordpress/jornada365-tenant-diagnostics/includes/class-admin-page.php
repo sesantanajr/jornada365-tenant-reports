@@ -354,7 +354,7 @@ final class Admin_Page {
 				<li>Clique em <strong>Criar acesso para o MCP</strong> acima e copie os três valores para a tela de configuração da extensão.</li>
 				<li>No Claude, peça: <em>“Verifique o portal e colete as evidências dos últimos 7 dias.”</em></li>
 			</ol>
-			<p>Para o Claude Code, o VS Code e outros programas, veja o <a href="<?php echo esc_url( Updater::REPO . '/blob/main/docs/mcp.md' ); ?>" target="_blank" rel="noopener">guia do MCP</a>.</p>
+			<p>Para o Claude Code, o VS Code e outros programas, veja o <a href="<?php echo esc_url( Updater::REPO . '/blob/main/diagnostics/docs/mcp.md' ); ?>" target="_blank" rel="noopener">guia do MCP</a>.</p>
 		</section>
 		<?php
 	}

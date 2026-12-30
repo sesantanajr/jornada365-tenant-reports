@@ -28,4 +28,4 @@ Quem administra o WordPress controla o portal, e o login da Microsoft não prote
 
 ## Plugins
 
-Quais instalar, manter e evitar: [Plugins recomendados](https://github.com/sesantanajr/jornada365-tenant-diagnostics/blob/main/docs/plugins-recomendados.md).
+Quais instalar, manter e evitar: [Plugins recomendados](https://github.com/sesantanajr/jornada365-tenant-reports/blob/main/diagnostics/docs/plugins-recomendados.md).

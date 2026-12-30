@@ -1,5 +1,5 @@
 name: Melhoria
-description: Uma falha que o diagnóstico deveria explicar, ou uma função nova.
+description: Um relatório, um controle de segurança ou uma falha que o diagnóstico deveria explicar.
 labels: [enhancement]
 body:
   - type: textarea

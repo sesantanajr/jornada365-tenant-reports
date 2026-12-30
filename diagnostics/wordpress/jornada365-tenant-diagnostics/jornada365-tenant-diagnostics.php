@@ -1,16 +1,16 @@
 <?php
 /**
  * Plugin Name:       Tenant Jornada365 Diagnóstico
- * Plugin URI:        https://github.com/sesantanajr/jornada365-tenant-diagnostics
+ * Plugin URI:        https://github.com/sesantanajr/jornada365-tenant-reports/tree/main/diagnostics
  * Description:       Registra o que acontece no portal Tenant Jornada365 (duração e falhas dos relatórios, respostas da Microsoft, erros de PHP e de tela), confere a saúde do servidor e gera um pacote de evidências sem dados pessoais. Também cria um acesso somente leitura para o servidor MCP da Jornada 365.
- * Version:           1.0.0
+ * Version:           3.0.0
  * Requires at least: 6.9
  * Requires PHP:      8.1
  * Author:            Sérgio Sant'Ana Júnior – Jornada 365
  * Author URI:        https://jornada365.cloud
  * License:           GPL-2.0-or-later
  * License URI:       https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
- * Update URI:        https://github.com/sesantanajr/jornada365-tenant-diagnostics
+ * Update URI:        https://github.com/sesantanajr/jornada365-tenant-reports/tree/main/diagnostics
  * Text Domain:       jornada365-tenant-diagnostics
  */
 
@@ -18,7 +18,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'J365TD_VERSION', '1.0.0' );
+define( 'J365TD_VERSION', '3.0.0' );
 define( 'J365TD_FILE', __FILE__ );
 define( 'J365TD_DIR', plugin_dir_path( __FILE__ ) );
 define( 'J365TD_URL', plugin_dir_url( __FILE__ ) );

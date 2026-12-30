@@ -1,5 +1,5 @@
 name: Problema
-description: Algo no plugin de diagnóstico ou no servidor MCP não funcionou.
+description: Algo no portal, no plugin de diagnóstico ou no servidor MCP não funcionou.
 labels: [bug]
 body:
   - type: markdown
@@ -11,7 +11,9 @@ body:
     attributes:
       label: Onde aconteceu
       options:
-        - Plugin WordPress
+        - Portal (relatórios, login, telas)
+        - Portal (conexão do tenant ou permissões)
+        - Plugin de diagnóstico
         - Servidor MCP no Claude Desktop
         - Servidor MCP em outro programa
         - Não sei
@@ -21,18 +23,18 @@ body:
     id: relato
     attributes:
       label: O que aconteceu
-      description: O que você fez, o que esperava e o que apareceu. Inclua o horário e a mensagem.
+      description: O que você fez, o que esperava e o que apareceu. Inclua o horário, a tela e a mensagem.
     validations:
       required: true
   - type: textarea
     id: evidencias
     attributes:
       label: Evidências
-      description: Arraste para cá o arquivo de "Baixar evidências" ou o que o MCP salvou. Ele já vem sem dados pessoais.
+      description: Com o plugin de diagnóstico instalado, arraste para cá o arquivo de "Baixar evidências" ou o que o MCP salvou. Ele já vem sem dados pessoais.
   - type: input
     id: versoes
     attributes:
       label: Versões
-      placeholder: Diagnóstico 1.0.0, portal 2.1.0, WordPress 7.1, PHP 8.3
+      placeholder: Tenant Jornada365 3.0.0, WordPress 7.1, PHP 8.3
     validations:
       required: true

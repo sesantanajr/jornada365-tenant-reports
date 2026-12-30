@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Guia e perguntas frequentes
+    url: https://github.com/sesantanajr/jornada365-tenant-reports/wiki
+    about: Instalação, permissões, significado das falhas e roteiros de investigação.

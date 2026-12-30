@@ -8,11 +8,11 @@ namespace J365TD;
 define( 'ABSPATH', __DIR__ );
 final class Plugin {
 	public const PORTAL = 'jornada365-tenant-portal';
-	public static function portal_version(): string { return '2.1.0'; }
+	public static function portal_version(): string { return '3.0.0'; }
 }
 require dirname( __DIR__ ) . '/wordpress/jornada365-tenant-diagnostics/includes/class-hints.php';
 
-$file  = dirname( __DIR__ ) . '/wiki/O-que-cada-falha-significa.md';
+$file  = dirname( __DIR__, 2 ) . '/wiki/O-que-cada-falha-significa.md'; // the wiki of the whole repository
 $table = static function ( string $head, array $rows ): string {
 	$out = "| {$head} | O que aconteceu | O que fazer |\n| --- | --- | --- |\n";
 	foreach ( $rows as $code => [ $meaning, $advice ] ) {

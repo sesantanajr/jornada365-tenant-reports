@@ -58,7 +58,7 @@ test('an error in our scripts is reported once, with its place and without its m
   const { J } = boot({ fetch, config: { telemetry: true } });
   globalThis.J365TP.authenticated = true;
   location.hash = '#licensing';
-  const maria = failure('Cannot read "Maria Silva"', 'portal.js?ver=2.1.0:4448:12');
+  const maria = failure('Cannot read "Maria Silva"', 'portal.js?ver=3.0.0:4448:12');
   assert.equal(J.scriptError(maria), true);
   assert.equal(J.scriptError(maria), true);
   assert.equal(J.scriptError(failure('Failed to fetch', 'core.js:10:5')), false, 'a lost connection is not a mistake');

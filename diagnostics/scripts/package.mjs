@@ -14,7 +14,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = path.join(ROOT, 'dist');
 const SLUG = 'jornada365-tenant-diagnostics';
 const MCP = 'jornada365-tenant-mcp';
-const REPO = `https://github.com/sesantanajr/${SLUG}`;
+const REPO = 'https://github.com/sesantanajr/jornada365-tenant-reports';
 const at = (...parts) => path.join(ROOT, ...parts);
 const read = (...parts) => fs.readFileSync(at(...parts));
 
@@ -81,7 +81,7 @@ function manifest(release, tools, prompts) {
     author: { name: "Sérgio Sant'Ana Júnior – Jornada 365", url: 'https://jornada365.cloud' },
     repository: { type: 'git', url: `${REPO}.git` },
     homepage: REPO,
-    documentation: `${REPO}/blob/main/docs/mcp.md`,
+    documentation: `${REPO}/blob/main/diagnostics/docs/mcp.md`,
     support: `${REPO}/issues`,
     icon: 'icon.png',
     server: {
@@ -102,7 +102,7 @@ function manifest(release, tools, prompts) {
     tools, prompts,
     keywords: ['wordpress', 'microsoft 365', 'jornada 365', 'diagnóstico', 'logs', 'evidências'],
     license: 'GPL-2.0-or-later',
-    privacy_policies: [`${REPO}/blob/main/docs/dados-coletados.md`],
+    privacy_policies: [`${REPO}/blob/main/diagnostics/docs/dados-coletados.md`],
     compatibility: { platforms: ['darwin', 'win32', 'linux'], runtimes: { node: '>=20' } },
   };
 }

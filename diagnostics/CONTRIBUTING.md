@@ -2,7 +2,7 @@
 
 ## Relatar um problema
 
-Abra uma [issue](https://github.com/sesantanajr/jornada365-tenant-diagnostics/issues/new/choose) e anexe o arquivo de **Falhas e evidências → MCP e evidências → Baixar evidências**. Ele já vem sem dados pessoais. Confira capturas de tela e textos antes de enviar: use dados fictícios.
+Abra uma [issue](https://github.com/sesantanajr/jornada365-tenant-reports/issues/new/choose) e anexe o arquivo de **Falhas e evidências → MCP e evidências → Baixar evidências**. Ele já vem sem dados pessoais. Confira capturas de tela e textos antes de enviar: use dados fictícios.
 
 Falhas de segurança seguem outro caminho: [SECURITY.md](SECURITY.md).
 

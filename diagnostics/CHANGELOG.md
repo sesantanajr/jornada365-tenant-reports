@@ -1,10 +1,10 @@
 # Histórico de versões
 
-O plugin e o servidor MCP usam o mesmo número de versão.
+O plugin de diagnóstico e o servidor MCP usam o número de versão do portal: os três são publicados juntos, no mesmo lançamento.
 
-## 1.0.0
+## 3.0.0
 
-Primeira versão.
+Primeira versão publicada, junto com o portal 3.0.0.
 
 **Plugin WordPress**
 

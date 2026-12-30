@@ -11,7 +11,7 @@ A WordPress plugin and an MCP server for the [Tenant Jornada365](https://github.
 
 Both only read the portal and change nothing in it. Names, e-mail addresses, IP addresses, tenant IDs and report content are left out. The interface and the answers are in Brazilian Portuguese.
 
-[Download the plugin](https://github.com/sesantanajr/jornada365-tenant-diagnostics/releases/latest/download/jornada365-tenant-diagnostics.zip) · [Download the Claude extension](https://github.com/sesantanajr/jornada365-tenant-diagnostics/releases/latest/download/jornada365-tenant-mcp.mcpb)
+[Download the plugin](https://github.com/sesantanajr/jornada365-tenant-reports/releases/latest/download/jornada365-tenant-diagnostics.zip) · [Download the Claude extension](https://github.com/sesantanajr/jornada365-tenant-reports/releases/latest/download/jornada365-tenant-mcp.mcpb)
 
 ## What it answers
 
@@ -29,7 +29,7 @@ Both only read the portal and change nothing in it. Names, e-mail addresses, IP 
 
 ## Install the plugin
 
-1. Download [`jornada365-tenant-diagnostics.zip`](https://github.com/sesantanajr/jornada365-tenant-diagnostics/releases/latest/download/jornada365-tenant-diagnostics.zip).
+1. Download [`jornada365-tenant-diagnostics.zip`](https://github.com/sesantanajr/jornada365-tenant-reports/releases/latest/download/jornada365-tenant-diagnostics.zip).
 2. In WordPress, open **Plugins → Add Plugin → Upload Plugin**, choose the file and activate it.
 3. Open **Tenant Jornada365 → Falhas e evidências**.
 
@@ -40,7 +40,7 @@ Recording starts on activation. New versions appear on the WordPress plugins scr
 ## Ask Claude
 
 1. In **Falhas e evidências → MCP e evidências**, select **Criar acesso para o MCP** and copy the three values. The password is shown only once.
-2. Download [`jornada365-tenant-mcp.mcpb`](https://github.com/sesantanajr/jornada365-tenant-diagnostics/releases/latest/download/jornada365-tenant-mcp.mcpb). In Claude Desktop, open **Settings → Desktop app → Extensions → Manage → Advanced settings → Install Extension…** and choose the file.
+2. Download [`jornada365-tenant-mcp.mcpb`](https://github.com/sesantanajr/jornada365-tenant-reports/releases/latest/download/jornada365-tenant-mcp.mcpb). In Claude Desktop, open **Settings → Desktop app → Extensions → Manage → Advanced settings → Install Extension…** and choose the file.
 3. Fill in the three values and ask: *"The devices report stopped this afternoon. Find out why and collect the evidence."*
 
 It also works with Claude Code, VS Code and other MCP clients. Setup for each one is in the [MCP guide](docs/mcp.md) (in Portuguese, with commands you can copy).

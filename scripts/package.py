@@ -9,7 +9,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 ROOT = Path(__file__).resolve().parents[1]
 SLUG = "jornada365-tenant-portal"
 PLUGIN = ROOT / "wordpress" / SLUG
-RELEASE_EXTENSIONS = {".php", ".js", ".css", ".json", ".txt", ".svg", ".jpg", ".webp", ".woff2"}
+RELEASE_EXTENSIONS = {".php", ".js", ".css", ".json", ".txt", ".svg", ".jpg", ".webp", ".woff2", ".wasm"}
 VERSION = r"([0-9]+\.[0-9]+\.[0-9]+)"
 
 
@@ -21,6 +21,10 @@ def plugin_version():
     stable = re.search(r"^Stable tag:\s*" + VERSION + r"\s*$", readme, re.MULTILINE)
     if not (header and runtime and stable and header[1] == runtime[1] == stable[1]):
         raise ValueError("The plugin header, J365TP_VERSION and Stable tag must have the same version.")
+    # The diagnostics plugin and the MCP server are published in the same release, with the same number.
+    diagnostics = re.search(r'"version":\s*"' + VERSION + '"', (ROOT / "diagnostics" / "package.json").read_text(encoding="utf-8"))
+    if not diagnostics or diagnostics[1] != header[1]:
+        raise ValueError("diagnostics/package.json must have the version of the portal.")
     return header[1]
 
 
@@ -49,7 +53,7 @@ def package_plugin():
                 add_file(archive, source, source.relative_to(PLUGIN).as_posix())
             add_file(archive, ROOT / "LICENSE", "LICENSE")
         with ZipFile(temporary_zip) as archive:
-            if archive.testzip() is not None or f"{SLUG}/{SLUG}.php" not in archive.namelist():
+            if archive.testzip() is not None or not {f"{SLUG}/{SLUG}.php", f"{SLUG}/assets/wasm/j365-engine.wasm"} <= set(archive.namelist()):
                 raise RuntimeError(f"Failed ZIP verification: {destination.name}")
         temporary_zip.replace(destination)
     print(destination.relative_to(ROOT).as_posix())

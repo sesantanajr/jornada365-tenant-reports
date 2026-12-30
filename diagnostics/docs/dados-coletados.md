@@ -62,4 +62,4 @@ O servidor MCP não envia dados a mais ninguém e não tem telemetria. A verific
 
 ## Dúvidas
 
-Abra uma [issue](https://github.com/sesantanajr/jornada365-tenant-diagnostics/issues) sem dados reais. Para um assunto sensível, siga a [política de segurança](../SECURITY.md).
+Abra uma [issue](https://github.com/sesantanajr/jornada365-tenant-reports/issues) sem dados reais. Para um assunto sensível, siga a [política de segurança](../SECURITY.md).

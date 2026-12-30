@@ -4,7 +4,7 @@ Tags: microsoft 365, entra id, intune, microsoft graph, reports
 Requires at least: 6.4
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 2.1.0
+Stable tag: 3.0.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
 
@@ -27,6 +27,33 @@ Soluções com a conta de quem clica (permissões delegadas, RBAC da Microsoft):
 O login usa o Microsoft Entra ID. Ao entrar, a organização fornece sua identidade à Microsoft e aprova as permissões do aplicativo do seu diretório. Ao gerar um relatório, o WordPress envia a consulta ao Microsoft Graph com a credencial delegada do usuário. Os dados consultados dependem do relatório escolhido. As ações de Intune e Exchange enviam à Microsoft a operação e os recursos selecionados quando o usuário a confirma. O catálogo de nomes de licenças pode consultar periodicamente a lista pública da Microsoft. Consulte a [política de privacidade da Microsoft](https://privacy.microsoft.com/pt-br/privacystatement) e os [termos dos produtos](https://www.microsoft.com/licensing/terms/).
 
 == Changelog ==
+= 3.0.0 =
+English
+
+* New screen, Attack and defense. It shows how an attacker would reach the data with what is exposed today, as attack paths that close when one link is fixed, and checks 43 controls of Microsoft Entra ID, Conditional Access, applications, Intune, SharePoint and directory synchronization. Each control brings what was found, how an attacker uses it, how to detect it (with a KQL query for Microsoft Sentinel), how to fix it and its MITRE ATT&CK techniques.
+* Sign-in telemetry: failures and lockouts by day, legacy protocols and addresses that try many accounts (password spraying).
+* New screen, Incidents and alerts: Microsoft Defender XDR incidents by severity, owner and age, alerts by product and technique, attack simulations and the people who fall for them again.
+* New screen, Service health: Microsoft 365 services and open issues, Apple certificates and tokens of Intune by expiry date, Windows LAPS coverage, protections of the directory synchronization and the sharing settings of SharePoint and OneDrive.
+* The analysis runs in the browser, in an engine written in Rust and compiled to WebAssembly. The tenant data is not sent anywhere to be analyzed.
+* Eight new read-only permissions. The app of a tenant that is already connected changes only after an administrator confirms it in the portal: a dialog lists each permission and what it unlocks. Without them, everything that worked keeps working.
+* Signing in no longer asks Microsoft for each permission by name, so a new version never stops at Microsoft a person who is not an administrator.
+* Every report shows what its collection cost: calls to Microsoft Graph, pauses asked by Microsoft, volume and time.
+* The history of Microsoft Secure Score is a line chart with a scale. Charts, colors and the overview were refined, and every new screen works on a phone and in the dark theme.
+* The diagnostics plugin and the MCP server are now part of this project and are published in the same release.
+
+Português do Brasil
+
+* Nova tela, Ataque e defesa. Mostra como um invasor chegaria aos dados com o que está exposto hoje, em caminhos de ataque que se fecham quando um elo é corrigido, e confere 43 controles do Microsoft Entra ID, Acesso Condicional, aplicativos, Intune, SharePoint e sincronização do diretório. Cada controle traz o que foi encontrado, como um invasor usa, como detectar (com consulta KQL para o Microsoft Sentinel), como corrigir e as técnicas do MITRE ATT&CK.
+* Telemetria de entradas: falhas e bloqueios por dia, protocolos legados e endereços que tentam muitas contas (pulverização de senhas).
+* Nova tela, Incidentes e alertas: incidentes do Microsoft Defender XDR por severidade, responsável e idade, alertas por produto e técnica, simulações de ataque e quem reincide.
+* Nova tela, Saúde dos serviços: serviços do Microsoft 365 e avisos em aberto, certificados e tokens da Apple no Intune por vencimento, cobertura do Windows LAPS, proteções da sincronização do diretório e compartilhamento do SharePoint e do OneDrive.
+* A análise roda no navegador, em um motor escrito em Rust e compilado para WebAssembly. Os dados do tenant não são enviados a nenhum lugar para serem analisados.
+* Oito novas permissões, todas de leitura. O aplicativo de um tenant já conectado só muda depois que um administrador confirma no portal: uma janela lista cada permissão e o que ela libera. Sem elas, tudo o que já funcionava continua funcionando.
+* A entrada não pede mais cada permissão pelo nome à Microsoft, então uma versão nova nunca barra na Microsoft quem não é administrador.
+* Todo relatório mostra quanto custou a coleta: chamadas ao Microsoft Graph, pausas pedidas pela Microsoft, volume e tempo.
+* O histórico do Microsoft Secure Score é um gráfico de linha com escala. Gráficos, cores e a visão geral foram refinados, e todas as telas novas funcionam no celular e no tema escuro.
+* O plugin de diagnóstico e o servidor MCP agora fazem parte deste projeto e são publicados no mesmo lançamento.
+
 = 2.1.0 =
 English
 

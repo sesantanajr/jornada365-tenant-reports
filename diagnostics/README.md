@@ -11,7 +11,7 @@ Plugin WordPress e servidor MCP para o portal [Tenant Jornada365](https://github
 
 Os dois só leem o portal, sem alterar nada nele. Nomes, e-mails, endereços IP, IDs de tenant e conteúdo de relatórios ficam de fora.
 
-[Baixar o plugin](https://github.com/sesantanajr/jornada365-tenant-diagnostics/releases/latest/download/jornada365-tenant-diagnostics.zip) · [Baixar a extensão do Claude](https://github.com/sesantanajr/jornada365-tenant-diagnostics/releases/latest/download/jornada365-tenant-mcp.mcpb) · [Wiki](https://github.com/sesantanajr/jornada365-tenant-diagnostics/wiki)
+[Baixar o plugin](https://github.com/sesantanajr/jornada365-tenant-reports/releases/latest/download/jornada365-tenant-diagnostics.zip) · [Baixar a extensão do Claude](https://github.com/sesantanajr/jornada365-tenant-reports/releases/latest/download/jornada365-tenant-mcp.mcpb) · [Wiki](https://github.com/sesantanajr/jornada365-tenant-reports/wiki)
 
 ## O que ele responde
 
@@ -29,7 +29,7 @@ Os dois só leem o portal, sem alterar nada nele. Nomes, e-mails, endereços IP,
 
 ## Instalar o plugin
 
-1. Baixe o arquivo [`jornada365-tenant-diagnostics.zip`](https://github.com/sesantanajr/jornada365-tenant-diagnostics/releases/latest/download/jornada365-tenant-diagnostics.zip).
+1. Baixe o arquivo [`jornada365-tenant-diagnostics.zip`](https://github.com/sesantanajr/jornada365-tenant-reports/releases/latest/download/jornada365-tenant-diagnostics.zip).
 2. No WordPress, abra **Plugins → Adicionar plugin → Enviar plugin**, escolha o arquivo e ative.
 3. Abra **Tenant Jornada365 → Falhas e evidências**.
 
@@ -40,7 +40,7 @@ O registro começa na ativação. As próximas versões aparecem na tela de plug
 ## Perguntar ao Claude
 
 1. Em **Falhas e evidências → MCP e evidências**, clique em **Criar acesso para o MCP** e copie os três valores. A senha aparece uma única vez.
-2. Baixe [`jornada365-tenant-mcp.mcpb`](https://github.com/sesantanajr/jornada365-tenant-diagnostics/releases/latest/download/jornada365-tenant-mcp.mcpb). No Claude Desktop, abra **Settings → Desktop app → Extensions → Manage → Advanced settings → Install Extension…** e escolha o arquivo.
+2. Baixe [`jornada365-tenant-mcp.mcpb`](https://github.com/sesantanajr/jornada365-tenant-reports/releases/latest/download/jornada365-tenant-mcp.mcpb). No Claude Desktop, abra **Settings → Desktop app → Extensions → Manage → Advanced settings → Install Extension…** e escolha o arquivo.
 3. Preencha os três valores e pergunte: *"O relatório de dispositivos parou hoje à tarde. Descubra por quê e colete as evidências."*
 
 O Claude consulta o site e recebe respostas como esta, de `listar_falhas`:
@@ -64,7 +64,7 @@ A lista completa, campo por campo: [Dados coletados](docs/dados-coletados.md)
 
 | Para | Leia |
 | --- | --- |
-| Instalar, entender cada falha e investigar um problema | [Wiki](https://github.com/sesantanajr/jornada365-tenant-diagnostics/wiki) |
+| Instalar, entender cada falha e investigar um problema | [Wiki](https://github.com/sesantanajr/jornada365-tenant-reports/wiki) |
 | Conectar o MCP a cada programa | [docs/mcp.md](docs/mcp.md) |
 | Saber o que é registrado | [docs/dados-coletados.md](docs/dados-coletados.md) |
 | Preparar o WordPress para o portal | [docs/plugins-recomendados.md](docs/plugins-recomendados.md) |

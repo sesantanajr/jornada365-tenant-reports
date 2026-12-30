@@ -38,6 +38,8 @@ const plugin = path.join(site, 'wp-content', 'plugins', 'jornada365-tenant-porta
 fs.rmSync(plugin, { recursive: true, force: true });
 fs.cpSync(path.join(ROOT, 'wordpress', 'jornada365-tenant-portal'), plugin, { recursive: true });
 fs.mkdirSync(path.join(site, 'wp-content', 'mu-plugins'), { recursive: true });
+// The demonstration opens the portal without a password: it leaves the site when the pictures are taken.
+process.on('exit', () => fs.rmSync(path.join(site, 'wp-content', 'mu-plugins', 'demo.php'), { force: true }));
 fs.writeFileSync(path.join(site, 'wp-content', 'mu-plugins', 'demo.php'), `<?php require ${JSON.stringify(path.join(HERE, 'demo.php').replaceAll('\\', '/'))};\n`);
 fs.writeFileSync(path.join(tmp, 'prepend.php'), "<?php define( 'WP_HOME', getenv( 'J365_URL' ) ); define( 'WP_SITEURL', WP_HOME ); $_SERVER['HTTPS'] = 'on';\n");
 

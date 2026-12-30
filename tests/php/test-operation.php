@@ -138,5 +138,6 @@ test( 'a package that differs from the published hash is not installed', functio
 	$GLOBALS['download'] = 'tampered';
 	ok( is_wp_error( Updater::download( false, $package ) ), 'tampered file' );
 	ok( is_wp_error( Updater::download( false, Updater::REPO . '/releases/download/v1.0.0/jornada365-tenant-portal.zip' ) ), 'old release' );
+	same( false, Updater::download( false, Updater::REPO . '/releases/download/v9.9.9/jornada365-tenant-diagnostics.zip' ), 'the diagnostics plugin, published in the same release, checks its own file' );
 	same( false, Updater::download( false, 'https://downloads.wordpress.org/plugin/x.zip' ), 'other plugins are not touched' );
 } );

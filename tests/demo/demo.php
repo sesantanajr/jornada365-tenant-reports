@@ -27,7 +27,8 @@ function demo_scenario(): string { return (string) get_option( 'j365demo_scenari
 add_filter( 'pre_http_request', static function ( $answer, array $args, string $url ) {
 	static $graph = null;
 	$host = (string) wp_parse_url( $url, PHP_URL_HOST );
-	if ( false !== $answer || in_array( $host, [ 'localhost', '127.0.0.1' ], true ) ) {
+	// Without the portal there is nothing to demonstrate: the site works as if this file were not here.
+	if ( false !== $answer || ! class_exists( J365TP\Spa_Auth::class, false ) || in_array( $host, [ 'localhost', '127.0.0.1' ], true ) ) {
 		return $answer;
 	}
 	if ( 'login.microsoftonline.com' === $host && str_ends_with( $url, '/v2.0/.well-known/openid-configuration' ) ) {

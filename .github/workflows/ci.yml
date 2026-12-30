@@ -11,8 +11,9 @@ defaults:
 
 jobs:
   test:
-    name: Tests with PHP ${{ matrix.php }}
+    name: Portal with PHP ${{ matrix.php }}
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -37,24 +38,149 @@ jobs:
       - name: Test the browser code
         run: node --test tests/js/*.test.js
 
-  package:
-    needs: test
+  engine:
+    name: Analysis engine (Rust to WebAssembly)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
-      - name: Validate plugin metadata and build the installer
+        with:
+          persist-credentials: false
+      - name: Set up PHP
+        uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: '8.5'
+          extensions: gd, mbstring, openssl, pdo_sqlite, sodium
+          coverage: none
+      - name: Test the rules
+        working-directory: engine
+        run: cargo test --locked
+      - name: Build the module the browser loads
         run: |
+          set -euo pipefail
+          rustup target add wasm32-unknown-unknown
+          python3 scripts/engine.py
+      - name: The screens work with the module just built
+        run: node --test tests/js/views.test.js
+
+  diagnostics:
+    name: Diagnostics with WordPress ${{ matrix.wordpress }}, PHP ${{ matrix.php }}, ${{ matrix.database }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { wordpress: '6.9', php: '8.1', node: 20, database: 'mysql:8.0' }
+          - { wordpress: latest, php: '8.5', node: 24, database: 'mariadb:11.4' }
+    services:
+      database:
+        image: ${{ matrix.database }}
+        env:
+          MYSQL_ROOT_PASSWORD: only-for-this-test
+          MYSQL_DATABASE: wordpress
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -ponly-for-this-test || mariadb-admin ping -h 127.0.0.1 -ponly-for-this-test"
+          --health-interval 5s --health-timeout 5s --health-retries 30
+    env:
+      WP_PATH: /tmp/wordpress
+    defaults:
+      run:
+        shell: bash
+        working-directory: diagnostics
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Set up PHP
+        uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: curl, mbstring, mysqli, openssl, sodium
+          ini-values: memory_limit=256M
+          coverage: none
+          tools: wp-cli
+      - name: Create a WordPress for the tests
+        run: |
+          set -euo pipefail
+          wp core download --path="$WP_PATH" --version="${{ matrix.wordpress }}"
+          cd "$WP_PATH"
+          wp config create --dbname=wordpress --dbuser=root --dbpass=only-for-this-test --dbhost=127.0.0.1
+          wp config set WP_ENVIRONMENT_TYPE local
+          wp config set WP_DEBUG true --raw
+          wp config set WP_DEBUG_LOG /tmp/wordpress-debug.log
+          wp config set WP_DEBUG_DISPLAY false --raw
+          wp config set DISABLE_WP_CRON true --raw
+          wp config set AUTOMATIC_UPDATER_DISABLED true --raw
+          wp config set WP_HTTP_BLOCK_EXTERNAL true --raw
+          wp config set WP_ACCESSIBLE_HOSTS localhost
+          wp core install --url=http://localhost --title=Testes --admin_user=operador --admin_email=operador@example.org --skip-email > /dev/null
+          wp rewrite structure '/%postname%/'
+          wp core version --extra
+      - name: Check the syntax of every PHP file
+        run: find wordpress tests scripts -name '*.php' -print0 | xargs -0 -n1 php -l > /dev/null
+      - name: The wiki says the same as the plugin
+        run: |
+          php scripts/wiki.php
+          git diff --exit-code -- ../wiki
+      - run: npm ci
+      - name: Every check
+        run: npm run check -- "$WP_PATH"
+      - name: What PHP complained about
+        if: failure()
+        run: tail -n 100 /tmp/wordpress-debug.log || true
+
+  package:
+    name: Packages
+    needs: [test, engine, diagnostics]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Build the installer of the portal
+        run: |
+          set -euo pipefail
           archive=$(python3 scripts/package.py)
           slug=jornada365-tenant-portal
           unzip -tq "$archive" "$slug/LICENSE" \
             "$slug/assets/img/overview-glass.webp" \
-            "$slug/assets/img/portal-share.jpg"
-          printf 'Verified installer `%s` including the license, Overview banner and public sharing image.\n' "${archive##*/}" >> "$GITHUB_STEP_SUMMARY"
+            "$slug/assets/img/portal-share.jpg" \
+            "$slug/assets/js/security.js" \
+            "$slug/assets/wasm/j365-engine.wasm"
+          printf 'Verified installer `%s` including the license, the analysis engine and the images.\n' "${archive##*/}" >> "$GITHUB_STEP_SUMMARY"
+      - name: Build the diagnostics plugin and the MCP server
+        working-directory: diagnostics
+        run: |
+          set -euo pipefail
+          npm ci
+          npm run package
+      - name: The official tool accepts the extension
+        working-directory: diagnostics
+        run: |
+          set -euo pipefail
+          npx --yes @anthropic-ai/mcpb@2.1.2 unpack dist/jornada365-tenant-mcp.mcpb "$RUNNER_TEMP/extension"
+          npx --yes @anthropic-ai/mcpb@2.1.2 validate "$RUNNER_TEMP/extension/manifest.json"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: diagnostics
+          path: diagnostics/dist/
+          if-no-files-found: error
 
+  # A new version number, on the default branch, becomes one release with everything people install.
   release:
     needs: package
     if: github.event_name != 'pull_request' && github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:
@@ -62,7 +188,11 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Check the version and prepare the ZIP
+      - uses: actions/download-artifact@v8
+        with:
+          name: diagnostics
+          path: diagnostics/dist
+      - name: Check the version and prepare the files
         id: package
         env:
           BEFORE: ${{ github.event.before }}
@@ -80,10 +210,13 @@ jobs:
               if [[ "$previous" == "$version" ]]; then exit 0; fi
             fi
           fi
-          # The asset keeps a stable name for the latest-release installation link.
+          # The assets keep stable names for the latest-release links and for the updates in WordPress.
           cp "$zip" "dist/$slug.zip"
+          for file in jornada365-tenant-diagnostics.zip jornada365-tenant-mcp.mcpb jornada365-tenant-mcp.mjs; do
+            test -s "diagnostics/dist/$file"
+          done
           echo "tag=v$version" >> "$GITHUB_OUTPUT"
-      - name: Publish the WordPress installer
+      - name: Publish the release
         if: steps.package.outputs.tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
@@ -102,4 +235,8 @@ jobs:
           notes="$RUNNER_TEMP/release-notes.md"
           awk -v header="= ${TAG#v} =" '{ sub(/\r$/, "") } $0 == header { found=1; next } found && /^=/ { exit } found { print }' "wordpress/$slug/readme.txt" > "$notes"
           test -s "$notes"
-          gh release create "$TAG" "dist/$slug.zip" --target "$GITHUB_SHA" --title "Tenant Jornada365 ${TAG#v}" --notes-file "$notes"
+          gh release create "$TAG" "dist/$slug.zip" \
+            diagnostics/dist/jornada365-tenant-diagnostics.zip \
+            diagnostics/dist/jornada365-tenant-mcp.mcpb \
+            diagnostics/dist/jornada365-tenant-mcp.mjs \
+            --target "$GITHUB_SHA" --title "Tenant Jornada365 ${TAG#v}" --notes-file "$notes"
