@@ -75,9 +75,9 @@ if ( 'crash' === ( $argv[1] ?? '' ) ) { // child process of the test about fatal
 	} ] );
 	$id = start( 'guests' );
 	register_shutdown_function( static function () {
-		echo "\n[first] used=" . memory_get_usage() . ' real=' . memory_get_usage( true ) . ' limit=' . ini_get( 'memory_limit' ) . ' last=' . substr( (string) ( error_get_last()['message'] ?? 'none' ), 0, 30 );
+		fwrite( STDERR, "\n[first] used=" . memory_get_usage() . ' real=' . memory_get_usage( true ) . ' limit=' . ini_get( 'memory_limit' ) . ' display=' . ini_get( 'display_errors' ) . ' ob=' . ob_get_level() . ' last=' . substr( (string) ( error_get_last()['message'] ?? 'none' ), 0, 30 ) );
 		register_shutdown_function( static function () {
-			echo "\n[last] used=" . memory_get_usage() . ' row=' . json_encode( $GLOBALS['wpdb']->get_row( 'SELECT status, message, cache_key, updated_at FROM wp_j365_jobs' ) );
+			fwrite( STDERR, "\n[last] used=" . memory_get_usage() . ' real=' . memory_get_usage( true ) . ' row=' . json_encode( $GLOBALS['wpdb']->get_row( 'SELECT status, cache_key, updated_at FROM wp_j365_jobs' ) ) );
 		} );
 	} );
 	Jobs::run( $id, session() );
