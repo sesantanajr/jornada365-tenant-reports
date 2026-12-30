@@ -87,7 +87,11 @@ const shown = (table) => Number(text(table.querySelector('.count')).replace(/[.,
 /** Opens the first rows of every table and returns what was wrong on the screen. */
 async function inspect(portal, view, panel) {
   const wrong = [];
-  const look = (where) => { const m = text(portal.root).match(new RegExp('.{0,60}(?:' + BROKEN.source + ').{0,40}')); if (m) wrong.push(`${view} ${where}: ${m[0]}`); };
+  const look = (where) => {
+    const m = text(portal.root).match(new RegExp('.{0,60}(?:' + BROKEN.source + ').{0,40}'));
+    if (m) wrong.push(`${view} ${where}: ${m[0]}`);
+    for (const s of texts(portal.root)) if (/^(null|undefined|true|false)$/.test(s)) wrong.push(`${view} ${where}: the text "${s}" alone`);
+  };
   look('');
   for (const [n, table] of panel.querySelectorAll('.dt').entries()) {
     for (const row of table.querySelectorAll('tbody tr').filter((r) => !r.classList.contains('detail')).slice(0, 12)) {
