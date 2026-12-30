@@ -15,15 +15,15 @@ function account( string $role ): int {
 	$login = 'teste_' . $role;
 	return username_exists( $login ) ?: wp_insert_user( [ 'user_login' => $login, 'user_pass' => wp_generate_password(), 'role' => $role ] );
 }
-/** The tables of the portal, with what must never leave the site. */
+/** The tables of the portal, with what must never leave the site. The real ones may be there, from another test. */
 function portal_tables(): void {
 	global $wpdb;
-	$wpdb->query( "CREATE TABLE IF NOT EXISTS {$wpdb->prefix}j365_audit (id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT, ts DATETIME NOT NULL, tenant_id CHAR(36), actor VARCHAR(190), action VARCHAR(60), details LONGTEXT, ip VARCHAR(45), PRIMARY KEY (id))" );
-	$wpdb->query( "CREATE TABLE IF NOT EXISTS {$wpdb->prefix}j365_tenants (tenant_id CHAR(36) NOT NULL, display_name VARCHAR(190), status VARCHAR(20), PRIMARY KEY (tenant_id))" );
-	$wpdb->query( "CREATE TABLE IF NOT EXISTS {$wpdb->prefix}j365_jobs (id CHAR(36) NOT NULL, status VARCHAR(20), state LONGBLOB, updated_at DATETIME, PRIMARY KEY (id))" );
 	foreach ( [ 'audit', 'tenants', 'jobs' ] as $t ) {
-		$wpdb->query( "DELETE FROM {$wpdb->prefix}j365_{$t}" );
+		$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}j365_{$t}" );
 	}
+	$wpdb->query( "CREATE TABLE {$wpdb->prefix}j365_audit (id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT, ts DATETIME NOT NULL, tenant_id CHAR(36), actor VARCHAR(190), action VARCHAR(60), details LONGTEXT, ip VARCHAR(45), PRIMARY KEY (id))" );
+	$wpdb->query( "CREATE TABLE {$wpdb->prefix}j365_tenants (tenant_id CHAR(36) NOT NULL, display_name VARCHAR(190), status VARCHAR(20), PRIMARY KEY (tenant_id))" );
+	$wpdb->query( "CREATE TABLE {$wpdb->prefix}j365_jobs (id CHAR(36) NOT NULL, status VARCHAR(20), state LONGBLOB, updated_at DATETIME, PRIMARY KEY (id))" );
 	$tenant = '11111111-2222-3333-4444-555555555555';
 	$row    = static fn( string $action, array $details ) => $wpdb->insert( $wpdb->prefix . 'j365_audit', [ 'ts' => gmdate( 'Y-m-d H:i:s' ), 'tenant_id' => $tenant, 'actor' => 'maria.silva@contoso.example', 'action' => $action, 'details' => json_encode( $details ), 'ip' => '203.0.113.9' ] );
 	$row( 'report_done', [ 'report' => 'identity', 'rows' => 37150, 'version' => '2.1.0' ] );
