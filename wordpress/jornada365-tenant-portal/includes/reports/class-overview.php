@@ -3,6 +3,7 @@ namespace J365TP\Reports;
 
 use J365TP\Graph_Client;
 use J365TP\Graph_Exception;
+use J365TP\Sku_Catalog;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -60,7 +61,8 @@ final class Overview extends Report_Base {
 		$requests[] = [ 'id' => 'ca', 'method' => 'GET', 'url' => '/identity/conditionalAccess/policies?$select=id,state' ];
 		// $count isn't documented for Intune collections; the overview singleton has the enrolled total.
 		$requests[] = [ 'id' => 'intune', 'method' => 'GET', 'url' => '/deviceManagement/managedDeviceOverview' ];
-		$requests[] = [ 'id' => 'skus', 'method' => 'GET', 'url' => '/subscribedSkus?$select=skuId,skuPartNumber,consumedUnits,prepaidUnits,capabilityStatus' ];
+		$requests[] = [ 'id' => 'skus', 'method' => 'GET', 'url' => '/subscribedSkus?$select=skuId,skuPartNumber,consumedUnits,prepaidUnits,capabilityStatus,appliesTo' ];
+		$requests[] = [ 'id' => 'subscriptions', 'method' => 'GET', 'url' => '/directory/subscriptions' ];
 
 		$res = $this->fetch_batch( $state, '_overview_batch', $requests );
 		$checked = gmdate( 'c' );
@@ -114,19 +116,33 @@ final class Overview extends Report_Base {
 			$this->source_error( $state, 'Licenças', $sk );
 		}
 		if ( 'unavailable' !== $sku_status ) {
+			// Optional: without the subscriptions a trial of a paid product looks like a purchase.
+			$subscriptions = 200 === ( $res['subscriptions']['status'] ?? 0 ) ? (array) ( $res['subscriptions']['body']['value'] ?? [] ) : [];
+			$subscriptions = array_map( [ Sku_Catalog::class, 'subscription' ], $subscriptions );
+			$trials        = Sku_Catalog::trials( $subscriptions );
+			$kinds         = [];
 			foreach ( $sk['body']['value'] ?? [] as $s ) {
-				$part = (string) ( $s['skuPartNumber'] ?? '' );
-				$name = \J365TP\Sku_Catalog::name( (string) ( $s['skuId'] ?? '' ), $part );
-				$out['licenses'][] = [
-					'sku'      => $name,
-					'part'     => $part,
-					'kind'     => \J365TP\Sku_Catalog::kind( $part, $name ),
-					'consumed' => Graph_Client::batch_int( $s['consumedUnits'] ?? null ),
-					'enabled'  => Graph_Client::batch_int( $s['prepaidUnits']['enabled'] ?? null ),
-					'status'   => (string) ( $s['capabilityStatus'] ?? '' ),
+				$sku                     = Sku_Catalog::describe( $s, $trials );
+				$kinds[ $sku['skuId'] ]  = $sku['kind'];
+				$out['licenses'][]       = [
+					'sku'      => $sku['name'],
+					'part'     => $sku['part'],
+					'kind'     => $sku['kind'],
+					'consumed' => $sku['consumed'],
+					'enabled'  => $sku['enabled'] + $sku['warning'], // the grace period still counts
+					'status'   => $sku['status'],
 				];
 			}
 			usort( $out['licenses'], static fn( $a, $b ) => [ 'paid' !== $a['kind'], -$a['consumed'] ] <=> [ 'paid' !== $b['kind'], -$b['consumed'] ] );
+
+			$out['renewals'] = [];
+			foreach ( $subscriptions as $s ) {
+				$days = '' !== $s['next'] ? (int) ceil( ( strtotime( $s['next'] ) - time() ) / DAY_IN_SECONDS ) : null;
+				if ( null !== $days && $days >= 0 && $days <= 30 && in_array( $s['status'], [ 'Enabled', 'Warning' ], true ) && in_array( $kinds[ $s['skuId'] ] ?? '', [ 'paid', 'trial', 'review' ], true ) ) {
+					$out['renewals'][] = [ 'name' => Sku_Catalog::name( $s['skuId'], $s['part'] ), 'trial' => $s['trial'], 'units' => $s['units'], 'next' => $s['next'], 'days' => $days ];
+				}
+			}
+			usort( $out['renewals'], static fn( $a, $b ) => $a['days'] <=> $b['days'] );
 		}
 
 		$state['out'] = $out;

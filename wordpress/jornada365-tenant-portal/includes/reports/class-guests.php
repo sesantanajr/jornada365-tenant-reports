@@ -2,6 +2,7 @@
 namespace J365TP\Reports;
 
 use J365TP\Graph_Exception;
+use J365TP\Row_Store;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -13,7 +14,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 final class Guests extends Report_Base {
 
 	public function initial_state( array $params ): array {
-		return [ 'phase' => 0, '_warnings' => [], 'premium' => true ];
+		return [ 'phase' => 0, '_warnings' => [], 'premium' => true, 'guests' => new Row_Store() ];
 	}
 
 	public function step( array $state, array $params, float $deadline ): array {
@@ -23,14 +24,14 @@ final class Guests extends Report_Base {
 		try {
 			$done = $this->fetch_collection( $state, 'guests', $url, $deadline, $head, [ $this, 'map' ] );
 		} catch ( Graph_Exception $e ) {
-			if ( $state['premium'] && empty( $state['guests'] ) && ( $e->is_license_gate() || $e->is_forbidden() || 400 === $e->getCode() ) ) {
+			if ( $state['premium'] && 0 === count( $state['guests'] ) && ( $e->is_license_gate() || $e->is_forbidden() || 400 === $e->getCode() ) ) {
 				$state['premium'] = false;
-				unset( $state['guests'], $state['guests_next'], $state['guests_done'] );
+				unset( $state['guests_next'], $state['guests_done'] );
 				return [ 'state' => $state, 'progress' => 0, 'total' => 0, 'done' => false, 'message' => 'Repetindo sem signInActivity…' ];
 			}
 			throw $e;
 		}
-		$n = count( $state['guests'] ?? [] );
+		$n = count( $state['guests'] );
 		return [ 'state' => $state, 'progress' => $n, 'total' => $done ? $n : 0, 'done' => $done, 'message' => sprintf( '%d convidados…', $n ) ];
 	}
 
@@ -55,19 +56,19 @@ final class Guests extends Report_Base {
 			'state'       => (string) ( $u['externalUserState'] ?? '' ),
 			'stateChanged' => (string) ( $u['externalUserStateChangeDateTime'] ?? '' ),
 			'company'     => (string) ( $u['companyName'] ?? '' ),
-			'lastSignIn'  => self::ts( $u['signInActivity']['lastSignInDateTime'] ?? '' ),
+			'lastSignIn'  => self::last_sign_in( (array) ( $u['signInActivity'] ?? [] ) ),
 		];
 	}
 
 	public function finalize( array $state, array $params ): array {
 		$inactive = (int) \J365TP\Settings::get( 'inactive_days', 90 );
-		$rows     = [];
+		$rows     = new Row_Store();
 		$summary  = [ 'total' => 0, 'pending' => 0, 'accepted' => 0, 'disabled' => 0, 'stale' => 0, 'neverSignIn' => 0, 'byDomain' => [] ];
 
-		foreach ( $state['guests'] ?? [] as $g ) {
-			$days  = $g['lastSignIn'] ? self::days_since( $g['lastSignIn'] ) : null;
-			$stale = $state['premium'] && ( null === $days || $days > $inactive );
-			$rows[] = array_merge( $g, [ 'daysSinceSignIn' => $days, 'stale' => $stale, 'pending' => 'PendingAcceptance' === $g['state'] ] );
+		foreach ( $state['guests'] as $g ) {
+			$days  = self::days_since( $g['lastSignIn'] );
+			$stale = $state['premium'] && self::inactive( $g['lastSignIn'], $g['created'], $inactive );
+			$rows->add( array_merge( $g, [ 'daysSinceSignIn' => $days, 'stale' => $stale, 'pending' => 'PendingAcceptance' === $g['state'] ] ) );
 
 			$summary['total']++;
 			$summary['pending']  += 'PendingAcceptance' === $g['state'] ? 1 : 0;

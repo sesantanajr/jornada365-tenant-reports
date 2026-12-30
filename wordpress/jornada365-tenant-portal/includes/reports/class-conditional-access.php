@@ -37,6 +37,45 @@ final class Conditional_Access extends Report_Base {
 		'allcompliantnetwork' => 'Rede compatível (Global Secure Access)',
 	];
 
+	/**
+	 * How far the policies in force block legacy authentication, which cannot ask for MFA: "yes",
+	 * "exceptions" (everybody but the excluded accounts), "partial" or "no". Microsoft's policy covers
+	 * all users, all resources and both kinds of legacy client; Exchange ActiveSync only exists in
+	 * Exchange Online.
+	 */
+	public static function legacy_block( array $policies ): string {
+		$level = [ 'exchangeActiveSync' => 0, 'other' => 0 ];
+		foreach ( $policies as $p ) {
+			if ( 'enabled' !== ( $p['state'] ?? '' ) || ! in_array( 'block', (array) ( $p['grantControls']['builtInControls'] ?? [] ), true ) ) {
+				continue;
+			}
+			$c        = (array) ( $p['conditions'] ?? [] );
+			$users    = (array) ( $c['users'] ?? [] );
+			$apps     = array_map( 'strtolower', (array) ( $c['applications']['includeApplications'] ?? [] ) );
+			$everyone = in_array( 'all', array_map( 'strtolower', (array) ( $users['includeUsers'] ?? [] ) ), true );
+			$narrowed = ! empty( $c['signInRiskLevels'] ) || ! empty( $c['userRiskLevels'] ) || ! empty( $c['insiderRiskLevels'] )
+				|| ! empty( $c['devices']['deviceFilter'] ) || ! empty( $c['authenticationFlows'] )
+				|| self::some_only( $c['platforms'] ?? null, 'Platforms' ) || self::some_only( $c['locations'] ?? null, 'Locations' );
+			$excluded = ! empty( $users['excludeUsers'] ) || ! empty( $users['excludeGroups'] ) || ! empty( $users['excludeRoles'] )
+				|| ! empty( $users['excludeGuestsOrExternalUsers'] ) || ! empty( $c['applications']['excludeApplications'] );
+			foreach ( array_keys( $level ) as $client ) {
+				if ( ! in_array( $client, (array) ( $c['clientAppTypes'] ?? [] ), true ) ) {
+					continue;
+				}
+				$everything = in_array( 'all', $apps, true )
+					|| ( 'exchangeActiveSync' === $client && array_intersect( [ 'office365', '00000002-0000-0ff1-ce00-000000000000' ], $apps ) );
+				$level[ $client ] = max( $level[ $client ], ! $everyone || ! $everything || $narrowed ? 1 : ( $excluded ? 2 : 3 ) );
+			}
+		}
+		return [ max( $level ) ? 'partial' : 'no', 'partial', 'exceptions', 'yes' ][ min( $level ) ];
+	}
+
+	/** A platform or location condition that leaves something out. */
+	private static function some_only( ?array $condition, string $what ): bool {
+		$include = array_map( 'strtolower', (array) ( $condition[ 'include' . $what ] ?? [] ) );
+		return ( $include && ! in_array( 'all', $include, true ) ) || ! empty( $condition[ 'exclude' . $what ] );
+	}
+
 	public function initial_state( array $params ): array {
 		return [ 'phase' => 0, '_warnings' => [] ];
 	}
@@ -251,6 +290,7 @@ final class Conditional_Access extends Report_Base {
 			}
 		}
 		usort( $rows, fn( $a, $b ) => strcmp( $a['name'], $b['name'] ) );
+		$summary['legacy'] = self::legacy_block( $state['policies'] );
 
 		return [ 'rows' => $rows, 'summary' => $summary, '_meta' => [ 'rows' => count( $rows ) ] ];
 	}

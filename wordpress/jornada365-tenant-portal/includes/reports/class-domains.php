@@ -21,7 +21,7 @@ final class Domains extends Report_Base {
 				'authType'        => (string) ( $d['authenticationType'] ?? '' ),
 				'supportedServices' => array_values( (array) ( $d['supportedServices'] ?? [] ) ),
 				'adminManaged'    => (bool) ( $d['isAdminManaged'] ?? false ),
-				'passwordValidity' => (int) ( $d['passwordValidityPeriodInDays'] ?? 0 ),
+				'passwordValidity' => isset( $d['passwordValidityPeriodInDays'] ) ? (int) $d['passwordValidityPeriodInDays'] : null,
 			];
 		} );
 		if ( ! $complete ) {

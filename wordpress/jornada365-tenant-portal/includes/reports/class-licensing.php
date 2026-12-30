@@ -2,6 +2,7 @@
 namespace J365TP\Reports;
 
 use J365TP\Graph_Exception;
+use J365TP\Row_Store;
 use J365TP\Sku_Catalog;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -10,9 +11,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 /**
  * Licensing & cost optimization: SKUs with Microsoft's product names, assignment, waste (disabled,
- * inactive or guest accounts holding paid licenses) and overlapping licenses (a user holding a product
- * that another of their products already includes). Free, trial and non-seat SKUs stay out of the
- * paid totals.
+ * inactive or guest accounts holding paid licenses), overlapping licenses (a user holding a product
+ * that another of their products already includes), subscription dates and failed group-based
+ * assignments. Free, trial and non-seat SKUs stay out of the paid totals.
  */
 final class Licensing extends Report_Base {
 
@@ -25,68 +26,84 @@ final class Licensing extends Report_Base {
 	];
 
 	public function initial_state( array $params ): array {
-		return [ 'phase' => 0, '_warnings' => [], 'premium' => true ];
+		return [ 'phase' => 0, '_warnings' => [], 'premium' => true, 'users' => new Row_Store(), 'failed' => [] ];
 	}
 
 	public function step( array $state, array $params, float $deadline ): array {
 		if ( 0 === $state['phase'] ) {
-			if ( ! $this->fetch_collection( $state, 'sku_pages', '/v1.0/subscribedSkus', $deadline ) ) {
+			if ( ! $this->fetch_skus( $state, $deadline, true ) ) {
 				return [ 'state' => $state, 'progress' => count( $state['sku_pages'] ), 'total' => 0, 'done' => false, 'message' => 'Carregando catálogo de licenças…' ];
 			}
-			$skus = [];
-			foreach ( $state['sku_pages'] as $sku ) {
-				$id   = strtolower( (string) $sku['skuId'] );
-				$part = (string) ( $sku['skuPartNumber'] ?? '' );
-				$name = Sku_Catalog::name( $id, $part );
-				$skus[ $id ] = [
-					'skuId'     => $id,
-					'part'      => $part,
-					'name'      => $name,
-					'kind'      => Sku_Catalog::kind( $part, $name ),
-					'consumed'  => (int) ( $sku['consumedUnits'] ?? 0 ),
-					'enabled'   => (int) ( $sku['prepaidUnits']['enabled'] ?? 0 ),
-					'warning'   => (int) ( $sku['prepaidUnits']['warning'] ?? 0 ),
-					'suspended' => (int) ( $sku['prepaidUnits']['suspended'] ?? 0 ),
-					'status'    => (string) ( $sku['capabilityStatus'] ?? '' ),
-					'appliesTo' => (string) ( $sku['appliesTo'] ?? '' ),
-					'plans'     => array_values(
-						array_filter(
-							array_map(
-								static fn( $p ) => Sku_Catalog::plan( (string) ( $p['servicePlanId'] ?? '' ), (string) ( $p['servicePlanName'] ?? '' ) ),
-								(array) ( $sku['servicePlans'] ?? [] )
-							)
-						)
-					),
-				];
-			}
-			$state['skus']  = $skus;
-			unset( $state['sku_pages'], $state['sku_pages_next'], $state['sku_pages_done'] );
 			$state['phase'] = 1;
 		}
 
 		if ( 1 === $state['phase'] ) {
-			$select = 'id,displayName,userPrincipalName,accountEnabled,assignedLicenses,userType' . ( $state['premium'] ? ',signInActivity' : '' );
-			$top    = $state['premium'] ? 500 : 999;
+			// Only the people who have a license: a directory can have many times more accounts.
+			$select = 'id,displayName,userPrincipalName,accountEnabled,assignedLicenses,licenseAssignmentStates,userType,createdDateTime' . ( $state['premium'] ? ',signInActivity' : '' );
+			$url    = '/v1.0/users?$filter=' . rawurlencode( 'assignedLicenses/$count ne 0' ) . '&$count=true&$select=' . $select . '&$top=' . ( $state['premium'] ? 500 : 999 );
 			try {
-				$done = $this->fetch_collection( $state, 'users', '/v1.0/users?$select=' . $select . '&$top=' . $top, $deadline, [], static fn( $u ) => self::map_user( $u ) );
+				$done = $this->fetch_collection( $state, 'users', $url, $deadline, [ 'ConsistencyLevel' => 'eventual' ], static fn( $u ) => self::map_user( $u ) );
 			} catch ( Graph_Exception $e ) {
-				if ( $state['premium'] && empty( $state['users'] ) && ( $e->is_license_gate() || $e->is_forbidden() || 400 === $e->getCode() ) ) {
+				if ( $state['premium'] && 0 === count( $state['users'] ) && ( $e->is_license_gate() || $e->is_forbidden() || 400 === $e->getCode() ) ) {
 					$state['premium'] = false;
-					unset( $state['users'], $state['users_next'], $state['users_done'] );
+					unset( $state['users_next'], $state['users_done'] );
 					return [ 'state' => $state, 'progress' => 0, 'total' => 0, 'done' => false, 'message' => 'Repetindo sem signInActivity…' ];
 				}
 				throw $e;
 			}
 			if ( ! $done ) {
-				return [ 'state' => $state, 'progress' => count( $state['users'] ), 'total' => 0, 'done' => false, 'message' => sprintf( '%d usuários…', count( $state['users'] ) ) ];
+				return [ 'state' => $state, 'progress' => count( $state['users'] ), 'total' => 0, 'done' => false, 'message' => sprintf( '%d usuários com licença…', count( $state['users'] ) ) ];
 			}
 			$state['phase'] = 2;
+		}
+
+		if ( 2 === $state['phase'] ) {
+			try {
+				if ( ! $this->read_failed_assignments( $state, $deadline ) ) {
+					return [ 'state' => $state, 'progress' => count( $state['users'] ), 'total' => 0, 'done' => false, 'message' => 'Verificando falhas de licenciamento por grupo…' ];
+				}
+			} catch ( Graph_Exception $e ) {
+				$this->optional_error( $state, 'Falhas de licenciamento por grupo', $e );
+				$state['failed'] = null;
+			}
+			$state['phase'] = 3;
 		}
 
 		return [ 'state' => $state, 'progress' => count( $state['users'] ), 'total' => count( $state['users'] ), 'done' => true, 'message' => 'Concluído' ];
 	}
 
-	/** Only users holding licenses matter here; disabled service plans are kept as a count per SKU. */
+	/** People whose group gives them a license that Microsoft could not assign. They may have no license at all. */
+	private function read_failed_assignments( array &$state, float $deadline ): bool {
+		if ( ! $this->fetch_collection( $state, 'error_groups', '/v1.0/groups?$filter=' . rawurlencode( 'hasMembersWithLicenseErrors eq true' ) . '&$select=id,displayName', $deadline ) ) {
+			return false;
+		}
+		while ( $state['error_groups'] ) {
+			$group = $state['error_groups'][0];
+			$url   = '/v1.0/groups/' . rawurlencode( (string) $group['id'] ) . '/membersWithLicenseErrors/microsoft.graph.user?$select=id,displayName,userPrincipalName,licenseAssignmentStates';
+			if ( ! $this->fetch_collection( $state, 'error_members', $url, $deadline ) ) {
+				return false;
+			}
+			foreach ( $state['error_members'] as $u ) {
+				foreach ( (array) ( $u['licenseAssignmentStates'] ?? [] ) as $a ) {
+					if ( ( $a['assignedByGroup'] ?? null ) === $group['id'] && in_array( $a['state'] ?? '', [ 'Error', 'ActiveWithError' ], true ) ) {
+						$state['failed'][] = [
+							'displayName' => (string) ( $u['displayName'] ?? '' ),
+							'upn'         => (string) ( $u['userPrincipalName'] ?? '' ),
+							'group'       => (string) ( $group['displayName'] ?? '' ),
+							'skuId'       => strtolower( (string) ( $a['skuId'] ?? '' ) ),
+							'error'       => (string) ( $a['error'] ?? '' ),
+							'since'       => (string) ( $a['lastUpdatedDateTime'] ?? '' ),
+						];
+					}
+				}
+			}
+			array_shift( $state['error_groups'] );
+			unset( $state['error_members'], $state['error_members_next'], $state['error_members_done'] );
+		}
+		return true;
+	}
+
+	/** Disabled service plans are kept as a count per SKU, and the origin of each license as direct, group or both. */
 	public static function map_user( array $u ): ?array {
 		$lic = (array) ( $u['assignedLicenses'] ?? [] );
 		if ( ! $lic ) {
@@ -101,86 +118,71 @@ final class Licensing extends Report_Base {
 				$dis[ $id ] = count( (array) $l['disabledPlans'] );
 			}
 		}
+		$from = [];
+		foreach ( (array) ( $u['licenseAssignmentStates'] ?? [] ) as $a ) {
+			if ( in_array( $a['state'] ?? '', [ 'Active', 'ActiveWithError' ], true ) ) {
+				$from[ strtolower( (string) ( $a['skuId'] ?? '' ) ) ][ empty( $a['assignedByGroup'] ) ? 'direct' : 'group' ] = true;
+			}
+		}
 		return [
 			'displayName' => (string) ( $u['displayName'] ?? '' ),
 			'upn'         => (string) ( $u['userPrincipalName'] ?? '' ),
 			'enabled'     => (bool) ( $u['accountEnabled'] ?? false ),
 			'userType'    => (string) ( $u['userType'] ?? 'Member' ),
+			'created'     => (string) ( $u['createdDateTime'] ?? '' ),
 			'skuIds'      => $ids,
 			'disabled'    => $dis,
-			'lastSignIn'  => self::ts( $u['signInActivity']['lastSignInDateTime'] ?? '' ),
+			'from'        => $from,
+			'lastSignIn'  => self::last_sign_in( (array) ( $u['signInActivity'] ?? [] ) ),
 		];
 	}
 
 	public function finalize( array $state, array $params ): array {
-		// Normalize SKUs (also accepts the v2.1 state shape of jobs that were running during an upgrade).
-		$skus = [];
-		foreach ( (array) ( $state['skus'] ?? [] ) as $id => $sku ) {
-			$part        = (string) ( $sku['part'] ?? $sku['name'] ?? $id );
-			$name        = isset( $sku['part'] ) ? (string) $sku['name'] : Sku_Catalog::name( (string) $id, $part );
-			$skus[ $id ] = array_merge(
-				[ 'consumed' => 0, 'enabled' => 0, 'warning' => 0, 'suspended' => 0, 'status' => '', 'appliesTo' => '' ],
-				(array) $sku,
-				[ 'part' => $part, 'name' => $name, 'kind' => (string) ( $sku['kind'] ?? Sku_Catalog::kind( $part, $name ) ), 'plans' => (array) ( $sku['plans'] ?? $sku['servicePlans'] ?? [] ) ]
-			);
-		}
+		$skus     = $state['skus'];
 		$inactive = (int) \J365TP\Settings::get( 'inactive_days', 90 );
-		$users    = array_values( array_filter( (array) ( $state['users'] ?? [] ) ) );
-		$paid     = static fn( string $id ) => 'paid' === ( $skus[ $id ]['kind'] ?? 'paid' );
+		$paid     = static fn( string $id ) => 'paid' === ( $skus[ $id ]['kind'] ?? '' );
 		$label    = static fn( string $id ) => $skus[ $id ]['name'] ?? Sku_Catalog::name( $id );
 
-		$rows = [];
-		foreach ( $skus as $id => $sku ) {
-			$rows[] = [
-				'name'        => $sku['name'],
-				'part'        => $sku['part'],
-				'skuId'       => $id,
-				'kind'        => $sku['kind'],
-				'consumed'    => $sku['consumed'],
-				'enabled'     => $sku['enabled'],
-				'available'   => $sku['enabled'] - $sku['consumed'],
-				'warning'     => $sku['warning'],
-				'suspended'   => $sku['suspended'],
-				'status'      => $sku['status'],
-				'statusLabel' => self::STATUS[ $sku['status'] ] ?? $sku['status'],
-				'appliesTo'   => $sku['appliesTo'],
-				'plans'       => count( $sku['plans'] ),
-				'planNames'   => $sku['plans'],
-				'pctUsed'     => $sku['enabled'] > 0 ? (int) round( 100 * $sku['consumed'] / $sku['enabled'] ) : 0,
-			];
-		}
-		usort( $rows, static fn( $a, $b ) => [ 'paid' !== $a['kind'], -$a['consumed'] ] <=> [ 'paid' !== $b['kind'], -$b['consumed'] ] );
-
-		$paid_rows = array_filter( $rows, static fn( $r ) => 'paid' === $r['kind'] );
-		$summary   = [
-			'skus'             => count( $paid_rows ),
-			'freeSkus'         => count( $rows ) - count( $paid_rows ),
-			'totalEnabled'     => array_sum( array_column( $paid_rows, 'enabled' ) ),
-			'totalConsumed'    => array_sum( array_column( $paid_rows, 'consumed' ) ),
+		$summary = [
+			'skus'             => 0,
+			'freeSkus'         => 0,
+			'reviewSkus'       => 0,
+			'totalEnabled'     => 0,
+			'totalConsumed'    => 0,
 			'totalAvailable'   => 0,
-			'nearCapacity'     => count( array_filter( $paid_rows, static fn( $r ) => $r['enabled'] > 0 && $r['available'] >= 0 && $r['pctUsed'] >= 95 ) ),
-			'overAssigned'     => count( array_filter( $paid_rows, static fn( $r ) => $r['available'] < 0 ) ),
-			'unused'           => count( array_filter( $paid_rows, static fn( $r ) => $r['enabled'] > 0 && 0 === $r['consumed'] ) ),
-			'expiring'         => count( array_filter( $rows, static fn( $r ) => in_array( $r['status'], [ 'Warning', 'Suspended', 'LockedOut' ], true ) ) ),
+			'nearCapacity'     => 0,
+			'overAssigned'     => 0,
+			'unused'           => 0,
+			'expiring'         => 0,
 			'disabledLicensed' => 0,
 			'inactiveLicensed' => 0,
 			'guestsLicensed'   => 0,
 			'wasteSeats'       => 0,
 			'overlapUsers'     => 0,
 			'overlapSeats'     => 0,
+			'bothOrigins'      => 0,
+			'failed'           => null === $state['failed'] ? null : count( $state['failed'] ),
 		];
-		$summary['totalAvailable'] = $summary['totalEnabled'] - $summary['totalConsumed'];
 
-		$waste    = [];
-		$overlaps = [];
-		foreach ( $users as $u ) {
-			$u['disabled'] = (array) ( $u['disabled'] ?? [] );
-			$mine          = array_values( array_filter( (array) ( $u['skuIds'] ?? [] ), $paid ) );
+		$waste    = new Row_Store();
+		$overlaps = new Row_Store();
+		$direct   = [];
+		$group    = [];
+		foreach ( $state['users'] as $u ) {
+			$both = false;
+			foreach ( $u['from'] as $id => $origin ) {
+				$direct[ $id ] = ( $direct[ $id ] ?? 0 ) + (int) isset( $origin['direct'] );
+				$group[ $id ]  = ( $group[ $id ] ?? 0 ) + (int) isset( $origin['group'] );
+				$both          = $both || isset( $origin['direct'], $origin['group'] );
+			}
+			$summary['bothOrigins'] += (int) $both;
+
+			$mine = array_values( array_filter( $u['skuIds'], $paid ) );
 			if ( ! $mine ) {
 				continue;
 			}
 			$names = array_map( $label, $mine );
-			$days  = $u['lastSignIn'] ? self::days_since( $u['lastSignIn'] ) : null;
+			$days  = self::days_since( $u['lastSignIn'] );
 			$flags = [];
 			if ( ! $u['enabled'] ) {
 				$flags[] = 'Desabilitado';
@@ -190,13 +192,13 @@ final class Licensing extends Report_Base {
 				$flags[] = 'Convidado';
 				$summary['guestsLicensed']++;
 			}
-			if ( $state['premium'] && ( null === $days || $days > $inactive ) ) {
+			if ( $state['premium'] && self::inactive( $u['lastSignIn'], $u['created'], $inactive ) ) {
 				$flags[] = null === $days ? 'Nunca logou' : sprintf( 'Inativo %dd', $days );
 				$summary['inactiveLicensed']++;
 			}
 			if ( $flags ) {
 				$summary['wasteSeats'] += count( $names );
-				$waste[] = [
+				$waste->add( [
 					'displayName' => $u['displayName'],
 					'upn'         => $u['upn'],
 					'licenses'    => $names,
@@ -204,14 +206,14 @@ final class Licensing extends Report_Base {
 					'reason'      => implode( ' · ', $flags ),
 					'enabled'     => $u['enabled'],
 					'lastSignIn'  => $u['lastSignIn'],
-				];
+				] );
 			}
 
 			// Overlaps: a product the user also gets inside another of their products.
 			$extra = [];
 			foreach ( $mine as $inner ) {
 				foreach ( $mine as $outer ) {
-					if ( $inner !== $outer && Sku_Catalog::includes( $skus[ $outer ]['part'] ?? '', $skus[ $inner ]['part'] ?? '' ) ) {
+					if ( $inner !== $outer && Sku_Catalog::includes( $skus[ $outer ]['part'], $skus[ $inner ]['part'] ) ) {
 						$extra[] = [
 							'redundant' => $label( $inner ),
 							'coveredBy' => $label( $outer ),
@@ -224,7 +226,7 @@ final class Licensing extends Report_Base {
 			if ( $extra ) {
 				$summary['overlapUsers']++;
 				$summary['overlapSeats'] += count( $extra );
-				$overlaps[] = [
+				$overlaps->add( [
 					'displayName' => $u['displayName'],
 					'upn'         => $u['upn'],
 					'redundant'   => array_column( $extra, 'redundant' ),
@@ -232,18 +234,84 @@ final class Licensing extends Report_Base {
 					'seats'       => count( $extra ),
 					'check'       => in_array( true, array_column( $extra, 'check' ), true ),
 					'enabled'     => $u['enabled'],
-				];
+				] );
 			}
 		}
-		usort( $waste, static fn( $a, $b ) => $b['seats'] <=> $a['seats'] );
-		usort( $overlaps, static fn( $a, $b ) => $b['seats'] <=> $a['seats'] );
+
+		$rows = [];
+		foreach ( $skus as $id => $sku ) {
+			// Licenses in the grace period after the end of a subscription still work.
+			$usable    = $sku['enabled'] + $sku['warning'];
+			$available = $usable - $sku['consumed'];
+			$used      = $usable > 0 ? (int) round( 100 * $sku['consumed'] / $usable ) : 0;
+			$rows[]    = [
+				'name'        => $sku['name'],
+				'part'        => $sku['part'],
+				'skuId'       => $id,
+				'kind'        => $sku['kind'],
+				'consumed'    => $sku['consumed'],
+				'enabled'     => $sku['enabled'],
+				'available'   => $available,
+				'warning'     => $sku['warning'],
+				'suspended'   => $sku['suspended'],
+				'status'      => $sku['status'],
+				'statusLabel' => self::STATUS[ $sku['status'] ] ?? $sku['status'],
+				'appliesTo'   => $sku['appliesTo'],
+				'plans'       => count( $sku['plans'] ),
+				'planNames'   => $sku['plans'],
+				'pctUsed'     => $used,
+				'direct'      => $direct[ $id ] ?? 0,
+				'group'       => $group[ $id ] ?? 0,
+			];
+			$summary['expiring'] += (int) in_array( $sku['status'], [ 'Warning', 'Suspended', 'LockedOut' ], true );
+			if ( 'paid' !== $sku['kind'] ) {
+				$summary[ 'review' === $sku['kind'] ? 'reviewSkus' : 'freeSkus' ]++;
+				continue;
+			}
+			$summary['skus']++;
+			$summary['totalEnabled']   += $usable;
+			$summary['totalConsumed']  += $sku['consumed'];
+			$summary['totalAvailable'] += $available;
+			$summary['nearCapacity']   += (int) ( $usable > 0 && $available >= 0 && $used >= 95 );
+			$summary['overAssigned']   += (int) ( $available < 0 );
+			$summary['unused']         += (int) ( $usable > 0 && 0 === $sku['consumed'] );
+		}
+		usort( $rows, static fn( $a, $b ) => [ 'paid' !== $a['kind'], 'review' !== $a['kind'], -$a['consumed'] ] <=> [ 'paid' !== $b['kind'], 'review' !== $b['kind'], -$b['consumed'] ] );
+
+		$failed = $state['failed'];
+		foreach ( $failed ?? [] as $i => $f ) {
+			$failed[ $i ]['product'] = $label( $f['skuId'] );
+		}
 
 		return [
-			'rows'     => $rows,
-			'waste'    => $waste,
-			'overlaps' => $overlaps,
-			'summary'  => $summary,
-			'_meta'    => [ 'rows' => count( $rows ), 'premium' => (bool) $state['premium'], 'inactive_days' => $inactive, 'catalog' => Sku_Catalog::version() ],
+			'rows'          => $rows,
+			'waste'         => $waste->sorted( 'seats' ),
+			'overlaps'      => $overlaps->sorted( 'seats' ),
+			'subscriptions' => self::subscriptions( $state['subscriptions'], $skus ),
+			'failed'        => $failed,
+			'summary'       => $summary,
+			'_meta'         => [ 'rows' => count( $rows ), 'premium' => (bool) $state['premium'], 'inactive_days' => $inactive, 'catalog' => Sku_Catalog::version() ],
 		];
+	}
+
+	/** Purchases and trials behind the products, the closest date first. */
+	private static function subscriptions( array $list, array $skus ): array {
+		$rows = [];
+		foreach ( $list as $s ) {
+			$rows[] = [
+				'name'        => $skus[ $s['skuId'] ]['name'] ?? Sku_Catalog::name( $s['skuId'], $s['part'] ),
+				'part'        => $s['part'],
+				'kind'        => $skus[ $s['skuId'] ]['kind'] ?? '',
+				'trial'       => $s['trial'],
+				'status'      => $s['status'],
+				'statusLabel' => self::STATUS[ $s['status'] ] ?? $s['status'],
+				'units'       => $s['units'],
+				'created'     => $s['created'],
+				'next'        => $s['next'],
+				'days'        => $s['next'] ? (int) ceil( ( strtotime( $s['next'] ) - time() ) / DAY_IN_SECONDS ) : null,
+			];
+		}
+		usort( $rows, static fn( $a, $b ) => [ null === $a['days'], $a['days'] ] <=> [ null === $b['days'], $b['days'] ] );
+		return $rows;
 	}
 }

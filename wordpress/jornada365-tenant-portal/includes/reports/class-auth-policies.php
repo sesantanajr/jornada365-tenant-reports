@@ -14,7 +14,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 final class Auth_Policies extends Report_Base {
 
 	public function step( array $state, array $params, float $deadline ): array {
-		$state['out'] ??= [ 'securityDefaults' => null, 'methods' => [], 'authorization' => [], 'legacyAuthBlocked' => null ];
+		$state['out'] ??= [ 'securityDefaults' => null, 'methods' => [], 'authorization' => [], 'legacyAuth' => null ];
 		$out = &$state['out'];
 
 		if ( 0 === $state['phase'] ) {
@@ -105,26 +105,21 @@ final class Auth_Policies extends Report_Base {
 		}
 
 		try {
-			$done = $this->fetch_collection(
-				$state, 'legacy_blocks', '/v1.0/identity/conditionalAccess/policies?$select=state,conditions,grantControls', $deadline, [],
-				static function ( array $policy ): bool {
-					$clients = (array) ( $policy['conditions']['clientAppTypes'] ?? [] );
-					return 'enabled' === ( $policy['state'] ?? '' )
-						&& in_array( 'block', (array) ( $policy['grantControls']['builtInControls'] ?? [] ), true )
-						&& ( in_array( 'exchangeActiveSync', $clients, true ) || in_array( 'other', $clients, true ) );
-				}
-			);
-			if ( ! $done ) {
-				return [ 'state' => $state, 'progress' => count( $state['legacy_blocks'] ), 'total' => 0, 'done' => false, 'message' => 'Avaliando autenticação legada…' ];
+			// Security defaults block legacy authentication by themselves and exclude Conditional Access.
+			if ( ! empty( $out['securityDefaults']['enabled'] ) ) {
+				$out['legacyAuth'] = 'yes';
+			} elseif ( $this->fetch_collection( $state, 'policies', '/v1.0/identity/conditionalAccess/policies?$select=state,conditions,grantControls', $deadline ) ) {
+				$out['legacyAuth'] = Conditional_Access::legacy_block( $state['policies'] );
+			} else {
+				return [ 'state' => $state, 'progress' => count( $state['policies'] ), 'total' => 0, 'done' => false, 'message' => 'Avaliando autenticação legada…' ];
 			}
-			$out['legacyAuthBlocked'] = in_array( true, $state['legacy_blocks'], true );
 		} catch ( Graph_Exception $e ) {
 			if ( ! $e->is_license_gate() && ! $e->is_forbidden() ) {
 				throw $e;
 			}
 			$this->optional_error( $state, 'Avaliação de autenticação legada indisponível', $e );
 		}
-		unset( $state['legacy_blocks'], $state['legacy_blocks_next'], $state['legacy_blocks_done'] );
+		unset( $state['policies'], $state['policies_next'], $state['policies_done'] );
 		return [ 'state' => $state, 'progress' => 5, 'total' => 5, 'done' => true, 'message' => 'Concluído' ];
 	}
 

@@ -13,6 +13,8 @@ if ( ! defined( 'ABSPATH' ) ) {
  */
 final class Privileged extends Report_Base {
 
+	use Group_Members;
+
 	/**
 	 * Built-in roles carrying the PRIVILEGED label in Microsoft Entra (template IDs from
 	 * learn.microsoft.com/entra/identity/role-based-access-control/permissions-reference).
@@ -143,13 +145,49 @@ final class Privileged extends Report_Base {
 		}
 
 		if ( 3 === $state['phase'] ) {
-			if ( ! $this->read_mfa_registrations( $state, $deadline ) ) {
-				return [ 'state' => $state, 'progress' => $state['mfa_offset'], 'total' => count( $state['mfa_targets'] ), 'done' => false, 'message' => 'Verificando MFA dos usuários com atribuições…' ];
+			$groups = [];
+			foreach ( array_merge( $state['active'], $state['eligible'] ) as $a ) {
+				if ( 'group' === $a['principalType'] ) {
+					$groups[ $a['principalId'] ] = true;
+				}
 			}
+			if ( ! $this->read_group_members( $state, array_keys( $groups ), $deadline ) ) {
+				return [ 'state' => $state, 'progress' => count( $state['group_members'] ), 'total' => count( $groups ), 'done' => false, 'message' => 'Lendo os membros dos grupos com funções…' ];
+			}
+			foreach ( [ 'active', 'eligible' ] as $bucket ) {
+				$state[ $bucket ] = self::with_members( $state[ $bucket ], $state['group_members'] );
+			}
+			$state['groups'] = count( $groups );
+			unset( $state['group_members'] );
 			$state['phase'] = 4;
 		}
 
+		if ( 4 === $state['phase'] ) {
+			if ( ! $this->read_mfa_registrations( $state, $deadline ) ) {
+				return [ 'state' => $state, 'progress' => $state['mfa_offset'], 'total' => count( $state['mfa_targets'] ), 'done' => false, 'message' => 'Verificando MFA dos usuários com atribuições…' ];
+			}
+			$state['phase'] = 5;
+		}
+
 		return [ 'state' => $state, 'progress' => count( $state['active'] ) + count( $state['eligible'] ), 'total' => count( $state['active'] ) + count( $state['eligible'] ), 'done' => true, 'message' => 'Concluído' ];
+	}
+
+	/**
+	 * Replaces a group with the people in it, who are the ones holding the role. A group stays in the
+	 * list only when nobody is known inside it.
+	 */
+	private static function with_members( array $assignments, array $members ): array {
+		$out = [];
+		foreach ( $assignments as $a ) {
+			$inside = 'group' === $a['principalType'] ? ( $members[ $a['principalId'] ] ?? [] ) : [];
+			if ( ! $inside ) {
+				$out[] = $a + [ 'via' => '' ];
+			}
+			foreach ( $inside as $member ) {
+				$out[] = array_merge( $a, $member, [ 'via' => $a['name'] ] );
+			}
+		}
+		return $out;
 	}
 
 	/** Only fetch registrations for the distinct users this report will include. */
@@ -238,7 +276,8 @@ final class Privileged extends Report_Base {
 		$rows  = [];
 		$summary = [ 'active' => 0, 'eligible' => 0, 'standing' => 0, 'activated' => 0, 'standingPrivileged' => 0, 'adminsNoMfa' => 0, 'uniquePrincipals' => 0, 'groupsAssigned' => 0, 'spAssigned' => 0, 'globalAdmins' => 0, 'pim' => (bool) ( $state['pim'] ?? false ), 'byRole' => [] ];
 		$no_mfa  = [];
-		$seen  = [];
+		$seen    = [];
+		$global  = [];
 
 		foreach ( array_merge( $state['active'] ?? [], $state['eligible'] ?? [] ) as $a ) {
 			$role            = $roles[ $a['roleId'] ] ?? [ 'name' => $a['roleId'], 'privileged' => self::is_privileged_template( $a['roleId'] ) ];
@@ -263,18 +302,19 @@ final class Privileged extends Report_Base {
 				$summary['standingPrivileged']++;
 			}
 			if ( '62e90394-69f5-4237-9190-012177145e10' === $a['roleId'] && ! $eligible ) {
-				$summary['globalAdmins']++;
+				$global[ $a['principalId'] ] = true;
 			}
 			if ( $is_user && false === $mfaReg && ! isset( $no_mfa[ $a['principalId'] ] ) ) {
 				$no_mfa[ $a['principalId'] ] = true; // count people, not assignments
 				$summary['adminsNoMfa']++;
 			}
-			$summary['groupsAssigned'] += 'group' === $a['principalType'] ? 1 : 0;
 			$summary['spAssigned']     += 'servicePrincipal' === $a['principalType'] ? 1 : 0;
 			$seen[ $a['principalId'] ] = true;
 			$summary['byRole'][ $role['name'] ] = ( $summary['byRole'][ $role['name'] ] ?? 0 ) + 1;
 		}
 		$summary['uniquePrincipals'] = count( $seen );
+		$summary['globalAdmins']     = count( $global );
+		$summary['groupsAssigned']   = $state['groups'] ?? 0;
 		arsort( $summary['byRole'] );
 		usort( $rows, fn( $a, $b ) => [ $b['privileged'], $a['kind'] ] <=> [ $a['privileged'], $b['kind'] ] ?: strcmp( $a['role'], $b['role'] ) );
 

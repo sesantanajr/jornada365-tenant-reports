@@ -2,6 +2,7 @@
 namespace J365TP\Reports;
 
 use J365TP\Graph_Exception;
+use J365TP\Row_Store;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -9,21 +10,31 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 /**
  * App governance: expiring secrets/certificates (App Registrations + Service Principals),
- * OAuth2 delegated consents with risky-scope flags, and enterprise-app inventory.
- * Application.Read.All (+ Directory.Read.All for grants).
+ * delegated consents and application permissions with the risky ones flagged, and enterprise-app
+ * inventory. Application.Read.All (+ Directory.Read.All for grants).
  */
 final class App_Security extends Report_Base {
 
-	private const RISKY_SCOPES = [
-		'mail.readwrite', 'mail.send', 'mail.read', 'mailboxsettings.readwrite', 'full_access_as_user',
-		'files.readwrite.all', 'sites.readwrite.all', 'sites.fullcontrol.all',
-		'directory.readwrite.all', 'user.readwrite.all', 'group.readwrite.all', 'groupmember.readwrite.all',
-		'application.readwrite.all', 'rolemanagement.readwrite.directory', 'privilegedaccess.readwrite.azuread',
-		'accessreview.readwrite.all', 'policy.readwrite.conditionalaccess',
+	/** Reads or sends mail, reads the company's files or chats, or changes things for the whole tenant. */
+	private const RISKY = '/^mail\.(read|readwrite|send)(\.shared|\.all)?$|^mailboxsettings\.readwrite|^smtp\.send|^full_access_as_|^exchange\.manage'
+		. '|^(files|sites|channelmessage)\.read\.all$|^chat\.read(write)?(\.all)?$'
+		. '|\.(readwrite|fullcontrol|manage|accessasuser|privilegedoperations)\.all$'
+		. '|^(rolemanagement|privileged\w+|policy|approleassignment|delegatedpermissiongrant)\.readwrite/';
+	/** Tenants where Microsoft registers its own applications. */
+	private const MICROSOFT = [ 'f8cdef31-a31e-4b4a-93e4-5f571e91255a', '72f988bf-86f1-41af-91ab-2d7cd011db47' ];
+	/** APIs whose application permissions are listed. */
+	private const APIS = [
+		'00000003-0000-0000-c000-000000000000' => 'Microsoft Graph',
+		'00000002-0000-0ff1-ce00-000000000000' => 'Exchange Online',
+		'00000003-0000-0ff1-ce00-000000000000' => 'SharePoint Online',
 	];
 
+	public static function risky( string $permission ): bool {
+		return (bool) preg_match( self::RISKY, strtolower( $permission ) );
+	}
+
 	public function initial_state( array $params ): array {
-		return [ 'phase' => 0, '_warnings' => [], 'creds' => [], 'grants' => [], 'sps' => [], 'spmap' => [] ];
+		return [ 'phase' => 0, '_warnings' => [], 'creds' => [], 'grants' => [], 'sps' => new Row_Store(), 'permissions' => [] ];
 	}
 
 	public function step( array $state, array $params, float $deadline ): array {
@@ -45,18 +56,26 @@ final class App_Security extends Report_Base {
 
 		// Phase 1: Service Principals (enterprise apps) inventory + SP credentials.
 		if ( 1 === $state['phase'] ) {
-			$done = $this->fetch_collection( $state, 'sps', '/v1.0/servicePrincipals?$select=id,appId,displayName,accountEnabled,appOwnerOrganizationId,passwordCredentials,keyCredentials&$top=500', $deadline, [], function ( $sp ) {
-				$this->collect_creds( $sp, 'Service Principal' );
-				$this->state_spmap[ strtolower( (string) $sp['id'] ) ] = (string) ( $sp['displayName'] ?? '' );
+			$done = $this->fetch_collection( $state, 'sps', '/v1.0/servicePrincipals?$select=id,appId,displayName,accountEnabled,appOwnerOrganizationId,servicePrincipalType,passwordCredentials,keyCredentials&$top=500', $deadline, [], function ( $sp ) {
+				$managed = 'ManagedIdentity' === ( $sp['servicePrincipalType'] ?? '' );
+				$owner   = strtolower( (string) ( $sp['appOwnerOrganizationId'] ?? '' ) );
+				if ( ! $managed ) { // Microsoft renews the certificates of managed identities by itself
+					$this->collect_creds( $sp, 'Service Principal' );
+				}
 				return [
-					'enabled'   => (bool) ( $sp['accountEnabled'] ?? true ),
-					'owner'     => strtolower( (string) ( $sp['appOwnerOrganizationId'] ?? '' ) ),
+					'id'      => strtolower( (string) $sp['id'] ),
+					'name'    => (string) ( $sp['displayName'] ?? '' ),
+					'enabled' => (bool) ( $sp['accountEnabled'] ?? true ),
+					'from'    => match ( true ) {
+						$managed                                 => 'managed',
+						'' === $owner                            => '',
+						$owner === $this->tenant_id              => 'tenant',
+						in_array( $owner, self::MICROSOFT, true ) => 'microsoft',
+						default                                  => 'external',
+					},
 				];
 			} );
-			// move collected creds/spmap from instance buffer into state
 			$state['creds'] = array_merge( $state['creds'], $this->flush_creds() );
-			$state['spmap'] = array_merge( $state['spmap'], $this->state_spmap );
-			$this->state_spmap = [];
 			if ( ! $done ) {
 				return [ 'state' => $state, 'progress' => count( $state['sps'] ), 'total' => 0, 'done' => false, 'message' => 'Enterprise apps…' ];
 			}
@@ -83,16 +102,59 @@ final class App_Security extends Report_Base {
 			$state['phase'] = 3;
 		}
 
+		// Phase 3: application permissions, which work with nobody signed in.
+		if ( 3 === $state['phase'] ) {
+			foreach ( self::APIS as $id => $api ) {
+				if ( isset( $state['apis'][ $id ] ) ) {
+					continue;
+				}
+				try {
+					if ( ! isset( $state['api_roles'] ) ) {
+						$sp                 = $this->graph->get( "/v1.0/servicePrincipals(appId='{$id}')?\$select=id,appRoles" );
+						$state['api_roles'] = array_column( (array) ( $sp['appRoles'] ?? [] ), 'value', 'id' );
+					}
+					$roles = $state['api_roles'];
+					$done  = $this->fetch_collection( $state, 'permissions', "/v1.0/servicePrincipals(appId='{$id}')/appRoleAssignedTo?\$top=999", $deadline, [], static fn( $a ) => 'ServicePrincipal' !== ( $a['principalType'] ?? '' ) ? null : [
+						'app'   => strtolower( (string) ( $a['principalId'] ?? '' ) ),
+						'name'  => (string) ( $a['principalDisplayName'] ?? '' ),
+						'api'   => $api,
+						'role'  => (string) ( $roles[ $a['appRoleId'] ?? '' ] ?? '' ),
+						'since' => (string) ( $a['createdDateTime'] ?? '' ),
+					] );
+				} catch ( Graph_Exception $e ) {
+					if ( 404 !== $e->getCode() ) { // 404: this tenant does not use the service
+						$this->optional_error( $state, 'Permissões de aplicativo', $e );
+						$state['permissionsIncomplete'] = true;
+					}
+					$done = true;
+				}
+				if ( ! $done ) {
+					return [ 'state' => $state, 'progress' => count( $state['permissions'] ), 'total' => 0, 'done' => false, 'message' => 'Permissões de aplicativo…' ];
+				}
+				$state['apis'][ $id ] = true;
+				unset( $state['api_roles'], $state['permissions_next'], $state['permissions_done'] );
+			}
+			$state['phase'] = 4;
+		}
+
 		return [ 'state' => $state, 'progress' => count( $state['creds'] ), 'total' => count( $state['creds'] ), 'done' => true, 'message' => 'Concluído' ];
 	}
 
-	/** Instance buffers used during a step (never persisted directly). */
+	/** Instance buffer used during a step (never persisted directly). */
 	private array $cred_buffer = [];
-	private array $state_spmap = [];
 
 	private function collect_creds( array $object, string $kind ): void {
-		foreach ( [ 'passwordCredentials' => 'Secret', 'keyCredentials' => 'Certificado' ] as $property => $type ) {
+		$seen = [];
+		foreach ( [ 'keyCredentials' => 'Certificado', 'passwordCredentials' => 'Secret' ] as $property => $type ) {
 			foreach ( $object[ $property ] ?? [] as $credential ) {
+				// One SAML certificate is stored three times (sign, verify and its password) with the same identifier.
+				$certificate = 'Service Principal' === $kind ? (string) ( $credential['customKeyIdentifier'] ?? '' ) : '';
+				if ( isset( $seen[ $certificate ] ) ) {
+					continue;
+				}
+				if ( '' !== $certificate ) {
+					$seen[ $certificate ] = true;
+				}
 				$this->cred_buffer[] = [
 					'owner'       => (string) ( $object['displayName'] ?? '' ),
 					'ownerType'   => $kind,
@@ -168,8 +230,14 @@ final class App_Security extends Report_Base {
 		$rotation = self::rotation_plan( $creds, time() );
 		usort( $creds, fn( $a, $b ) => ( $a['daysToExpiry'] ?? PHP_INT_MAX ) <=> ( $b['daysToExpiry'] ?? PHP_INT_MAX ) );
 
-		$spmap = $state['spmap'] ?? [];
-		$home  = $this->tenant_id;
+		$apps = [];
+		$from = [ 'external' => 0 ];
+		$off  = 0;
+		foreach ( $state['sps'] as $sp ) {
+			$apps[ $sp['id'] ]   = [ $sp['name'], $sp['from'] ];
+			$from[ $sp['from'] ] = ( $from[ $sp['from'] ] ?? 0 ) + 1;
+			$off                += (int) ! $sp['enabled'];
+		}
 
 		// Aggregate delegated consents per client.
 		$by_client = [];
@@ -192,9 +260,10 @@ final class App_Security extends Report_Base {
 		$consents = [];
 		foreach ( $by_client as $cid => $info ) {
 			$scopes = array_keys( $info['scopes'] );
-			$risky  = array_values( array_intersect( $scopes, self::RISKY_SCOPES ) );
+			$risky  = array_values( array_filter( $scopes, [ self::class, 'risky' ] ) );
 			$consents[] = [
-				'client'        => $spmap[ $cid ] ?? '(desconhecido)',
+				'client'        => $apps[ $cid ][0] ?? '(desconhecido)',
+				'from'          => $apps[ $cid ][1] ?? '',
 				'clientId'      => $cid,
 				'scopeCount'    => count( $scopes ),
 				'scopes'        => $scopes,
@@ -205,12 +274,25 @@ final class App_Security extends Report_Base {
 		}
 		usort( $consents, fn( $a, $b ) => count( $b['risky'] ) <=> count( $a['risky'] ) ?: $b['scopeCount'] <=> $a['scopeCount'] );
 
-		$sps        = $state['sps'] ?? [];
-		$ms_owner   = 'f8cdef31-a31e-4b4a-93e4-5f571e91255a';
+		$permissions = [];
+		foreach ( array_filter( $state['permissions'] ) as $p ) {
+			$permissions[ $p['app'] ] ??= [ 'app' => $apps[ $p['app'] ][0] ?? $p['name'], 'from' => $apps[ $p['app'] ][1] ?? '', 'objectId' => $p['app'], 'permissions' => [], 'risky' => [], 'since' => '' ];
+			$row   = &$permissions[ $p['app'] ];
+			$label = $p['api'] . ': ' . ( $p['role'] ?: '?' );
+			$row['permissions'][] = $label;
+			if ( self::risky( $p['role'] ) ) {
+				$row['risky'][] = $label;
+			}
+			$row['since'] = max( $row['since'], $p['since'] ); // the newest permission
+			unset( $row );
+		}
+		$permissions = array_values( $permissions );
+		usort( $permissions, fn( $a, $b ) => [ count( $b['risky'] ), count( $b['permissions'] ) ] <=> [ count( $a['risky'] ), count( $a['permissions'] ) ] );
+
 		$summary    = [
-			'enterpriseApps'  => count( $sps ),
-			'thirdParty'      => count( array_filter( $sps, fn( $s ) => $s['owner'] && $s['owner'] !== $home && $s['owner'] !== $ms_owner ) ),
-			'disabledApps'    => count( array_filter( $sps, fn( $s ) => ! $s['enabled'] ) ),
+			'enterpriseApps'  => count( $apps ),
+			'thirdParty'      => $from['external'],
+			'disabledApps'    => $off,
 			'credsTotal'      => count( $creds ),
 			'credsUndated'    => count( array_filter( $creds, fn( $c ) => null === $c['daysToExpiry'] ) ),
 			'credsExpired'    => count( array_filter( $creds, fn( $c ) => null !== $c['daysToExpiry'] && $c['daysToExpiry'] < 0 ) ),
@@ -218,7 +300,12 @@ final class App_Security extends Report_Base {
 			'consents'        => count( $consents ),
 			'riskyConsents'   => count( array_filter( $consents, fn( $c ) => $c['risky'] ) ),
 			'tenantWideConsents' => count( array_filter( $consents, fn( $c ) => $c['tenantWide'] ) ),
+			'appPermissions'  => count( $permissions ),
+			'riskyAppPermissions' => count( array_filter( $permissions, fn( $p ) => $p['risky'] ) ),
 		];
+		if ( ! empty( $state['permissionsIncomplete'] ) ) {
+			$summary['appPermissions'] = $summary['riskyAppPermissions'] = null;
+		}
 		if ( ! empty( $state['grantsIncomplete'] ) ) {
 			foreach ( [ 'consents', 'riskyConsents', 'tenantWideConsents' ] as $metric ) {
 				$summary[ $metric ] = null;
@@ -229,6 +316,7 @@ final class App_Security extends Report_Base {
 			'rows'     => $creds,
 			'rotation' => $rotation,
 			'consents' => $consents,
+			'permissions' => $permissions,
 			'summary'  => $summary,
 			'_meta'    => [ 'rows' => count( $creds ) ],
 		];
