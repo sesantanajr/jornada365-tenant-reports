@@ -1,0 +1,108 @@
+<?php
+namespace J365TD;
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+/** What a failure means and what to do about it, for the page in WordPress and for the evidence file. */
+final class Hints {
+
+	/** Sign-in errors of Microsoft Entra ID that the portal meets most often. */
+	private const AADSTS = [
+		'50011'   => [ 'O endereço de retorno do login não está no aplicativo do tenant.', 'No portal, um administrador do tenant usa "Atualizar o aplicativo". Se o domínio do site mudou, conecte o tenant novamente.' ],
+		'50020'   => [ 'A conta não pertence ao tenant em que tentou entrar.', 'Peça à pessoa que entre com a conta corporativa do tenant conectado.' ],
+		'50057'   => [ 'A conta usada está desabilitada no Microsoft Entra ID.', 'Confira a conta no Microsoft Entra ID.' ],
+		'50076'   => [ 'A Microsoft exigiu MFA nesta etapa.', 'Comportamento normal: a pessoa conclui o MFA e tenta de novo.' ],
+		'50079'   => [ 'A conta precisa registrar um método de MFA.', 'A pessoa registra o método em https://aka.ms/mysecurityinfo.' ],
+		'50105'   => [ 'O aplicativo exige atribuição e a pessoa não foi atribuída.', 'No Microsoft Entra ID, em Aplicativos empresariais, atribua a pessoa ou o grupo ao aplicativo Tenant Jornada365.' ],
+		'50173'   => [ 'A autorização foi revogada (troca de senha ou saída de todas as sessões).', 'A pessoa entra novamente no portal.' ],
+		'53003'   => [ 'Uma política de Acesso Condicional bloqueou o login.', 'Veja o registro de entrada no Microsoft Entra ID para descobrir qual política bloqueou.' ],
+		'65001'   => [ 'Falta o consentimento do administrador para as permissões do aplicativo.', 'Um administrador do tenant abre o portal e usa "Atualizar o aplicativo".' ],
+		'65004'   => [ 'A pessoa recusou o consentimento.', 'Repita a conexão e aceite as permissões na página da Microsoft.' ],
+		'700016'  => [ 'O aplicativo não existe mais no tenant.', 'O aplicativo pode ter sido excluído no Microsoft Entra ID. Conecte o tenant novamente.' ],
+		'700082'  => [ 'A autorização expirou por falta de uso.', 'A pessoa entra novamente no portal.' ],
+		'700084'  => [ 'A autorização do navegador passou das 24 horas permitidas para aplicativos de página única.', 'Comportamento normal: a pessoa entra novamente.' ],
+		'90094'   => [ 'O tenant exige aprovação de um administrador.', 'Um administrador do tenant conclui a conexão.' ],
+		'7000218' => [ 'A Microsoft tratou o aplicativo como confidencial, e não como página única.', 'Confira no Microsoft Entra ID se o endereço de retorno está na plataforma "Aplicativo de página única".' ],
+	];
+
+	private const CURL = [
+		'6'  => [ 'O servidor do site não resolveu o endereço da Microsoft (DNS).', 'Peça à hospedagem que confira o DNS do servidor.' ],
+		'7'  => [ 'O servidor do site não conseguiu se conectar à Microsoft.', 'Peça à hospedagem que libere saída HTTPS (porta 443) para graph.microsoft.com e login.microsoftonline.com.' ],
+		'28' => [ 'A Microsoft não respondeu no tempo esperado.', 'Se for pontual, o portal tenta de novo sozinho. Se for frequente, peça à hospedagem que confira a rede de saída.' ],
+		'35' => [ 'A conexão segura (TLS) falhou.', 'Peça à hospedagem que atualize o OpenSSL e o cURL do servidor.' ],
+		'56' => [ 'A conexão caiu durante a resposta.', 'Se for pontual, o portal tenta de novo sozinho.' ],
+		'60' => [ 'O servidor não reconheceu o certificado da Microsoft.', 'Peça à hospedagem que atualize a lista de autoridades certificadoras (CA) do servidor.' ],
+	];
+
+	/** Is this answer of Microsoft a problem? A tenant without its own branding answers 404, and that is fine. */
+	public static function is_failure( string $call, string $code ): bool {
+		return ! preg_match( '/^[123]\d\d$/D', $code ) && ! ( str_starts_with( $code, '404' ) && preg_match( '#/(branding|logo|\$value)(/|$)#', $call ) );
+	}
+
+	/** @return array{0: string, 1: string} Meaning and advice; empty when there is nothing to explain. */
+	public static function explain( string $kind, string $name, string $code ): array {
+		if ( preg_match( '/AADSTS(\d+)/', $code, $m ) ) {
+			return self::AADSTS[ $m[1] ] ?? [ 'O Microsoft Entra ID recusou o login (AADSTS' . $m[1] . ').', 'Consulte o código em https://login.microsoftonline.com/error?code=' . $m[1] ];
+		}
+		if ( 'php' === $kind ) {
+			return self::php( $name, $code );
+		}
+		if ( 'js' === $kind ) {
+			return [ 'Um script do portal falhou no navegador de alguém.', 'Abra a tela indicada e repita a ação com o console do navegador aberto. Se o arquivo for antigo, limpe o cache do site e do Cloudflare.' ];
+		}
+		if ( 'cron' === $kind ) {
+			return [ 'Uma etapa da manutenção automática do portal falhou.', 'As outras etapas continuam. Se a falha se repetir por mais de um dia, envie o pacote de evidências ao desenvolvedor.' ];
+		}
+		if ( preg_match( '/^(interrompido )?(memory|time|killed)$/D', $code, $m ) ) {
+			return match ( $m[2] ) {
+				'memory' => [ 'O PHP ficou sem memória durante o relatório.', 'Aumente o memory_limit do PHP para 512M no painel da hospedagem.' . ( version_compare( Plugin::portal_version(), '2.1.0', '<' ) ? ' O portal 2.1.0 precisa de muito menos memória que o 2.0.0.' : '' ) ],
+				'time'   => [ 'O PHP passou do tempo máximo durante o relatório.', 'Aumente o max_execution_time do PHP para 60 segundos ou mais no painel da hospedagem.' ],
+				default  => [ 'O servidor encerrou o PHP no meio do relatório.', 'Confira com a hospedagem os limites de processos e de CPU do plano e o registro de erros do servidor no horário indicado.' ],
+			};
+		}
+		if ( 'rede' === $code || preg_match( '/^cURL (\d+)$/D', $code, $m ) ) {
+			return self::CURL[ $m[1] ?? '' ] ?? [ 'A conexão com a Microsoft falhou.', 'Se for frequente, peça à hospedagem que confira a rede de saída do servidor.' ];
+		}
+		$status = (int) $code;
+		if ( str_contains( $code, 'NonPremiumTenant' ) ) {
+			return [ 'O dado exige Microsoft Entra ID P1 ou P2, e o tenant não tem essa licença.', 'Sem ação: o portal mostra o restante do relatório.' ];
+		}
+		return match ( true ) {
+			401 === $status => [ 'A autorização venceu ou foi revogada durante a consulta.', 'Normal quando pontual: a página renova e repete a etapa. Se todas as consultas falharem, a pessoa entra novamente.' ],
+			403 === $status => [ 'A Microsoft recusou o acesso ao dado.', 'Falta uma permissão no aplicativo do tenant ou uma função na conta de quem consultou. Um administrador usa "Atualizar o aplicativo" no portal.' ],
+			404 === $status => [ 'O item consultado não existe mais ou o serviço não está ativo no tenant.', 'Normal para serviços sem licença, como o Intune.' ],
+			408 === $status, 502 === $status, 503 === $status, 504 === $status, 500 === $status => [ 'A Microsoft teve uma falha temporária.', 'O portal tenta de novo sozinho. Se durar horas, veja a Integridade do serviço no Centro de administração do Microsoft 365.' ],
+			429 === $status => [ 'A Microsoft limitou a quantidade de consultas.', 'O portal espera e continua sozinho. Evite gerar vários relatórios grandes do mesmo tenant ao mesmo tempo.' ],
+			$status >= 400  => [ 'A Microsoft recusou a consulta.', 'Pode ser uma mudança na API. Envie o pacote de evidências ao desenvolvedor do portal.' ],
+			'' !== $code && 0 === $status && 'job' === $kind => [ 'O portal encontrou um erro interno.', 'Envie o pacote de evidências ao desenvolvedor do portal: ele traz o arquivo e a linha.' ],
+			default => [ '', '' ],
+		};
+	}
+
+	private static function php( string $name, string $code ): array {
+		if ( str_contains( $code, 'memória' ) ) {
+			return [ 'O PHP ficou sem memória.', 'Aumente o memory_limit do PHP para 512M no painel da hospedagem.' ];
+		}
+		if ( str_contains( $code, 'tempo' ) ) {
+			return [ 'O PHP passou do tempo máximo de execução.', 'Aumente o max_execution_time do PHP para 60 segundos ou mais.' ];
+		}
+		$who = str_starts_with( $name, Plugin::PORTAL . '/' ) ? 'do portal' : ( str_starts_with( $name, 'jornada365-tenant-diagnostics/' ) ? 'deste plugin de diagnóstico' : 'de outro plugin ou do tema' );
+		return str_starts_with( $code, 'Fatal' )
+			? [ 'Um erro de PHP no código ' . $who . ' interrompeu uma página.', 'Envie o pacote de evidências ao desenvolvedor: ele traz o arquivo e a linha.' ]
+			: [ 'O PHP avisou sobre um ponto do código ' . $who . '.', 'Não interrompe a página. Vale corrigir na próxima versão.' ];
+	}
+
+	/** Portuguese names of the reports, for people. */
+	public static function report( string $type ): string {
+		return [
+			'overview' => 'Visão geral', 'identity' => 'Usuários', 'mfa' => 'MFA', 'guests' => 'Convidados', 'privileged' => 'Acessos privilegiados', 'risk' => 'Risco',
+			'devices' => 'Dispositivos', 'devicescore' => 'Score dos dispositivos', 'device_compliance' => 'Conformidade de um dispositivo', 'apps' => 'Apps descobertos', 'app_devices' => 'Dispositivos de um app',
+			'managed_apps' => 'Apps gerenciados', 'app_assignments' => 'Atribuições de um app', 'app_failures' => 'Falhas de um app', 'intune_assignments' => 'Atribuições do catálogo',
+			'ca' => 'Acesso Condicional', 'authpolicies' => 'Políticas de autenticação', 'appsec' => 'Apps e consentimentos', 'securescore' => 'Secure Score', 'identityscore' => 'Identity Score',
+			'licensing' => 'Licenciamento', 'usage' => 'Uso do M365', 'mailboxes' => 'Caixas de correio', 'storage' => 'OneDrive e SharePoint', 'groups' => 'Grupos', 'domains' => 'Domínios',
+			'act_sync' => 'Ação em dispositivos', 'act_archive' => 'Ação em caixas de correio',
+		][ $type ] ?? $type;
+	}
+}

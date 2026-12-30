@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Problema em um relatório do portal
+    url: https://github.com/sesantanajr/jornada365-tenant-reports/issues
+    about: Números errados, login ou telas do portal são tratados no repositório dele.
+  - name: Guia e perguntas frequentes
+    url: https://github.com/sesantanajr/jornada365-tenant-diagnostics/wiki
+    about: Instalação, significado das falhas e roteiros de investigação.

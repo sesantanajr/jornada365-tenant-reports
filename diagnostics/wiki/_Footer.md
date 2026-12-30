@@ -1,0 +1,1 @@
+[Repositório](https://github.com/sesantanajr/jornada365-tenant-diagnostics) · [Versões](https://github.com/sesantanajr/jornada365-tenant-diagnostics/releases) · [Dados coletados](https://github.com/sesantanajr/jornada365-tenant-diagnostics/blob/main/docs/dados-coletados.md) · Páginas editadas em `wiki/`, no repositório

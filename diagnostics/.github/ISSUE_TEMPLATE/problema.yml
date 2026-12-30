@@ -1,0 +1,38 @@
+name: Problema
+description: Algo no plugin de diagnóstico ou no servidor MCP não funcionou.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Não inclua nomes, e-mails, IDs de tenant ou senhas. Falhas de segurança: use **Security → Report a vulnerability**.
+  - type: dropdown
+    id: onde
+    attributes:
+      label: Onde aconteceu
+      options:
+        - Plugin WordPress
+        - Servidor MCP no Claude Desktop
+        - Servidor MCP em outro programa
+        - Não sei
+    validations:
+      required: true
+  - type: textarea
+    id: relato
+    attributes:
+      label: O que aconteceu
+      description: O que você fez, o que esperava e o que apareceu. Inclua o horário e a mensagem.
+    validations:
+      required: true
+  - type: textarea
+    id: evidencias
+    attributes:
+      label: Evidências
+      description: Arraste para cá o arquivo de "Baixar evidências" ou o que o MCP salvou. Ele já vem sem dados pessoais.
+  - type: input
+    id: versoes
+    attributes:
+      label: Versões
+      placeholder: Diagnóstico 1.0.0, portal 2.1.0, WordPress 7.1, PHP 8.3
+    validations:
+      required: true

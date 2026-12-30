@@ -1,0 +1,52 @@
+.j365td { --navy: #0b1f3a; --blue: #1f5fbf; --teal: #0f766e; --line: #d9e2ec; --muted: #52606d; --ok: #0f766e; --warn: #92500b; --bad: #b42318; max-width: 1240px; }
+.j365td h2 { margin: 28px 0 10px; color: var(--navy); font-size: 17px; }
+.j365td h2 + p { margin-top: 0; color: var(--muted); }
+.j365td-top { display: flex; align-items: center; gap: 16px; margin: 14px 0 18px; padding: 18px 22px; border: 1px solid var(--line); border-radius: 12px; background: linear-gradient(100deg, #fff 55%, #e6f6fb); }
+.j365td-top svg { flex: none; color: #13a3d6; }
+.j365td-top h1 { padding: 0; color: var(--navy); font-size: 22px; font-weight: 700; line-height: 1.25; }
+.j365td-top p { margin: 3px 0 0; color: var(--muted); }
+.j365td-days { display: flex; gap: 2px; margin-left: auto; padding: 3px; border: 1px solid var(--line); border-radius: 999px; background: #fff; }
+.j365td-days a { padding: 5px 13px; border-radius: 999px; color: var(--navy); text-decoration: none; white-space: nowrap; }
+.j365td-days a[aria-current] { background: var(--navy); color: #fff; }
+.j365td-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin-top: 20px; }
+.j365td-tile { display: flex; flex-direction: column; gap: 5px; padding: 16px 18px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+.j365td-tile span, .j365td-tile small { color: var(--muted); font-size: 13px; }
+.j365td-tile strong { color: var(--navy); font-size: 27px; line-height: 1.15; }
+.j365td-tile.is-critical strong { color: var(--bad); }
+.j365td-tile.is-warning strong { color: var(--warn); }
+.j365td-tile.is-good strong { color: var(--ok); }
+.j365td-todo { margin: 0; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+.j365td-todo li { display: flex; align-items: flex-start; gap: 14px; margin: 0; padding: 14px 18px; }
+.j365td-todo li + li { border-top: 1px solid var(--line); }
+.j365td-todo strong { color: var(--navy); }
+.j365td-todo p { margin: 3px 0 0; color: var(--muted); }
+.j365td-todo code { display: inline-block; margin-top: 6px; overflow-wrap: anywhere; font-size: 12px; }
+.j365td-badge { display: inline-block; flex: none; padding: 2px 9px; border: 1px solid currentColor; border-radius: 999px; background: #fff; font-size: 12px; font-weight: 600; line-height: 1.5; white-space: nowrap; }
+.j365td-badge.is-critical { color: var(--bad); }
+.j365td-badge.is-warning { color: var(--warn); }
+.j365td-badge.is-good { color: var(--ok); }
+.j365td-badge.is-info { color: var(--blue); }
+.j365td-todo .j365td-badge { min-width: 62px; text-align: center; }
+.j365td-scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+.j365td-scroll table { border: 0; }
+.j365td-scroll th { color: var(--navy); font-weight: 600; white-space: nowrap; }
+.j365td-scroll td { vertical-align: top; }
+.j365td-scroll td small { display: block; margin-top: 2px; color: var(--muted); font-size: 12.5px; }
+.j365td-scroll td code { display: block; margin-top: 3px; padding: 0; background: none; overflow-wrap: anywhere; font-size: 12px; }
+.j365td-empty { margin: 0; padding: 18px; border: 1px dashed #b8c4d0; border-radius: 12px; background: #fff; color: var(--muted); }
+.j365td-two { display: grid; align-items: start; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 16px; margin-top: 20px; }
+.j365td-card { box-sizing: border-box; padding: 18px 22px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+.j365td-two + .j365td-card { margin-top: 16px; }
+.j365td-card h2 { margin-top: 0; }
+.j365td-card form { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 14px; }
+.j365td-secret { margin: 12px 0; padding: 12px 16px; border: 1px solid #9ed8ea; border-radius: 10px; background: #f0fafd; }
+.j365td-secret p { margin-top: 0; }
+.j365td-copy { display: grid; grid-template-columns: 140px 1fr auto; align-items: center; gap: 10px; margin-top: 8px; }
+.j365td-copy input { width: 100%; min-width: 0; }
+@media (max-width: 782px) {
+	.j365td-top { flex-wrap: wrap; }
+	.j365td-days { margin-left: 0; }
+	.j365td-two { grid-template-columns: 1fr; }
+	.j365td-copy { grid-template-columns: 1fr auto; }
+	.j365td-copy span { grid-column: 1 / -1; }
+}

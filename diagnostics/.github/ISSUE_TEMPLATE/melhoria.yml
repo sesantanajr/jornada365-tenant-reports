@@ -1,0 +1,20 @@
+name: Melhoria
+description: Uma falha que o diagnóstico deveria explicar, ou uma função nova.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problema
+    attributes:
+      label: Que problema isso resolve
+      description: Conte uma situação real, com dados fictícios.
+    validations:
+      required: true
+  - type: textarea
+    id: ideia
+    attributes:
+      label: Como você imagina
+  - type: textarea
+    id: dados
+    attributes:
+      label: Que dado novo seria registrado
+      description: Se a ideia precisa registrar algo novo, diga o quê. Dados pessoais não entram.
