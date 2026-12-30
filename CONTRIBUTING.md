@@ -20,14 +20,23 @@ define( 'WP_ENVIRONMENT_TYPE', 'local' );
 
 Os testes gravam no banco, trocam o portal por um substituto e removem o plugin. Sem essa linha, eles não começam.
 
+Um comando faz tudo, com limite de tempo em cada etapa, e não deixa nada rodando:
+
 ```bash
 npm ci
-npm test
-php tests/php/run.php /caminho/do/wordpress
-npm run package
+npm run check -- /caminho/do/wordpress
 ```
 
-Para rodar uma parte: `php tests/php/run.php /caminho/do/wordpress scrubber`.
+Ele testa o servidor MCP e o plugin, gera os pacotes, instala-os no WordPress de teste e faz o MCP empacotado conversar com o site. Para incluir o portal de verdade, acrescente o caminho do ZIP dele no fim.
+
+Durante o trabalho, rode só uma parte:
+
+```bash
+npm test
+php tests/php/run.php /caminho/do/wordpress scrubber
+```
+
+Se o PHP não está no PATH, informe o caminho na variável `PHP`. Separe os argumentos com `|`: `C:/php/php.exe|-c|C:/php/php.ini`.
 
 ## Regras do projeto
 
@@ -47,5 +56,5 @@ Trabalhe em uma branch do seu fork. Descreva o problema, a mudança e como você
 
 1. Escreva a seção `## x.y.z` no [CHANGELOG.md](CHANGELOG.md) e resuma em `== Changelog ==`, no `readme.txt` do plugin.
 2. Atualize o número em cinco lugares: `Version` e `J365TD_VERSION` no arquivo principal do plugin, `Stable tag` no `readme.txt`, `version` no `package.json` (e no `package-lock.json`, com `npm install --package-lock-only`) e `VERSION` em `mcp/src/config.js`.
-3. Rode `npm run package`: ele recusa números diferentes.
+3. Rode `npm run check`: ele recusa números diferentes.
 4. Leve a mudança para a branch padrão. O GitHub Actions testa, empacota e publica a versão com os três arquivos.

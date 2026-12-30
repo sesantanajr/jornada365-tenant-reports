@@ -1,5 +1,5 @@
 <?php
-/** Prepares the WordPress of the end-to-end test. Called by run.mjs: php site.php <WordPress> open|close */
+/** Prepares the WordPress of the end-to-end test. Called by run.mjs: php site.php <WordPress> activate|open|close */
 [ , $site, $step ]         = $argv;
 $_SERVER['HTTP_HOST']      = (string) parse_url( getenv( 'J365_E2E_URL' ), PHP_URL_HOST ) . ':' . parse_url( getenv( 'J365_E2E_URL' ), PHP_URL_PORT );
 $_SERVER['REQUEST_METHOD'] = 'GET';
@@ -10,8 +10,25 @@ require_once ABSPATH . 'wp-admin/includes/user.php';
 
 const PLUGINS = [ 'jornada365-tenant-portal/jornada365-tenant-portal.php', 'jornada365-tenant-diagnostics/jornada365-tenant-diagnostics.php' ];
 
+/** The answer to run.mjs. An error of the database never passes in silence. */
+function answer( array $data = [] ): void {
+	foreach ( (array) ( $GLOBALS['EZSQL_ERROR'] ?? [] ) as $e ) {
+		fwrite( STDERR, 'Database: ' . wp_strip_all_tags( $e['error'] ) . "\n  " . $e['query'] . "\n" );
+	}
+	if ( ! empty( $GLOBALS['EZSQL_ERROR'] ) ) {
+		exit( 1 );
+	}
+	echo wp_json_encode( (object) $data );
+	exit;
+}
+
 if ( 'activate' === $step ) {
+	global $wpdb;
 	deactivate_plugins( PLUGINS, true );
+	// The other tests leave simpler tables in the place of the ones of the portal: start as a new site.
+	foreach ( $wpdb->get_col( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $wpdb->prefix . 'j365' ) . '%' ) ) as $table ) {
+		$wpdb->query( "DROP TABLE `{$table}`" );
+	}
 	foreach ( PLUGINS as $file ) {
 		$error = activate_plugin( $file );
 		if ( is_wp_error( $error ) ) {
@@ -22,14 +39,12 @@ if ( 'activate' === $step ) {
 	if ( ! get_option( 'permalink_structure' ) ) {
 		$GLOBALS['wp_rewrite']->set_permalink_structure( '/%postname%/' );
 	}
-	echo '{}';
-	exit;
+	answer();
 }
 
 if ( 'close' === $step ) {
 	J365TD\Access::revoke();
-	echo '{}';
-	exit;
+	answer();
 }
 
 // Two reports, as the portal announces them: one ends, the other is refused for lack of a license.
@@ -46,4 +61,4 @@ if ( is_wp_error( $made ) ) {
 	fwrite( STDERR, $made->get_error_message() . "\n" );
 	exit( 1 );
 }
-echo wp_json_encode( $made + [ 'portal' => J365TP_VERSION, 'collector' => J365TD_VERSION, 'secrets' => [ (string) get_option( 'admin_email' ), wp_parse_url( ABSPATH, PHP_URL_PATH ) ] ] );
+answer( $made + [ 'portal' => J365TP_VERSION, 'collector' => J365TD_VERSION, 'secrets' => [ (string) get_option( 'admin_email' ), untrailingslashit( ABSPATH ) ] ] );

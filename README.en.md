@@ -56,10 +56,10 @@ It also works with Claude Code, VS Code and other MCP clients. Setup for each on
 
 ```bash
 npm ci
-npm test                                     # MCP server
-php tests/php/run.php /path/to/wordpress     # plugin, in a local WordPress
-npm run package                              # builds the three files in dist/
+npm run check -- /path/to/wordpress    # every test and the three packages, in dist/
 ```
+
+The command uses a WordPress made only for tests, installs the packages in it, starts the MCP server and ends by itself in about a minute.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
 

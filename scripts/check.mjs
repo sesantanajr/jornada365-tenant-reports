@@ -1,6 +1,7 @@
 // Every check, once, each with a time limit. It always ends, and leaves nothing running.
 //   npm run check -- <folder of a WordPress made for tests> [ZIP of the portal]
 import { execFileSync, spawn } from 'node:child_process';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -10,7 +11,7 @@ if (!site) { console.error('Usage: npm run check -- <folder of a WordPress made 
 const [php, ...phpArgs] = (process.env.PHP ?? 'php').split('|');
 const node = process.execPath;
 const STEPS = [
-  ['MCP server', 90, node, ['--test', 'mcp/test/*.test.js']],
+  ['MCP server', 90, node, ['--test', ...fs.readdirSync(path.join(ROOT, 'mcp', 'test')).filter((f) => f.endsWith('.test.js')).map((f) => `mcp/test/${f}`)]],
   ['WordPress plugin', 300, php, [...phpArgs, 'tests/php/run.php', path.resolve(site)]],
   ['Packages', 90, node, ['scripts/package.mjs']],
   ['Packages in WordPress', 120, node, ['tests/e2e/run.mjs', path.resolve(site), ...(portal ? [path.resolve(portal)] : [])]],

@@ -75,10 +75,10 @@ A lista completa, campo por campo: [Dados coletados](docs/dados-coletados.md)
 
 ```bash
 npm ci
-npm test                                        # servidor MCP
-php tests/php/run.php /caminho/do/wordpress     # plugin, em um WordPress local
-npm run package                                 # gera os três arquivos em dist/
+npm run check -- /caminho/do/wordpress    # todos os testes e os três pacotes, em dist/
 ```
+
+O comando usa um WordPress feito só para testes, instala os pacotes nele, liga o servidor MCP e termina sozinho em cerca de um minuto. [Como preparar o ambiente](CONTRIBUTING.md#preparar-o-ambiente)
 
 O plugin está em [`wordpress/jornada365-tenant-diagnostics/`](wordpress/jornada365-tenant-diagnostics) e o servidor MCP em [`mcp/`](mcp). Os testes não acessam a Microsoft.
 
