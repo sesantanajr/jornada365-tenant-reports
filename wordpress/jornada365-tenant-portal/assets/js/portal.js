@@ -9,6 +9,8 @@
 
   const yesNo = (v) => (v === null || v === undefined ? '—' : v ? t('Sim') : t('Não'));
   const badge = (text, cls) => h('span', { class: 'badge ' + (cls || '') }, text);
+  /** append() that leaves out what does not exist: the browser would write the word "null". */
+  const put = (box, ...nodes) => box.append(...nodes.filter((n) => n !== null && n !== undefined && n !== false));
   const meter = (pct, cls = '') => h('span', { class: 'meter ' + cls, title: pct + '%' }, h('i', { style: `width:${Math.max(0, Math.min(100, +pct || 0))}%` }), h('b', null, raw(num(pct) + '%')));
   /* "Inativo 120d · Convidado" → translated parts. */
   const reason = (txt) => String(txt || '').split(' · ').map((x) => { const m = x.match(/^Inativo (\d+)d$/); return m ? t('Inativo {n}d', { n: m[1] }) : t(x); }).join(' · ');
@@ -1617,7 +1619,7 @@
       const body = h('div', null, h('p', { class: 'lead-sm' }, p.message || t('Não foi possível autorizar a ação.')));
       if (p.code === 'consent_needed') {
         const per = CFG.tenancy === 'per_tenant';
-        body.append(h('div', { class: 'alert info' }, h('strong', null, 'Aprovação única necessária. '),
+        put(body, h('div', { class: 'alert info' }, h('strong', null, 'Aprovação única necessária. '),
           per ? 'Um Global Administrator, Cloud Application Administrator ou Application Administrator atualiza o aplicativo do seu tenant (Conectar o tenant). As ações usam permissões delegadas: só funcionam com a conta e o RBAC de quem executa.'
             : 'Um Global Administrator ou Privileged Role Administrator precisa aprovar as permissões de ações do aplicativo (delegadas: elas só funcionam com a conta e o RBAC de quem executa).'),
           p.approve ? h('div', { class: 'copy-row', style: 'margin-top:10px' }, h('input', { class: 'j365-input', type: 'text', readonly: true, value: p.approve, 'aria-label': 'Link de aprovação para o administrador' }), h('button', { class: 'btn', type: 'button', onclick: (e) => { J.copyText(p.approve, e.currentTarget); } }, 'Copiar link')) : null,
@@ -4169,7 +4171,7 @@
       quick.innerHTML = '';
       const visible = table.currentRows().filter((r) => !why(r) && run);
       const notSel = visible.filter((r) => !sel.has(r.intuneId));
-      quick.append(h('span', { class: 'muted small' }, t('{a} elegível(is) nesta lista para "{b}"', { a: num(visible.length), b: t(DEV_ACTIONS[action].label) })),
+      put(quick, h('span', { class: 'muted small' }, t('{a} elegível(is) nesta lista para "{b}"', { a: num(visible.length), b: t(DEV_ACTIONS[action].label) })),
         visible.length ? h('button', { type: 'button', class: 'btn sm', disabled: !notSel.length, onclick: () => { notSel.forEach((r) => sel.add(r.intuneId)); refresh(); } }, icon('check'), notSel.length ? t('Selecionar os {n} exibidos', { n: num(notSel.length) }) : t('Todos os exibidos estão selecionados')) : null);
     };
     function drawBar() {
