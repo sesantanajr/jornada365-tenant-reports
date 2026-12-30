@@ -7,6 +7,8 @@ final class Test_Database {
 	public int $insert_id     = 0;
 	/** Simulates MySQL's max_allowed_packet (bytes). */
 	public ?int $max_packet = null;
+	/** Called with each write before it runs, to put another request in between. */
+	public ?Closure $before = null;
 	public PDO $pdo;
 
 	public function __construct( string $file = ':memory:' ) {
@@ -36,6 +38,9 @@ final class Test_Database {
 	}
 	public function query( string $sql ) {
 		$this->last_error = '';
+		if ( $this->before ) {
+			( $this->before )( $sql );
+		}
 		if ( null !== $this->max_packet && strlen( $sql ) > $this->max_packet ) {
 			$this->last_error = "Got a packet bigger than 'max_allowed_packet' bytes";
 			return false;

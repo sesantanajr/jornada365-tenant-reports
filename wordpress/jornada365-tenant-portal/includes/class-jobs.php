@@ -278,12 +278,13 @@ final class Jobs {
 		// A step whose worker disappeared runs once more (cache_key marks it, and must be set
 		// before status). If that one disappears too, the third would have the same end.
 		$claimable = $reports_only && $resume ? "status IN ('pending','paused')" : "status = 'pending'";
+		$stale   = gmdate( 'Y-m-d H:i:s', time() - self::LOCK_SECONDS ); // one value: the check below must agree with the claim
 		$claimed = $wpdb->query(
 			$wpdb->prepare(
 				"UPDATE {$table} SET cache_key = CASE WHEN status = 'running' THEN 'retry' END, status = 'running', updated_at = %s WHERE job_id = %s AND tenant_id = %s AND user_oid = %s AND ({$claimable} OR (status = 'running' AND cache_key IS NULL AND job_type NOT IN ('act_sync','act_archive') AND updated_at < %s)){$read_guard}",
 				array_merge( [
 					gmdate( 'Y-m-d H:i:s' ), $job_id, strtolower( $session['tenant_id'] ), $session['owner'],
-					gmdate( 'Y-m-d H:i:s', time() - self::LOCK_SECONDS ),
+					$stale,
 				], $reports_only ? array_merge( $types, [ gmdate( 'Y-m-d H:i:s', time() - self::TTL ) ] ) : [] )
 			)
 		);
@@ -300,9 +301,10 @@ final class Jobs {
 		if ( ! $claimed ) {
 			// An abandoned write might already have reached Microsoft Graph or Exchange. Its lease
 			// is never re-acquired. Stop polling and let the user check the operation remotely.
-			if ( 'running' === $row['status'] && strtotime( $row['updated_at'] . ' UTC' ) < time() - self::LOCK_SECONDS ) {
+			if ( 'running' === $row['status'] && $row['updated_at'] < $stale ) {
 				$message = self::interrupted( $row, 'killed' );
-				return self::public_view( [ 'status' => 'error', 'message' => $message ] + $row );
+				// Its worker may have saved it at the last moment: then that is the answer.
+				$row = self::get( $job_id, $session, false ) ?? [ 'status' => 'error', 'message' => $message ] + $row;
 			}
 			return self::public_view( $row, $session ) + ( 'running' === $row['status'] ? [ 'retryAfter' => 2 ] : [] );
 		}
@@ -331,7 +333,7 @@ final class Jobs {
 		// Graph asked to wait (Retry-After): don't call it again before that, whatever the poll rate.
 		$wait = (int) ( $state['_retry_at'] ?? 0 ) - time();
 		if ( $wait > 0 ) {
-			$saved         = $wpdb->update( $table, [ 'status' => 'pending', 'updated_at' => gmdate( 'Y-m-d H:i:s' ) ], [ 'job_id' => $job_id ] );
+			$saved         = self::release( $row, [ 'status' => 'pending' ] );
 			self::$current = null;
 			if ( false === $saved ) {
 				throw new \RuntimeException( 'Não foi possível salvar o progresso no banco de dados do WordPress.' );
@@ -415,6 +417,7 @@ final class Jobs {
 						'stored'       => false,
 					]
 				);
+				// Kept even if the job was given up or taken over meanwhile: it is complete.
 				$saved = $wpdb->update(
 					$table,
 					[
@@ -428,8 +431,8 @@ final class Jobs {
 					[ 'job_id' => $job_id ]
 				);
 			} else {
-				$saved = $wpdb->update(
-					$table,
+				$saved = self::release(
+					$row,
 					[
 						'status'     => $paused ? 'paused' : 'pending',
 						'progress'   => (int) ( $result['progress'] ?? 0 ),
@@ -439,9 +442,7 @@ final class Jobs {
 							? ( 'network' === $reason ? 'A conexão falhou. Tentando novamente…' : 'O Microsoft Graph pediu uma pausa. Continuando…' )
 							: mb_substr( Privacy::mask_emails( (string) ( $result['message'] ?? '' ) ), 0, 500 ) ),
 						'state'      => self::seal( [ 'params' => $params, 'state' => $state ], $session['data_key'] ),
-						'updated_at' => gmdate( 'Y-m-d H:i:s' ),
-					],
-					[ 'job_id' => $job_id ]
+					]
 				);
 			}
 			if ( false === $saved ) {
@@ -460,7 +461,7 @@ final class Jobs {
 			} else {
 				// Per-tenant model: the admin's delegated token expired mid-step. Nothing is lost — the
 				// pre-step state stays; the browser renews the token and repeats this step.
-				$wpdb->update( $table, [ 'status' => 'pending', 'updated_at' => gmdate( 'Y-m-d H:i:s' ) ], [ 'job_id' => $job_id ] );
+				self::release( $row, [ 'status' => 'pending' ] );
 				self::$current = null;
 				throw $e;
 			}
@@ -499,7 +500,6 @@ final class Jobs {
 	 * the session key, like the report. In clear there are only codes.
 	 */
 	private static function fail( string $job_id, array $row, array $session, \Throwable $e ): void {
-		global $wpdb;
 		$graph  = $e instanceof Graph_Exception ? $e->report_issue() : null;
 		$sealed = [ 'message' => mb_substr( $e->getMessage(), 0, 2000 ) ];
 		if ( $graph && isset( self::registry()[ $row['job_type'] ] ) ) {
@@ -507,19 +507,25 @@ final class Jobs {
 		} elseif ( self::explains( $e ) ) {
 			$sealed['failure'] = [ 'kind' => 'explained' ];
 		}
-		$wpdb->update(
-			Installer::table( 'jobs' ),
-			[
-				'status'     => 'error',
-				'message'    => 'A consulta não foi concluída.',
-				'state'      => self::seal( $sealed, $session['data_key'] ),
-				'updated_at' => gmdate( 'Y-m-d H:i:s' ),
-			],
-			[ 'job_id' => $job_id ]
-		);
+		self::release( $row, [ 'status' => 'error', 'message' => 'A consulta não foi concluída.', 'state' => self::seal( $sealed, $session['data_key'] ) ] );
 		$details = [ 'report' => $row['job_type'] ] + ( $graph ?? Telemetry::trace( $e ) );
 		Audit::log( 'report_error', $session['tenant_id'], $session['upn'], $details );
 		Telemetry::emit( 'job_error', $details + [ 'run' => Telemetry::run( $job_id ) ] );
+	}
+
+	/**
+	 * Ends the lease of a worker. One that passes LOCK_SECONDS loses the job to the next worker, which
+	 * may even have finished it: then nothing is written. The time of the claim identifies the lease.
+	 *
+	 * @return int|false Rows changed; 0 when the job is not this worker's any more.
+	 */
+	private static function release( array $row, array $values ) {
+		global $wpdb;
+		return $wpdb->update(
+			Installer::table( 'jobs' ),
+			$values + [ 'updated_at' => gmdate( 'Y-m-d H:i:s' ) ],
+			[ 'job_id' => $row['job_id'], 'status' => 'running', 'updated_at' => $row['updated_at'] ]
+		);
 	}
 
 	/** Records the step that starts now, in case PHP ends the request in the middle of it. */
@@ -532,7 +538,7 @@ final class Jobs {
 		wp_raise_memory_limit( 'j365tp' );
 		ignore_user_abort( true ); // a browser that gives up does not throw away the step: it is saved for the next try
 		self::$spare   = str_repeat( ' ', MB_IN_BYTES );
-		self::$current = [ 'job_id' => $row['job_id'], 'job_type' => $row['job_type'] ];
+		self::$current = [ 'job_id' => $row['job_id'], 'job_type' => $row['job_type'], 'updated_at' => $row['updated_at'] ];
 	}
 
 	/** Shutdown function: a fatal error of PHP during a step becomes an answer the user can read. */
@@ -550,7 +556,6 @@ final class Jobs {
 
 	/** Closes a job whose worker is gone. Returns the explanation for the user. */
 	private static function interrupted( array $row, string $reason ): string {
-		global $wpdb;
 		if ( isset( self::action_registry()[ $row['job_type'] ] ) ) {
 			$message = 'A ação perdeu a conexão com o portal. Confira o estado no Microsoft 365 antes de executá-la novamente.';
 		} elseif ( 'memory' === $reason ) {
@@ -558,12 +563,9 @@ final class Jobs {
 		} else {
 			$message = 'O servidor do portal interrompeu este relatório. Tente novamente. Se repetir, o administrador do site deve conferir os limites de memória e de tempo do PHP.';
 		}
-		$wpdb->update(
-			Installer::table( 'jobs' ),
-			[ 'status' => 'error', 'message' => $message, 'state' => null, 'updated_at' => gmdate( 'Y-m-d H:i:s' ) ],
-			[ 'job_id' => $row['job_id'] ]
-		);
-		Telemetry::emit( 'job_crash', [ 'report' => $row['job_type'], 'run' => Telemetry::run( $row['job_id'] ), 'reason' => $reason, 'limit' => (string) ini_get( 'memory_limit' ) ] );
+		if ( 0 !== self::release( $row, [ 'status' => 'error', 'message' => $message, 'state' => null ] ) ) {
+			Telemetry::emit( 'job_crash', [ 'report' => $row['job_type'], 'run' => Telemetry::run( $row['job_id'] ), 'reason' => $reason, 'limit' => (string) ini_get( 'memory_limit' ) ] );
+		}
 		return $message;
 	}
 

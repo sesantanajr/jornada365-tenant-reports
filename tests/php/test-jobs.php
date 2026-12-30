@@ -30,6 +30,32 @@ function forget_wait( string $id ): void {
 function users( int $from, int $n ): array {
 	return array_map( static fn( $i ) => [ 'id' => guid( "u$i" ), 'displayName' => "User $i", 'userPrincipalName' => "u$i@contoso.example", 'accountEnabled' => true, 'userType' => 'Guest', 'createdDateTime' => days_ago( 5 ) ], range( $from, $from + $n - 1 ) );
 }
+/** Another request comes first, right before the write that contains the text. */
+function before( string $text, callable $then ): void {
+	$GLOBALS['wpdb']->before = static function ( string $sql ) use ( $text, $then ) {
+		if ( str_contains( $sql, $text ) ) {
+			$GLOBALS['wpdb']->before = null;
+			$then();
+		}
+	};
+}
+function next_second(): void {
+	for ( $now = time(); time() === $now; ) {
+		usleep( 2000 );
+	}
+}
+/** 90 seconds went by and the job is somebody else's now, or was closed. */
+function taken( string $id, string $status ): void { set_job( $id, [ 'status' => $status, 'state' => 'theirs', 'updated_at' => long_ago( -5 ) ] ); }
+/** The job after its process, a real one, ran out of memory. */
+function crash( string $taken = '' ): array {
+	$file = sys_get_temp_dir() . '/j365tp-test-' . getmypid() . '.sqlite';
+	$ini  = php_ini_loaded_file();
+	exec( escapeshellarg( PHP_BINARY ) . ( $ini ? ' -c ' . escapeshellarg( $ini ) : '' ) . ' ' . escapeshellarg( __FILE__ ) . ' crash ' . escapeshellarg( $file ) . " $taken 2>&1", $out );
+	ok( str_contains( implode( "\n", $out ), 'Allowed memory size' ), 'the child died: ' . implode( ' ', array_slice( $out, -3 ) ) );
+	$row = ( new Test_Database( $file ) )->get_row( 'SELECT * FROM wp_j365_jobs' );
+	@unlink( $file );
+	return $row;
+}
 $GLOBALS['events'] = [];
 add_action( 'j365tp_event', static function ( $event, $data ) { $GLOBALS['events'][] = [ $event, $data ]; }, 10, 2 );
 
@@ -37,14 +63,16 @@ if ( 'crash' === ( $argv[1] ?? '' ) ) { // child process of the test about fatal
 	$GLOBALS['wpdb']    = new Test_Database( $argv[2] );
 	$GLOBALS['results'] = null;
 	ini_set( 'memory_limit', '64M' );
-	graph( [ '/v1.0/users' => static function () {
+	graph( [ '/v1.0/users' => static function () use ( &$id, $argv ) {
+		if ( isset( $argv[3] ) ) {
+			taken( $id, $argv[3] );
+		}
 		$hog = [];
 		while ( true ) {
 			$hog[] = str_repeat( 'x', 100000 );
 		}
 	} ] );
 	$id = start( 'guests' );
-	file_put_contents( $argv[2] . '.id', $id );
 	Jobs::run( $id, session() );
 	exit;
 }
@@ -98,15 +126,64 @@ test( 'a step whose worker vanished runs once more; the second time the user is 
 } );
 
 test( 'out of memory: the user reads why, and no data stays behind', function () {
-	$file = sys_get_temp_dir() . '/j365tp-test-' . getmypid() . '.sqlite';
-	$ini  = php_ini_loaded_file();
-	exec( escapeshellarg( PHP_BINARY ) . ( $ini ? ' -c ' . escapeshellarg( $ini ) : '' ) . ' ' . escapeshellarg( __FILE__ ) . ' crash ' . escapeshellarg( $file ) . ' 2>&1', $out );
-	ok( str_contains( implode( "\n", $out ), 'Allowed memory size' ), 'the child died: ' . implode( ' ', array_slice( $out, -3 ) ) );
-	$row = ( new Test_Database( $file ) )->get_row( "SELECT * FROM wp_j365_jobs WHERE job_id = '" . file_get_contents( $file . '.id' ) . "'" );
-	unlink( $file . '.id' );
+	$row = crash();
 	same( [ 'error', null ], [ $row['status'], $row['state'] ] );
 	ok( str_contains( $row['message'], 'sem memória' ) && str_contains( $row['message'], '64M' ), $row['message'] );
-	@unlink( $file );
+} );
+
+test( 'a worker that dies late does not touch the job of the next one', function () {
+	foreach ( [ 'running', 'done' ] as $status ) {
+		$row = crash( $status );
+		same( [ $status, 'theirs' ], [ $row['status'], $row['state'] ] );
+	}
+} );
+
+test( 'a worker that ends late only saves a finished report', function () {
+	$error = static fn( int $status, array $headers = [] ) => http( $status, [ 'error' => [ 'code' => 'Test', 'message' => 'no' ] ], $headers );
+	$cases = [
+		'progress' => [ $error( 400 ), 'running' ], // tries again without a field of the paid plan
+		'pause'    => [ $error( 429, [ 'retry-after' => '7' ] ), 'done' ],
+		'token'    => [ $error( 401 ), 'running' ],
+		'error'    => [ $error( 404 ), 'done' ],
+	];
+	foreach ( $cases + [ 'report' => [ [ 'value' => users( 0, 3 ) ], 'error' ] ] as $what => [ $answer, $status ] ) {
+		graph( [ '/v1.0/users' => static function () use ( &$id, $answer, $status ) {
+			taken( $id, $status );
+			return $answer;
+		} ] );
+		$id = start( 'guests' );
+		try {
+			Jobs::run( $id, session() );
+		} catch ( J365TP\Graph_Exception $e ) {
+			same( 'j365_token', $e->graph_code() );
+		}
+		$got[ $what ] = [ job_row( $id )['status'], 'theirs' === job_row( $id )['state'] ? 'theirs' : 'mine' ];
+		Jobs::discard_report( $id, session() );
+	}
+	same( array_map( static fn( $case ) => [ $case[1], 'theirs' ], $cases ) + [ 'report' => [ 'done', 'mine' ] ], $got );
+} );
+
+test( 'a report saved while a poll was giving it up is delivered', function () {
+	graph( [ '/v1.0/users' => [ 'value' => users( 0, 3 ) ] ] );
+	$id = start( 'guests' );
+	finish( $id );
+	$saved = job_row( $id );
+	set_job( $id, [ 'status' => 'running', 'cache_key' => 'retry', 'updated_at' => long_ago( 120 ) ] );
+	$GLOBALS['events'] = [];
+	before( "= 'error'", static fn() => set_job( $id, $saved ) );
+	same( 'done', Jobs::run( $id, session() )['status'] );
+	same( 3, count( Jobs::result( $id, session() )->jsonSerialize()['rows'] ) );
+	same( [], $GLOBALS['events'], 'nothing crashed' );
+} );
+
+test( 'the second try is not skipped when the clock ticks during the check', function () {
+	graph( [ '/v1.0/users' => [ 'value' => users( 0, 3 ) ] ] );
+	$id = start( 'guests' );
+	next_second();
+	set_job( $id, [ 'status' => 'running', 'updated_at' => long_ago( 90 ) ] );
+	before( 'cache_key = CASE', 'next_second' );
+	same( 'running', Jobs::run( $id, session() )['status'], 'not due yet' );
+	same( 'done', Jobs::run( $id, session() )['status'], 'due now' );
 } );
 
 test( 'the result stays until the browser confirms it', function () {
