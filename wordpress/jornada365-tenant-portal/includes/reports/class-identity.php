@@ -17,6 +17,22 @@ final class Identity extends Report_Base {
 
 	use Group_Members;
 
+	/**
+	 * Why a query went on without the sign-in dates. A tenant without Microsoft Entra ID P1/P2, a read that
+	 * Microsoft refused and a query it did not accept are three different things to fix.
+	 */
+	private const NO_SIGN_IN = [
+		'license' => 'A Microsoft só informa o último login das contas (signInActivity) a tenants com Microsoft Entra ID P1 ou P2, e informou que este tenant não tem essa licença. Esta consulta seguiu sem as datas de login.',
+		'access'  => 'A Microsoft recusou a leitura do último login das contas (signInActivity). O portal usa a permissão AuditLog.Read.All; no acesso delegado, a conta conectada precisa de uma função do Microsoft Entra que leia os relatórios de atividade, e a de menor privilégio é Reports Reader. Esta consulta seguiu sem as datas de login.',
+		'request' => 'A Microsoft não aceitou a consulta do último login das contas (signInActivity). Esta consulta seguiu sem as datas de login.',
+	];
+
+	/** Roles waiting for activation (PIM) that were not read: who has only those is not shown as an administrator. */
+	private const NO_ELIGIBLE = [
+		'access' => 'A Microsoft recusou a leitura das funções elegíveis no PIM. O portal usa a permissão RoleManagement.Read.All, pedida pelo módulo "Identidade privilegiada & risco"; no acesso delegado, a conta conectada precisa de uma destas funções do Microsoft Entra: Global Reader, Security Reader, Security Operator, Security Administrator ou Privileged Role Administrator. Quem só tem funções elegíveis não aparece como administrador nesta consulta.',
+		'other'  => 'As funções elegíveis no PIM não foram lidas. Quem só tem funções elegíveis não aparece como administrador nesta consulta.',
+	];
+
 	private const USER_SELECT = 'id,displayName,userPrincipalName,mail,userType,accountEnabled,createdDateTime,onPremisesSyncEnabled,onPremisesLastSyncDateTime,assignedLicenses,jobTitle,department,companyName,externalUserState,lastPasswordChangeDateTime,usageLocation';
 
 	public function normalize_params( array $params ): array {
@@ -36,6 +52,7 @@ final class Identity extends Report_Base {
 				}
 			} catch ( Graph_Exception $e ) {
 				$this->optional_error( $state, 'Licenças', $e );
+				$state['skus_unread'] = true; // which licenses are paid or hold a seat is unknown, not "none"
 			}
 			$state['phase'] = 1;
 		}
@@ -50,7 +67,9 @@ final class Identity extends Report_Base {
 				$done = $this->fetch_collection( $state, 'users', $url, $deadline, [], [ $this, 'map_user' ], null, 2 );
 			} catch ( Graph_Exception $e ) {
 				if ( $state['premium'] && ( $e->is_license_gate() || $e->is_forbidden() || 400 === $e->getCode() ) && 0 === count( $state['users'] ) ) {
-					$this->warn( $state, 'Atividade de login (signInActivity) indisponível: requer Microsoft Entra ID P1/P2 e AuditLog.Read.All. Relatório de inatividade ficará vazio.' );
+					$kind             = $e->report_issue()['kind'];
+					$state['sign_in'] = in_array( $kind, [ 'license', 'access' ], true ) ? $kind : 'request';
+					$this->warn( $state, self::NO_SIGN_IN[ $state['sign_in'] ] );
 					$state['premium'] = false;
 					unset( $state['users_next'], $state['users_done'] );
 					return [ 'state' => $state, 'progress' => 0, 'total' => 0, 'done' => false, 'message' => 'Repetindo sem signInActivity…' ];
@@ -86,6 +105,7 @@ final class Identity extends Report_Base {
 						throw $e;
 					}
 					$state['legacy_roles'] = true;
+					$this->warn( $state, self::NO_ELIGIBLE['other'] ); // the fallback below knows active roles only
 				}
 			}
 			if ( empty( $state['legacy_roles'] ) ) {
@@ -97,7 +117,13 @@ final class Identity extends Report_Base {
 					if ( 'j365_token' === $e->graph_code() ) {
 						throw $e;
 					}
-					$state['role_eligible_done'] = true; // no PIM without Entra ID P2; the privileged access report says so
+					$state['role_eligible_done'] = true;
+					// Without Microsoft Entra ID P2 there is no PIM and nothing is missing. Any other answer leaves
+					// out the people whose only roles wait for activation, and the report says so.
+					$kind = $e->report_issue()['kind'];
+					if ( 'license' !== $kind && ! str_contains( $e->graph_code(), 'License' ) ) {
+						$this->warn( $state, self::NO_ELIGIBLE[ 'access' === $kind ? 'access' : 'other' ] );
+					}
 				}
 				$groups = [];
 				foreach ( array_merge( $state['role_assignments'], $state['role_eligible'] ) as $a ) {
@@ -137,7 +163,8 @@ final class Identity extends Report_Base {
 					if ( 'j365_token' === $e2->graph_code() ) {
 						throw $e2;
 					}
-					$this->warn( $state, 'Funções de diretório: ' . $e2->getMessage() );
+					$this->optional_error( $state, 'Funções de diretório', $e2 );
+					$state['roles_unread'] = true; // nobody is known to be an administrator, which is not "nobody is"
 				}
 				unset( $state['directory_roles'], $state['directory_roles_next'], $state['directory_roles_done'] );
 			}
@@ -191,6 +218,8 @@ final class Identity extends Report_Base {
 		$admins   = $state['admins'];
 		$eligible = $state['eligible'];
 		$rows     = new Row_Store();
+		// Which licenses are paid or hold a seat comes from the products of the tenant. Not read: unknown, never "no".
+		$skus_read = empty( $state['skus_unread'] );
 
 		$summary = [
 			'total'       => 0,
@@ -203,15 +232,21 @@ final class Identity extends Report_Base {
 			'licensed'    => 0,
 			'unlicensed'  => 0,
 			'paidLicensed' => 0,
+			'seatLicensed' => 0,
 			'admins'      => 0,
 			'neverSignIn' => 0,
 			'byLicense'   => [],
 		];
 
 		foreach ( $state['users'] as $u ) {
-			$lic_names = array_map( static fn( $id ) => $skus[ $id ]['name'] ?? Sku_Catalog::name( $id ), $u['skuIds'] );
+			// Two products of Microsoft may have the same name: the person has it once, and is counted once under it.
+			$lic_names = array_values( array_unique( array_map( static fn( $id ) => $skus[ $id ]['name'] ?? Sku_Catalog::name( $id ), $u['skuIds'] ) ) );
 			$lic_codes = array_map( static fn( $id ) => $skus[ $id ]['part'] ?? $id, $u['skuIds'] );
-			$paid      = (bool) array_filter( $u['skuIds'], static fn( $id ) => 'paid' === ( $skus[ $id ]['kind'] ?? '' ) );
+			// A license of a product whose subscription ended occupies no seat (Sku_Catalog::ended()).
+			$live      = static fn( $id ) => isset( $skus[ $id ] ) && ! Sku_Catalog::ended( $skus[ $id ] );
+			$paid      = $skus_read ? (bool) array_filter( $u['skuIds'], static fn( $id ) => $live( $id ) && 'paid' === $skus[ $id ]['kind'] ) : null;
+			// A trial or a developer license is also one that somebody else could be using.
+			$seat      = $skus_read ? (bool) array_filter( $u['skuIds'], static fn( $id ) => $live( $id ) && Sku_Catalog::seat( (string) $skus[ $id ]['kind'] ) ) : null;
 			sort( $lic_names );
 			sort( $lic_codes );
 			$who = strtolower( $u['id'] );
@@ -234,6 +269,7 @@ final class Identity extends Report_Base {
 				'licenseCodes'      => $lic_codes,
 				'licensed'          => count( $lic_names ) > 0,
 				'paidLicense'       => $paid,
+				'seatLicense'       => $seat,
 				'adminRoles'        => $admins[ $who ] ?? [],
 				'eligibleRoles'     => $eligible[ $who ] ?? [],
 				'jobTitle'          => $u['jobTitle'],
@@ -254,6 +290,9 @@ final class Identity extends Report_Base {
 			if ( $paid ) {
 				$summary['paidLicensed']++;
 			}
+			if ( $seat ) {
+				$summary['seatLicensed']++;
+			}
 			if ( $row['adminRoles'] || $row['eligibleRoles'] ) {
 				$summary['admins']++;
 			}
@@ -265,10 +304,18 @@ final class Identity extends Report_Base {
 			}
 		}
 		arsort( $summary['byLicense'] );
-		// Without signInActivity (no Entra ID P1/P2) "no sign-in date" means unknown, not "never signed in".
+		// Without signInActivity "no sign-in date" means unknown, not "never signed in".
 		$premium = (bool) ( $state['premium'] ?? false );
 		if ( ! $premium ) {
 			$summary['neverSignIn'] = null;
+		}
+		// The same for what was not read: a number nobody counted is not zero.
+		if ( ! $skus_read ) {
+			$summary['paidLicensed'] = null;
+			$summary['seatLicensed'] = null;
+		}
+		if ( ! empty( $state['roles_unread'] ) ) {
+			$summary['admins'] = null;
 		}
 
 		return [
@@ -278,6 +325,8 @@ final class Identity extends Report_Base {
 			'_meta'   => [
 				'rows'    => count( $rows ),
 				'premium' => $premium,
+				// Why there are no sign-in dates: license, access or request ("unread": the collection began before the reason was kept).
+				'signIn'  => $premium ? 'ok' : (string) ( $state['sign_in'] ?? 'unread' ),
 			],
 		];
 	}

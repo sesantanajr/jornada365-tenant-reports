@@ -13,7 +13,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 /** Discovered software and tenant policy evidence. Assignments are read only for matched identities. */
 final class Apps extends Report_Base {
 	public function initial_state( array $params ): array {
-		return [ 'inventorySchema' => 2, 'phase' => 0, 'entries' => 0, 'groups' => [], '_warnings' => [] ];
+		return [ 'inventorySchema' => 3, 'phase' => 0, 'entries' => 0, 'groups' => [], '_warnings' => [] ];
 	}
 
 	private static function progress( array $state, bool $done, string $message ): array {
@@ -22,8 +22,9 @@ final class Apps extends Report_Base {
 	}
 
 	public function step( array $state, array $params, float $deadline ): array {
-		if ( empty( $state['inventorySchema'] ) ) {
-			// Older in-flight jobs grouped distinct publishers together; rebuild identity evidence once.
+		if ( ( $state['inventorySchema'] ?? 0 ) < 3 ) {
+			// A job that an older version left in the middle: it grouped distinct publishers together (1)
+			// or kept the versions as a list beside a second list of every id (2). It starts over once.
 			$state = $this->initial_state( $params );
 		}
 		if ( 0 === $state['phase'] ) {
@@ -32,7 +33,7 @@ final class Apps extends Report_Base {
 			if ( ! $done ) {
 				return self::progress( $state, false, 'Consultando inventário descoberto…' );
 			}
-			unset( $state['seen'], $state['inventory'] );
+			unset( $state['inventory'] );
 			$tenant = Tenant_Repository::get( $this->tenant_id ) ?? [];
 			$state['autoIntune'] = (bool) Tenant_Repository::get_setting( $tenant, 'auto_approve_intune_apps', true );
 			$state['phase'] = $state['autoIntune'] ? 1 : 3;
@@ -64,7 +65,7 @@ final class Apps extends Report_Base {
 					unset( $state['mobile_next'], $state['mobile_done'] );
 					return self::progress( $state, false, 'Consultando catálogo com campos compatíveis…' );
 				}
-				$this->optional_error( $state, 'Catálogo do Intune indisponível', $error );
+				$this->optional_error( $state, 'Catálogo do Intune', $error );
 				$state['catalogUnavailable'] = true;
 				$done = true;
 			}
@@ -94,7 +95,7 @@ final class Apps extends Report_Base {
 					return false;
 				}
 			} catch ( Graph_Exception $error ) {
-				$this->optional_error( $state, 'Atribuições do Intune indisponíveis', $error );
+				$this->optional_error( $state, 'Atribuições do Intune', $error );
 				$state['proof'][ $id ]['incomplete'] = true;
 			}
 			unset( $state['more'][ $id ], $state['targets'], $state['targets_done'], $state['targets_next'] );
@@ -116,7 +117,7 @@ final class Apps extends Report_Base {
 		try {
 			$replies = $this->fetch_batch( $state, 'targetWindow', $requests );
 		} catch ( Graph_Exception $error ) {
-			$this->optional_error( $state, 'Atribuições do Intune indisponíveis', $error );
+			$this->optional_error( $state, 'Atribuições do Intune', $error );
 			$replies = [];
 		}
 		if ( null === $replies ) {
@@ -192,7 +193,10 @@ final class Apps extends Report_Base {
 				++$s[ $via ];
 			}
 			++$s[ ! $known ? 'unknown' : ( $approved ? 'approved' : 'notApproved' ) ];
-			$versions = $g['versions'];
+			$versions = [];
+			foreach ( $g['versions'] as $version_id => $v ) {
+				$versions[] = [ 'version' => $v['version'], 'devices' => $v['devices'], 'id' => (string) $version_id ];
+			}
 			usort( $versions, static fn( $a, $b ) => strnatcasecmp( $b['version'], $a['version'] ) );
 			$version_count = count( array_unique( array_column( $versions, 'version' ) ) );
 			$s['multiVersion'] += $version_count > 1 ? 1 : 0;
@@ -209,23 +213,32 @@ final class Apps extends Report_Base {
 			'recognize_windows_components' => $components ], '_meta' => [ 'rows' => count( $rows ) ] ];
 	}
 
+	/**
+	 * One entry of the inventory (an application in one version) goes into its application. The id is
+	 * kept once, as the key of the version: a job is sealed again at every step, and a second list of
+	 * the ids of a tenant with 200,000 entries was megabytes written each time. An entry that Microsoft
+	 * Graph repeats on a later page arrives with the same name, platform and publisher, so it is found
+	 * in the application it already belongs to.
+	 */
 	protected static function collect_detected( array &$state, array $app ): void {
 		$id = (string) ( $app['id'] ?? '' );
-		if ( '' === $id || isset( $state['seen'][ $id ] ) ) {
+		if ( '' === $id ) {
 			return;
 		}
-		$state['seen'][ $id ] = true;
 		$name = (string) ( $app['displayName'] ?? '' );
 		$publisher = (string) ( $app['publisher'] ?? '' );
 		$platform = (string) ( $app['platform'] ?? 'unknown' );
 		$key = wp_json_encode( [ App_Identity::norm( $name ) ?: $id, strtolower( $platform ), App_Identity::publisher( $publisher ) ] );
+		if ( isset( $state['groups'][ $key ]['versions'][ $id ] ) ) {
+			return;
+		}
 		if ( ! isset( $state['groups'][ $key ] ) ) {
 			$state['groups'][ $key ] = [ 'name' => $name, 'publisher' => $publisher, 'platform' => $platform, 'versions' => [], 'deviceCount' => 0 ];
 		}
 		$g = &$state['groups'][ $key ];
 		$count = is_numeric( $app['deviceCount'] ?? null ) ? (int) $app['deviceCount'] : null;
 		$g['deviceCount'] = null === $count || null === $g['deviceCount'] ? null : $g['deviceCount'] + $count;
-		$g['versions'][] = [ 'version' => (string) ( $app['version'] ?? '' ), 'devices' => $count, 'id' => $id ];
+		$g['versions'][ $id ] = [ 'version' => (string) ( $app['version'] ?? '' ), 'devices' => $count ];
 		if ( App_Identity::package_name( $name ) ) {
 			$family = Intune_Platform::detected( $platform );
 			if ( in_array( $family, [ 'iOS/iPadOS', 'Windows', 'Android' ], true ) ) {

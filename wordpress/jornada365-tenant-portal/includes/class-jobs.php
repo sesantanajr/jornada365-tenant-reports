@@ -22,8 +22,10 @@ final class Jobs {
 	/** A step marked running is only re-claimed after this long (longer than the longest step: budget + bounded HTTP waits). */
 	private const LOCK_SECONDS = 90;
 	public const TTL         = 15 * MINUTE_IN_SECONDS;
-	/** Reports a single session may have in progress at once (keeps abandoned work bounded). */
+	/** Reports a person may have in progress at once, in every session (keeps the work bounded). */
 	public const MAX_ACTIVE  = 8;
+	/** What a read that stopped tells the user; a resumed one that still waits replaces it (see run()). */
+	private const PAUSED = 'Coleta pausada. Retome em Meus relatórios a partir do último ponto salvo.';
 	private const MAX_REPORT_RETRIES = 30;
 
 	/** Step in progress, so that a fatal error of PHP can be recorded; see crashed(). */
@@ -114,7 +116,9 @@ final class Jobs {
 		$report = new $class( $session['tenant_id'] );
 		$params = $report->normalize_params( $params );
 
-		$deduplicate = ! $action && '' !== $request_id;
+		// Actions too: the same request arriving twice gets the job it already has ('repeated'), so the
+		// devices or mailboxes receive each command once.
+		$deduplicate = '' !== $request_id;
 		if ( $deduplicate ) {
 			if ( ! wp_is_uuid( $request_id, 4 ) ) {
 				throw new \InvalidArgumentException( 'Identificador de solicitação inválido.' );
@@ -125,12 +129,18 @@ final class Jobs {
 			$job_id = sprintf( '%s-%s-8%s-8%s-%s', substr( $hash, 0, 8 ), substr( $hash, 8, 4 ), substr( $hash, 12, 3 ), substr( $hash, 15, 3 ), substr( $hash, 18, 12 ) );
 			$row    = self::get( $job_id, $session, false );
 			if ( $row ) {
-				return [ 'job' => self::public_view( $row, $session ) ];
+				return [ 'job' => self::public_view( $row, $session ), 'repeated' => true ];
 			}
 		} else {
 			$job_id = wp_generate_uuid4();
 		}
-		$active = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$table} WHERE user_oid = %s AND status IN ('pending','running','paused')", $session['owner'] ) );
+		// A job nobody asked about for this long was left behind (a closed tab, a screen that was left):
+		// it takes no place while it waits to be purged. The sessions of one person count together.
+		$person = self::person( $session );
+		$active = (int) $wpdb->get_var( $wpdb->prepare(
+			"SELECT COUNT(*) FROM {$table} WHERE tenant_id = %s AND (user_oid = %s OR params = %s) AND status IN ('pending','running','paused') AND updated_at >= %s",
+			strtolower( $session['tenant_id'] ), $session['owner'], $person, gmdate( 'Y-m-d H:i:s', time() - 2 * self::LOCK_SECONDS )
+		) );
 		if ( $active >= self::MAX_ACTIVE ) {
 			// The oldest job may be processing a request or waiting for Graph's Retry-After.
 			// Keep its progress and let the new report retry when there is capacity.
@@ -146,7 +156,7 @@ final class Jobs {
 			'tenant_id'  => strtolower( $session['tenant_id'] ),
 			'user_oid'   => $session['owner'],
 			'job_type'   => $type,
-			'params'     => null,
+			'params'     => $person, // the parameters of the job are sealed in its state
 			'state'      => self::seal( [ 'params' => $params, 'state' => $initial ], $session['data_key'] ),
 			'status'     => 'pending',
 			'progress'   => 0,
@@ -168,13 +178,30 @@ final class Jobs {
 			// A simultaneous retry can win the primary-key insert between SELECT and INSERT.
 			$row = $deduplicate ? self::get( $job_id, $session, false ) : null;
 			if ( $row ) {
-				return [ 'job' => self::public_view( $row, $session ) ];
+				return [ 'job' => self::public_view( $row, $session ), 'repeated' => true ];
 			}
 			throw new \RuntimeException( 'Não foi possível iniciar o relatório. Verifique o banco de dados do WordPress.' );
 		}
-		Audit::log( 'report_start', $session['tenant_id'], $session['upn'], [ 'report' => $type ] );
+		if ( ! $action ) {
+			// The route of an action logs its start, with the service, the operation and how many targets.
+			Audit::log( 'report_start', $session['tenant_id'], $session['upn'], [ 'report' => $type ] );
+		}
 		Telemetry::emit( 'job_start', [ 'report' => $type, 'run' => Telemetry::run( $job_id ) ] );
 		return [ 'job' => self::public_view( $row, $session ) ];
+	}
+
+	/**
+	 * The person behind a session, as a keyed pseudonym that says nothing outside this table. A job
+	 * belongs to one session (user_oid holds the code of the session); this is what lets the cap count
+	 * the other sessions of the same person.
+	 */
+	private static function person( array $session ): string {
+		return substr( hash_hmac( 'sha256', strtolower( $session['tenant_id'] . '|' . $session['user_oid'] ), Crypto::subkey( 'job-person' ) ), 0, 36 );
+	}
+
+	/** What a read that waits tells the user, by the reason of the wait. */
+	private static function waiting( string $reason ): string {
+		return 'network' === $reason ? 'A conexão falhou. Tentando novamente…' : ( 'budget' === $reason ? 'Retomando a coleta…' : 'O Microsoft Graph pediu uma pausa. Continuando…' );
 	}
 
 	/** A job is only visible to the session that created it. */
@@ -209,6 +236,19 @@ final class Jobs {
 			$view['failure'] = [ 'kind' => 'explained' ]; // written by interrupted()
 		}
 		return $view;
+	}
+
+	/**
+	 * How many rows a finished report has, for the audit log and for who measures the portal: what the
+	 * report says, or the length of the list it shows. Null when it neither says nor lists.
+	 */
+	public static function row_count( array $payload ): ?int {
+		$said = $payload['_meta']['rows'] ?? null;
+		if ( is_numeric( $said ) ) {
+			return (int) $said;
+		}
+		$rows = $payload['rows'] ?? null;
+		return is_array( $rows ) && array_is_list( $rows ) ? count( $rows ) : null;
 	}
 
 	/** The portal's own errors carry a text meant for the user; other classes carry PHP internals. */
@@ -249,12 +289,18 @@ final class Jobs {
 		$table = Installer::table( 'jobs' );
 		$types = array_keys( self::registry() );
 		$placeholders = implode( ', ', array_fill( 0, count( $types ), '%s' ) );
+		$before = self::get( $job_id, $session, false );
 		$count = $wpdb->query( $wpdb->prepare(
 			"DELETE FROM {$table} WHERE job_id = %s AND tenant_id = %s AND user_oid = %s AND (job_type IN ({$placeholders}) OR status IN ('done','error'))",
 			array_merge( [ $job_id, strtolower( $session['tenant_id'] ), $session['owner'] ], $types )
 		) );
 		if ( false === $count ) {
 			throw new \RuntimeException( 'Não foi possível descartar o relatório.' );
+		}
+		// The browser also calls this to confirm that a finished report arrived: that is a delivery.
+		// What the log names is a query thrown away before it ended.
+		if ( 1 === $count && $before && in_array( $before['status'], [ 'pending', 'running', 'paused' ], true ) ) {
+			Audit::log( 'report_discard', $session['tenant_id'], $session['upn'], [ 'report' => $before['job_type'] ] );
 		}
 		return 1 === $count;
 	}
@@ -282,11 +328,14 @@ final class Jobs {
 		// before status). If that one disappears too, the third would have the same end.
 		$claimable = $reports_only && $resume ? "status IN ('pending','paused')" : "status = 'pending'";
 		$stale   = gmdate( 'Y-m-d H:i:s', time() - self::LOCK_SECONDS ); // one value: the check below must agree with the claim
+		$actions = array_keys( self::action_registry() ); // an action is never sent twice
+		$never   = implode( ', ', array_fill( 0, count( $actions ), '%s' ) );
 		$claimed = $wpdb->query(
 			$wpdb->prepare(
-				"UPDATE {$table} SET cache_key = CASE WHEN status = 'running' THEN 'retry' END, status = 'running', updated_at = %s WHERE job_id = %s AND tenant_id = %s AND user_oid = %s AND ({$claimable} OR (status = 'running' AND cache_key IS NULL AND job_type NOT IN ('act_sync','act_archive') AND updated_at < %s)){$read_guard}",
+				"UPDATE {$table} SET cache_key = CASE WHEN status = 'running' THEN 'retry' END, status = 'running', updated_at = %s WHERE job_id = %s AND tenant_id = %s AND user_oid = %s AND ({$claimable} OR (status = 'running' AND cache_key IS NULL AND job_type NOT IN ({$never}) AND updated_at < %s)){$read_guard}",
 				array_merge( [
 					gmdate( 'Y-m-d H:i:s' ), $job_id, strtolower( $session['tenant_id'] ), $session['owner'],
+				], $actions, [
 					$stale,
 				], $reports_only ? array_merge( $types, [ gmdate( 'Y-m-d H:i:s', time() - self::TTL ) ] ) : [] )
 			)
@@ -309,7 +358,9 @@ final class Jobs {
 				// Its worker may have saved it at the last moment: then that is the answer.
 				$row = self::get( $job_id, $session, false ) ?? [ 'status' => 'error', 'message' => $message ] + $row;
 			}
-			return self::public_view( $row, $session ) + ( 'running' === $row['status'] ? [ 'retryAfter' => 2 ] : [] );
+			// Another request is working on this step. When to ask again is the portal's own pace ("budget"),
+			// not a pause Microsoft asked for: the browser announces no time of resumption for it.
+			return self::public_view( $row, $session ) + ( 'running' === $row['status'] ? [ 'retryAfter' => 2, 'waitReason' => 'budget' ] : [] );
 		}
 		self::guard( $row );
 
@@ -336,13 +387,15 @@ final class Jobs {
 		// Graph asked to wait (Retry-After): don't call it again before that, whatever the poll rate.
 		$wait = (int) ( $state['_retry_at'] ?? 0 ) - time();
 		if ( $wait > 0 ) {
-			$saved         = self::release( $row, [ 'status' => 'pending' ] );
+			$reason = $state['_retry_reason'] ?? 'throttled';
+			// A read resumed by hand before the end of its wait is waiting now, and continues by itself.
+			$values        = [ 'status' => 'pending' ] + ( self::PAUSED === $row['message'] ? [ 'message' => self::waiting( $reason ) ] : [] );
+			$saved         = self::release( $row, $values );
 			self::$current = null;
 			if ( false === $saved ) {
 				throw new \RuntimeException( 'Não foi possível salvar o progresso no banco de dados do WordPress.' );
 			}
-			$row['status'] = 'pending';
-			return self::public_view( $row ) + [ 'retryAfter' => $wait, 'waitReason' => $state['_retry_reason'] ?? 'throttled', 'pagesRead' => (int) ( $state['_pages_read'] ?? 0 ) ];
+			return self::public_view( $values + $row ) + [ 'retryAfter' => $wait, 'waitReason' => $reason, 'pagesRead' => (int) ( $state['_pages_read'] ?? 0 ) ];
 		}
 		unset( $state['_retry_at'], $state['_retry_reason'] );
 		$retry = 0;
@@ -452,8 +505,8 @@ final class Jobs {
 						'progress'   => (int) ( $result['progress'] ?? 0 ),
 						'total'      => (int) ( $result['total'] ?? 0 ),
 						// Pages kept, Graph asked to wait: say so instead of a progress line that looks stuck.
-						'message'    => $paused ? 'Coleta pausada. Retome em Meus relatórios a partir do último ponto salvo.' : ( $retry > 0 && 'budget' !== $reason
-							? ( 'network' === $reason ? 'A conexão falhou. Tentando novamente…' : 'O Microsoft Graph pediu uma pausa. Continuando…' )
+						'message'    => $paused ? self::PAUSED : ( $retry > 0 && 'budget' !== $reason
+							? self::waiting( $reason )
 							: mb_substr( Privacy::mask_emails( (string) ( $result['message'] ?? '' ) ), 0, 500 ) ),
 						'state'      => self::seal( [ 'params' => $params, 'state' => $state ], $session['data_key'] ),
 					]
@@ -465,8 +518,15 @@ final class Jobs {
 					: 'Não foi possível salvar o progresso no banco de dados do WordPress.' );
 			}
 			if ( $saved && ! empty( $result['done'] ) ) {
-				$rows = $payload['_meta']['rows'] ?? null;
-				Audit::log( 'report_done', $session['tenant_id'], $session['upn'], [ 'report' => $row['job_type'], 'rows' => $rows ] );
+				$rows = self::row_count( $payload );
+				if ( $is_action ) {
+					// The outcome in numbers. Which devices or mailboxes is data of the tenant: it stays out
+					// of the log, and Microsoft's own audit has it under the name of who ran the action.
+					$sum = (array) ( $payload['summary'] ?? [] );
+					Audit::log( 'action_done', $session['tenant_id'], $session['upn'], [ 'cap' => $class::CAP, 'action' => (string) ( $payload['_meta']['op'] ?? $payload['_meta']['action'] ?? '' ), 'count' => (int) ( $sum['total'] ?? 0 ), 'ok' => (int) ( $sum['ok'] ?? 0 ), 'failed' => (int) ( $sum['failed'] ?? 0 ), 'skipped' => (int) ( $sum['skipped'] ?? 0 ) ] + ( empty( $sum['halted'] ) ? [] : [ 'halted' => (string) $sum['halted'] ] ) );
+				} else {
+					Audit::log( 'report_done', $session['tenant_id'], $session['upn'], [ 'report' => $row['job_type'], 'rows' => $rows ] );
+				}
 				Telemetry::emit( 'job_done', [ 'report' => $row['job_type'], 'run' => Telemetry::run( $job_id ), 'rows' => $rows, 'seconds' => time() - (int) strtotime( $row['created_at'] . ' UTC' ), 'requests' => (int) ( $state['_telemetry']['requests'] ?? 0 ), 'throttled' => (int) ( $state['_telemetry']['throttled'] ?? 0 ), 'failed' => (int) ( $state['_telemetry']['failed'] ?? 0 ), 'sources_out' => count( array_filter( (array) ( $payload['sources'] ?? [] ), static fn( $source ) => 'ok' !== ( $source['kind'] ?? 'ok' ) ) ) ] );
 			}
 		} catch ( Graph_Exception $e ) {
@@ -496,7 +556,10 @@ final class Jobs {
 			'requests' => (int) ( $state['_telemetry']['requests'] ?? 0 ),
 		] );
 		if ( ! $row ) {
-			return [ 'job_id' => $job_id, 'status' => 'error', 'progress' => 0, 'total' => 0, 'message' => 'Job expirado.' ];
+			// Discarded (in "Meus relatórios", or by another tab) or past its time while the step ran.
+			// The text says what to do, and "explained" makes the browser show it.
+			return [ 'job_id' => $job_id, 'type' => $type, 'status' => 'error', 'progress' => 0, 'total' => 0, 'failure' => [ 'kind' => 'explained' ],
+				'message' => $is_action ? 'A ação perdeu a conexão com o portal. Confira o estado no Microsoft 365 antes de executá-la novamente.' : 'Esta consulta foi descartada ou expirou. Gere o relatório novamente.' ];
 		}
 		$view = self::public_view( $row, $session );
 		if ( ! $is_action && 'pending' === $view['status'] ) {
@@ -516,16 +579,20 @@ final class Jobs {
 	 */
 	private static function fail( string $job_id, array $row, array $session, \Throwable $e ): void {
 		$graph  = $e instanceof Graph_Exception ? $e->report_issue() : null;
-		$sealed = [ 'message' => mb_substr( $e->getMessage(), 0, 2000 ) ];
+		$action = self::action_registry()[ $row['job_type'] ] ?? null;
+		// A message of PHP itself (a TypeError, for one) names files of the server: the browser gets a
+		// fixed text, and the class and the line go to the log below.
+		$own    = $graph || $e instanceof Graph_Throttled || self::explains( $e );
+		$sealed = [ 'message' => $own ? mb_substr( $e->getMessage(), 0, 2000 ) : ( $action ? 'A ação foi interrompida por um erro do portal. Confira o estado no Microsoft 365 antes de executá-la novamente.' : 'A consulta não foi concluída.' ) ];
 		if ( $graph && isset( self::registry()[ $row['job_type'] ] ) ) {
 			$sealed['failure'] = $graph;
 		} elseif ( self::explains( $e ) ) {
 			$sealed['failure'] = [ 'kind' => 'explained' ];
 		}
 		self::release( $row, [ 'status' => 'error', 'message' => 'A consulta não foi concluída.', 'state' => self::seal( $sealed, $session['data_key'] ) ] );
-		$details = [ 'report' => $row['job_type'] ] + ( $graph ?? Telemetry::trace( $e ) );
-		Audit::log( 'report_error', $session['tenant_id'], $session['upn'], $details );
-		Telemetry::emit( 'job_error', $details + [ 'run' => Telemetry::run( $job_id ) ] );
+		$details = $graph ?? Telemetry::trace( $e );
+		Audit::log( $action ? 'action_error' : 'report_error', $session['tenant_id'], $session['upn'], ( $action ? [ 'cap' => $action::CAP ] : [ 'report' => $row['job_type'] ] ) + $details );
+		Telemetry::emit( 'job_error', [ 'report' => $row['job_type'] ] + $details + [ 'run' => Telemetry::run( $job_id ) ] );
 	}
 
 	/**
@@ -594,9 +661,12 @@ final class Jobs {
 		if ( ! $row || 'done' !== $row['status'] ) {
 			return null;
 		}
+		// Past its time a result is gone, even when the purge has not removed the row yet.
+		if ( strtotime( $row['updated_at'] . ' UTC' ) < time() - self::TTL ) {
+			return null;
+		}
 		if ( $reports_only && ( ! isset( self::registry()[ $row['job_type'] ] )
-			|| ! in_array( $row['job_type'], Settings::active_reports(), true )
-			|| strtotime( $row['updated_at'] . ' UTC' ) < time() - self::TTL ) ) {
+			|| ! in_array( $row['job_type'], Settings::active_reports(), true ) ) ) {
 			return null;
 		}
 		$document = Crypto::open( $row['state'], $session['data_key'] );

@@ -24,8 +24,13 @@ final class Device_Compliance extends Report_Base {
 		return [ 'policies' => [], 'index' => 0, 'rows' => [], '_warnings' => [] ];
 	}
 
+	/**
+	 * A policy or setting the device does not meet. Microsoft documents "inGracePeriod" for the device
+	 * as a whole and not for a policy or a setting; should it arrive here one day, it is a reason too,
+	 * not something to hide.
+	 */
 	private static function failed( string $state ): bool {
-		return in_array( strtolower( $state ), [ 'noncompliant', 'error', 'conflict' ], true );
+		return in_array( strtolower( $state ), [ 'noncompliant', 'error', 'conflict', 'ingraceperiod' ], true );
 	}
 
 	/** Drop user identity, current setting values and successful settings before persisting progress. */

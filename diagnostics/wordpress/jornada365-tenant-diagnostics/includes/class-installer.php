@@ -11,7 +11,7 @@ final class Installer {
 	public const CRON       = 'j365td_daily';
 	public const ROLE       = 'j365td_reader';
 	public const CAPABILITY = 'j365td_read';
-	private const DB        = '1';
+	private const DB        = '2';
 
 	public static function table( string $name ): string {
 		global $wpdb;
@@ -82,7 +82,7 @@ final class Installer {
 			code VARCHAR(80) NOT NULL DEFAULT '',
 			steps INT UNSIGNED NOT NULL DEFAULT 0,
 			pages INT UNSIGNED NOT NULL DEFAULT 0,
-			result_rows INT UNSIGNED NOT NULL DEFAULT 0,
+			result_rows INT UNSIGNED NULL,
 			calls INT UNSIGNED NOT NULL DEFAULT 0,
 			throttled INT UNSIGNED NOT NULL DEFAULT 0,
 			failed_calls INT UNSIGNED NOT NULL DEFAULT 0,
@@ -96,6 +96,12 @@ final class Installer {
 			KEY started_at (started_at)
 		) {$charset};"
 		);
+		// Tables of version 1: the number of rows was 0 when the portal had not said it. dbDelta does not
+		// change whether a column accepts NULL, and those zeros cannot be told from a real one: they
+		// become "not said".
+		if ( '1' === get_option( 'j365td_db' ) && false !== $wpdb->query( "ALTER TABLE {$runs} MODIFY result_rows INT UNSIGNED NULL DEFAULT NULL" ) ) { // phpcs:ignore WordPress.DB.PreparedSQL
+			$wpdb->query( "UPDATE {$runs} SET result_rows = NULL WHERE result_rows = 0" ); // phpcs:ignore WordPress.DB.PreparedSQL
+		}
 	}
 
 	/** Tables that should exist and do not. */

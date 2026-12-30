@@ -34,7 +34,7 @@ final class Managed_Apps extends Intune_App_Report {
 				}
 			);
 		} catch ( Graph_Exception $e ) {
-			$this->optional_error( $state, 'Contagem de falhas do Intune indisponível', $e );
+			$this->optional_error( $state, 'Contagem de falhas do Intune', $e );
 			// Discard an incomplete aggregate. A missing record is always different from zero.
 			unset( $state['failures'] );
 			$done = true;

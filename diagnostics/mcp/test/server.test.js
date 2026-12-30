@@ -73,6 +73,26 @@ test('each reading answers in words', async (t) => {
   }
 });
 
+test('rows the portal did not say are a dash, and a report without rows has zero', async (t) => {
+  const run = (changes) => ({ ...e.runs[0], outcome: 'done', code: '', ...changes });
+  const report = (changes) => ({ ...e.reports[0], done: 1, crash: 0, last_failure: null, ...changes });
+  const { call } = await connect(t, { [ability('runs')]: [200, {
+    period_days: 7,
+    reports: [report({ report: 'managed_apps', label: 'Apps gerenciados', max_rows: null }), report({ report: 'groups', label: 'Grupos', max_rows: 0 })],
+    runs: [run({ report: 'managed_apps', label: 'Apps gerenciados', rows: null }), run({ run: 'bbbbbbbbbbbb', report: 'groups', label: 'Grupos', rows: 0 })],
+  }] });
+  const { text } = await call('listar_execucoes');
+  assert.match(text, /\| Apps gerenciados \| 1 \| 1 \| 0 \| 0 \| 0 \| — \| — \| 126 MB \| — \| 0 \| — \|/, 'the largest result of a type nobody counted');
+  assert.match(text, /\| Grupos \| 1 \| 1 \| 0 \| 0 \| 0 \| — \| — \| 126 MB \| 0 \| 0 \| — \|/);
+  assert.match(text, /\| Apps gerenciados \| concluído \| — \| 41 s \| 3 \| 38 \| — \| 38 \|/, 'the rows of one report');
+  assert.match(text, /\| Grupos \| concluído \| — \| 41 s \| 3 \| 38 \| 0 \| 38 \|/);
+});
+
+test('a revoked tenant is called revoked, the word of the portal', async (t) => {
+  const { call } = await connect(t, { [ability('status')]: [200, summary(evidence({ portal: { ...e.portal, tenants: { active: 2, revoked: 1 } } }))] });
+  assert.match((await call('estado_do_portal')).text, /\*\*Tenants:\*\* ativos 2 · revogados 1\./);
+});
+
 test('the evidence is saved for people and for programs, without the password', async (t) => {
   const { call, folder } = await connect(t, routes);
   const { text } = await call('coletar_evidencias', { relato: 'A tela Usuários parou às 9h.' });

@@ -22,6 +22,7 @@ final class Rest_Api {
 		add_action( 'rest_api_init', [ $this, 'routes' ] );
 		add_filter( 'rest_post_dispatch', [ $this, 'no_allow_header' ], 9, 3 );
 		add_filter( 'rest_post_dispatch', [ $this, 'no_store' ], 10, 3 );
+		add_filter( 'rest_post_dispatch', [ $this, 'retry_after' ], 10, 3 );
 		add_filter( 'rest_pre_serve_request', [ $this, 'send_result' ], 10, 3 );
 	}
 
@@ -57,6 +58,21 @@ final class Rest_Api {
 		return $response;
 	}
 
+	/**
+	 * An answer that asks to wait says for how long where the browser reads it: the Retry-After header.
+	 * Without it a refused request is repeated too soon, and the wait is given up too early.
+	 */
+	public function retry_after( $response, $server, $request ) {
+		if ( $response instanceof WP_REST_Response && str_starts_with( (string) $request->get_route(), '/' . self::NS . '/' ) ) {
+			$body = $response->get_data();
+			$wait = is_array( $body ) && is_array( $body['data'] ?? null ) ? (int) ( $body['data']['retry_after'] ?? 0 ) : 0;
+			if ( $wait > 0 ) {
+				$response->header( 'Retry-After', (string) min( DAY_IN_SECONDS, $wait ) );
+			}
+		}
+		return $response;
+	}
+
 	public function routes(): void {
 		$auth = [ $this, 'authorize' ];
 		$change = [ $this, 'authorize_change' ];
@@ -81,7 +97,6 @@ final class Rest_Api {
 			[ 'methods' => WP_REST_Server::READABLE, 'callback' => [ $this, 'identity_history_status' ], 'permission_callback' => $auth ],
 			[ 'methods' => 'PATCH', 'callback' => [ $this, 'identity_history_change' ], 'permission_callback' => $change ],
 		] );
-		register_rest_route( self::NS, '/cache/clear', [ 'methods' => WP_REST_Server::CREATABLE, 'callback' => [ $this, 'cache_clear' ], 'permission_callback' => $auth ] );
 		register_rest_route( self::NS, '/audit', [ 'methods' => WP_REST_Server::READABLE, 'callback' => [ $this, 'audit' ], 'permission_callback' => $auth ] );
 		register_rest_route( self::NS, '/client-error', [ 'methods' => WP_REST_Server::CREATABLE, 'callback' => [ Telemetry::class, 'rest_client_error' ], 'permission_callback' => $auth ] );
 		// Actions (delegated, run as the signed-in admin): roles re-verified live before every start.
@@ -116,28 +131,40 @@ final class Rest_Api {
 			return new WP_Error( 'j365_csrf', 'Token CSRF inválido. Recarregue a página.', [ 'status' => 403 ] );
 		}
 		if ( ! Rate_Limiter::allow( 'api:' . $session['tenant_id'], 600, 60 ) ) {
-			return new WP_Error( 'j365_rate', 'Limite de requisições excedido.', [ 'status' => 429 ] );
+			return new WP_Error( 'j365_rate', 'Limite de requisições excedido.', [ 'status' => 429, 'retry_after' => 30 ] ); // the count starts again within a minute
 		}
 		// Per-tenant model: every call carries the admin's delegated token(s) for the tenant's own app.
 		if ( Settings::per_tenant() && ! Delegated::capture( $session['tenant_id'], $session['user_oid'], Tenant_Repository::client_id( $session['tenant'] ) ) ) {
 			return new WP_Error( 'j365_token', 'Renovando a autorização da Microsoft…', [ 'status' => 401, 'reason' => Delegated::error() ] );
 		}
 		// Zero Trust: account state and directory roles are re-verified in the user's tenant every
-		// 15 minutes. Graph outages get a bounded grace period (then the session ends: fail closed).
+		// 15 minutes. Graph outages get a bounded grace period; past it no call is served (fail closed).
 		if ( time() >= (int) $session['recheck_at'] ) {
 			$auth = Authorization::evaluate( $session['tenant_id'], $session['user_oid'], $session['upn'], $session['tenant'] );
 			if ( ! empty( $auth['graph_error'] ) ) {
-				if ( time() - (int) $session['roles_at'] > Session::ROLE_GRACE ) {
-					Audit::log( 'session_recheck_failed', $session['tenant_id'], $session['upn'] );
+				$refused = (int) ( $auth['graph_status'] ?? 0 );
+				if ( 403 === $refused ) {
+					// Refused: the account or its roles can no longer be read. The portal cannot say that the
+					// person still belongs here, so the session ends.
+					Audit::log( 'session_recheck_failed', $session['tenant_id'], $session['upn'], [ 'reason' => 'forbidden', 'ms' => (string) ( $auth['graph_code'] ?? '' ) ] );
 					Session::destroy();
-					return new WP_Error( 'j365_unauthenticated', 'Não foi possível revalidar sua função no Entra ID. Entre novamente.', [ 'status' => 401 ] );
+					return new WP_Error( 'j365_unauthenticated', 'O Microsoft Graph recusou a leitura da sua conta e das suas funções. Entre novamente.', [ 'status' => 401 ] );
+				}
+				if ( 401 === $refused && Settings::per_tenant() ) {
+					// Microsoft refused the token this request carries. That is not an outage and gets no
+					// grace: the browser fetches a new token and repeats the call, and a session whose
+					// owner can no longer get one receives nothing.
+					return new WP_Error( 'j365_token', 'Renovando a autorização da Microsoft…', [ 'status' => 401, 'reason' => 'refused' ] );
+				}
+				// Out of reach (a pause, a failure of the service or of the network): a bounded grace. Past it
+				// no call is served until Entra ID confirms the person, and each one asks again: whoever comes
+				// back from a meeting does not lose the session, and the reports under way, to one bad moment.
+				if ( time() - (int) $session['roles_at'] > Session::ROLE_GRACE ) {
+					return new WP_Error( 'j365_role_check', 'Não foi possível confirmar sua função no Entra ID agora. Tente novamente.', [ 'status' => 503 ] );
 				}
 				Session::defer_role_check( 60 );
 			} elseif ( ! $auth['allowed'] || self::revoked_in_entra( $auth, $session ) ) {
-				$revoked = $auth['allowed'];
-				Audit::log( $revoked ? 'session_revoked_entra' : 'session_revoked_role', $session['tenant_id'], $session['upn'] );
-				Session::destroy();
-				return new WP_Error( 'j365_unauthenticated', $revoked ? 'Suas sessões foram revogadas no Entra ID. Entre novamente.' : 'Sua conta ou função de diretório não permite mais o acesso. Entre novamente.', [ 'status' => 401 ] );
+				return self::end_session( $auth, $session );
 			} else {
 				Session::refresh_roles( $auth['roles'] );
 			}
@@ -161,6 +188,20 @@ final class Rest_Api {
 	private static function revoked_in_entra( array $auth, array $session ): bool {
 		$from = (int) ( $auth['valid_from'] ?? 0 );
 		return $from > 0 && (int) ( $session['issued_at'] ?? 0 ) > 0 && $from > (int) $session['issued_at'] + 60;
+	}
+
+	/** Ends the session of someone the tenant no longer lets in, and says why. */
+	private static function end_session( array $auth, array $session, array $details = [] ): WP_Error {
+		$allowed = (bool) $auth['allowed'];
+		$ended   = 'access_expired' === ( $auth['code'] ?? '' );
+		Audit::log( $allowed ? 'session_revoked_entra' : 'session_revoked_role', $session['tenant_id'], $session['upn'], $details + ( $ended ? [ 'reason' => 'access_expired' ] : [] ) );
+		Session::destroy();
+		$said = match ( true ) {
+			$allowed => 'Suas sessões foram revogadas no Entra ID. Entre novamente.',
+			$ended   => 'O acesso adicional da sua conta a este portal terminou. Peça a um Global Administrator ou Privileged Role Administrator para renová-lo.',
+			default  => 'Sua conta ou função de diretório não permite mais o acesso. Entre novamente.',
+		};
+		return new WP_Error( 'j365_unauthenticated', $said, [ 'status' => 401 ] );
 	}
 
 	/** @param array $roles [['id' => templateId, 'name' => …]] */
@@ -194,12 +235,13 @@ final class Rest_Api {
 		$s    = Session::current();
 		$auth = Authorization::evaluate( $s['tenant_id'], $s['user_oid'], $s['upn'], $s['tenant'] );
 		if ( ! empty( $auth['graph_error'] ) ) {
+			if ( 401 === (int) ( $auth['graph_status'] ?? 0 ) && Settings::per_tenant() ) {
+				return new WP_Error( 'j365_token', 'Renovando a autorização da Microsoft…', [ 'status' => 401, 'reason' => 'refused' ] );
+			}
 			return new WP_Error( 'j365_role_check', 'Não foi possível confirmar sua função no Entra ID agora. Tente novamente.', [ 'status' => 503 ] );
 		}
 		if ( ! $auth['allowed'] || self::revoked_in_entra( $auth, $s ) ) {
-			Audit::log( 'session_revoked_role', $s['tenant_id'], $s['upn'], [ 'on' => 'change' ] );
-			Session::destroy();
-			return new WP_Error( 'j365_unauthenticated', 'Sua conta ou função de diretório não permite mais o acesso. Entre novamente.', [ 'status' => 401 ] );
+			return self::end_session( $auth, $s, [ 'on' => 'change' ] );
 		}
 		Session::refresh_roles( $auth['roles'] );
 		return true;
@@ -209,26 +251,60 @@ final class Rest_Api {
 		return new WP_Error( 'j365_forbidden', $what, [ 'status' => 403 ] );
 	}
 
+	/** An additional person asked for something outside the profile an administrator gave them. */
+	private function outside_profile(): WP_Error {
+		return new WP_Error( 'j365_outside_profile', 'O seu acesso a este portal não inclui esta área. Um Global Administrator ou Privileged Role Administrator pode ajustar o seu perfil em Configurações → Acesso adicional.', [ 'status' => 403 ] );
+	}
+
+	/** Null when the job is of an area this session reaches. Only a limited profile pays for the lookup. */
+	private function job_outside_profile( string $job_id, array $s ): ?WP_Error {
+		$access = Access::of( $s );
+		if ( $access['full'] ) {
+			return null;
+		}
+		$row = Jobs::get( $job_id, $s, false );
+		return $row && ! Access::can_report( $access, (string) $row['job_type'] ) ? $this->outside_profile() : null;
+	}
+
 	private function session(): array {
 		return Session::current();
 	}
 
 	private function error( \Throwable $e ): WP_Error {
+		if ( $e instanceof Graph_Throttled ) {
+			// Asked from a click, not from a report that can wait: say so now, and let the person repeat it.
+			return new WP_Error( 'j365_busy', 'O Microsoft Graph não respondeu a tempo. Tente de novo em instantes.', [ 'status' => 503, 'retry_after' => $e->retry_after ] );
+		}
 		if ( $e instanceof Graph_Exception && 'j365_token' === $e->graph_code() ) {
 			// The browser renews the admin's delegated token and repeats the call (per-tenant model).
 			return new WP_Error( 'j365_token', $e->getMessage(), [ 'status' => 401 ] );
 		}
 		$status = $e instanceof \InvalidArgumentException ? 400 : ( $e instanceof Graph_Exception && $e->getCode() >= 400 && $e->getCode() < 600 ? $e->getCode() : 500 );
-		$data = [ 'status' => 403 === $status ? 424 : $status ];
+		// A refusal of Microsoft is not one of the portal: 401 and 403 here would end the session on the screen.
+		$data    = [ 'status' => in_array( $status, [ 401, 403 ], true ) ? 424 : $status ];
+		$message = $e->getMessage();
 		if ( $e instanceof Graph_Exception ) {
 			$data['failure'] = $e->report_issue();
+			if ( 'job_capacity' === $e->graph_code() ) {
+				$data['retry_after'] = 10; // a place is free as soon as one of the person's reports ends
+			}
 		} elseif ( Jobs::explains( $e ) ) {
 			$data['failure'] = [ 'kind' => 'explained' ];
+		} else {
+			// A message of PHP itself (a TypeError, for one) names files of the server: it stays here. Its
+			// class and line go to the audit log, where the operator finds them by the time of the failure.
+			$trace = Telemetry::trace( $e );
+			Telemetry::emit( 'request_error', $trace );
+			$s = Session::current();
+			if ( $s && Rate_Limiter::allow( 'request-error:' . $s['tenant_id'], 20, 300 ) ) {
+				Audit::log( 'request_error', $s['tenant_id'], $s['upn'], $trace );
+			}
+			$message = 'O portal encontrou um erro ao atender este pedido. Tente novamente; se repetir, informe o horário ao operador do portal.';
 		}
-		return new WP_Error( 'j365_error', $e->getMessage(), $data );
+		return new WP_Error( 'j365_error', $message, $data );
 	}
 
-	private const MANAGE_BRAND_ROLES = [
+	public const MANAGE_BRAND_ROLES = [
 		'62e90394-69f5-4237-9190-012177145e10', // Global Administrator
 		'92ed04bf-c94a-4b82-9729-b799a7a4c178', // Organizational Branding Administrator
 	];
@@ -255,8 +331,12 @@ final class Rest_Api {
 		return new WP_REST_Response( [ 'configured' => ! $remove ] );
 	}
 
-	public function identity_history_status(): WP_REST_Response {
-		return new WP_REST_Response( Identity_History::status( $this->session()['tenant_id'] ) );
+	public function identity_history_status() {
+		$s = $this->session();
+		if ( ! Access::has_area( Access::of( $s ), 'security' ) ) {
+			return $this->outside_profile();
+		}
+		return new WP_REST_Response( Identity_History::status( $s['tenant_id'] ) );
 	}
 
 	public function identity_history_change( WP_REST_Request $request ) {
@@ -288,31 +368,31 @@ final class Rest_Api {
 		$s      = $this->session();
 		$tenant = $s['tenant'];
 		$you    = '' !== (string) ( $tenant['consented_by'] ?? '' ) && hash_equals( (string) $tenant['consented_by'], Privacy::uid( $s['upn'] ) );
+		$access = Access::of( $s );
+		$can    = self::capabilities( $s['roles'] );
 		return new WP_REST_Response(
 			[
-				'user'     => [ 'oid' => $s['user_oid'], 'upn' => $s['upn'], 'name' => $s['display_name'], 'roles' => $s['roles'], 'can' => self::capabilities( $s['roles'] ) ],
+				'user'     => [ 'oid' => $s['user_oid'], 'upn' => $s['upn'], 'name' => $s['display_name'], 'roles' => $s['roles'], 'can' => $can, 'access' => Access::public_view( $access ) ],
 				'tenant'   => [
 					'id'             => $s['tenant_id'],
 					'name'           => (string) ( $s['org']['name'] ?? '' ),
 					'domain'         => (string) ( $s['org']['domain'] ?? '' ),
 					'consentedAt'    => $tenant['consented_at'],
 					'consentedByYou' => $you,
-					'settings'       => Tenant_Repository::public_settings( $tenant ),
-					'app'            => Settings::per_tenant() ? [ 'clientId' => Tenant_Repository::client_id( $tenant ), 'mode' => (string) Tenant_Repository::get_setting( $tenant, 'app_mode', 'auto' ) ] : null,
+					'settings'       => Tenant_Repository::public_settings( $tenant, $can['manageAccess'], $s['upn'], Access::can_report( $access, 'licensing' ) ),
+					'app'            => Settings::per_tenant() ? [ 'clientId' => Tenant_Repository::client_id( $tenant ) ] : null,
 				],
 				'defaults' => [
 					'inactive_days'     => (int) Settings::get( 'inactive_days', 90 ),
 					'stale_device_days' => (int) Settings::get( 'stale_device_days', 90 ),
 				],
 				'privacy'  => [
-					'serverStorage'   => false,
 					'auditDays'       => Audit::retention_days(),
 					'jobTtlMinutes'   => (int) ( Jobs::TTL / MINUTE_IN_SECONDS ),
 					'roleCheckMinutes' => (int) ( Session::ROLE_RECHECK / MINUTE_IN_SECONDS ),
 				],
-				'session'  => [ 'expiresAt' => $s['expires_at'] ],
-				'brand'    => Settings::brand_name(),
-				'reports'  => Settings::active_reports(),
+				'session'  => [ 'expiresAt' => $s['expires_at'], 'idleMinutes' => Session::idle_minutes() ],
+				'reports'  => Access::reports( $access, Settings::active_reports() ),
 				'modules'  => Settings::enabled_modules(),
 				'actions'  => Action_Auth::status( $s ),
 				'permissions' => self::permission_status( $s['tenant_id'] ),
@@ -323,8 +403,15 @@ final class Rest_Api {
 	public function start_report( WP_REST_Request $request ) {
 		$s      = $this->session();
 		$type   = sanitize_key( $request['type'] );
-		$body   = $request->get_json_params() ?: [];
+		$body   = (array) ( $request->get_json_params() ?: [] );
 		$params = is_array( $body['params'] ?? null ) ? $body['params'] : [];
+		if ( ! Access::can_report( Access::of( $s ), $type ) ) {
+			// Only a report that exists is written down, and a person who insists does not fill the log.
+			if ( isset( Jobs::registry()[ $type ] ) && Rate_Limiter::allow( 'report-denied:' . $s['tenant_id'], 20, 300 ) ) {
+				Audit::log( 'report_denied', $s['tenant_id'], $s['upn'], [ 'report' => $type ] );
+			}
+			return $this->outside_profile();
+		}
 		try {
 			$request_id = $body['request_id'] ?? '';
 			if ( ! is_string( $request_id ) ) {
@@ -338,6 +425,11 @@ final class Rest_Api {
 
 	public function run_job( WP_REST_Request $request ) {
 		$s = $this->session();
+		// A profile narrowed while a report was being read stops the reading as well.
+		$denied = $this->job_outside_profile( (string) $request['id'], $s );
+		if ( $denied ) {
+			return $denied;
+		}
 		try {
 			return new WP_REST_Response( Jobs::run( (string) $request['id'], $s, '1' === (string) $request->get_header( 'x-j365-report-only' ), true === $request->get_param( 'resume' ) ) );
 		} catch ( \Throwable $e ) {
@@ -347,7 +439,9 @@ final class Rest_Api {
 
 	public function list_report_jobs() {
 		try {
-			return new WP_REST_Response( [ 'jobs' => Jobs::reports_for_session( $this->session() ) ] );
+			$s      = $this->session();
+			$access = Access::of( $s );
+			return new WP_REST_Response( [ 'jobs' => array_values( array_filter( Jobs::reports_for_session( $s ), static fn( $job ) => Access::can_report( $access, (string) $job['type'] ) ) ) ] );
 		} catch ( \Throwable $e ) {
 			return $this->error( $e );
 		}
@@ -366,15 +460,22 @@ final class Rest_Api {
 
 	public function job_result( WP_REST_Request $request ) {
 		$s      = $this->session();
+		$denied = $this->job_outside_profile( (string) $request['id'], $s );
+		if ( $denied ) {
+			return $denied;
+		}
 		$result = Jobs::result( (string) $request['id'], $s, '1' === (string) $request->get_header( 'x-j365-report-only' ) );
 		if ( null === $result ) {
-			return new WP_Error( 'j365_not_ready', 'Resultado indisponível (job não concluído ou expirado).', [ 'status' => 404 ] );
+			return new WP_Error( 'j365_not_ready', 'O resultado já foi entregue a outra aba, foi descartado ou expirou. Gere o relatório novamente.', [ 'status' => 404, 'failure' => [ 'kind' => 'explained' ] ] );
 		}
 		return new WP_REST_Response( $result );
 	}
 
-	public function allowlist_get(): WP_REST_Response {
+	public function allowlist_get() {
 		$s     = $this->session();
+		if ( ! Access::has_area( Access::of( $s ), 'devices' ) ) {
+			return $this->outside_profile();
+		}
 		$me    = Privacy::uid( $s['upn'] );
 		$rules = array_map(
 			function ( $r ) use ( $me ) {
@@ -392,7 +493,7 @@ final class Rest_Api {
 			return $this->forbid_change( 'Somente Global Administrator, Intune Administrator ou Security Administrator (atribuição ativa) podem homologar aplicativos.' );
 		}
 		try {
-			$rule = Allowlist_Repository::add( $s['tenant_id'], $request->get_json_params() ?: [], $s['upn'] );
+			$rule = Allowlist_Repository::add( $s['tenant_id'], (array) ( $request->get_json_params() ?: [] ), $s['upn'] );
 			$rule['created_by'] = 'you';
 			return new WP_REST_Response( [ 'rule' => $rule ], 201 );
 		} catch ( \Throwable $e ) {
@@ -410,14 +511,15 @@ final class Rest_Api {
 	}
 
 	/**
-	 * Tenant preferences. Extra authorized users are stored only as keyed pseudonyms:
-	 * extra_users_add / extra_users_remove (UPN lists) and extra_users_clear (bool).
+	 * Tenant preferences. Additional people are stored only as keyed pseudonyms, each with the profile an
+	 * administrator gave it (Access): extra_users_add and extra_users_remove (UPN lists),
+	 * extra_users_remove_ids and extra_users_update (entries of the list), extra_users_clear (bool), and
+	 * extra_access, the profile for what is added or updated.
 	 */
 	public function tenant_settings( WP_REST_Request $request ) {
 		$s       = $this->session();
-		$body    = $request->get_json_params() ?: [];
+		$body    = (array) ( $request->get_json_params() ?: [] );
 		$tenant  = Tenant_Repository::get( $s['tenant_id'] );
-		$current = Privacy::uids( (array) Tenant_Repository::get_setting( $tenant ?? [], 'extra_users', [] ) );
 		$patch   = [];
 		$changed = [];
 		foreach ( [ 'auto_approve_intune_apps', 'trust_microsoft_publisher', 'recognize_windows_components' ] as $k ) {
@@ -429,7 +531,8 @@ final class Rest_Api {
 		if ( $changed && ! self::has_role( $s['roles'], self::MANAGE_APPS_ROLES ) ) {
 			return $this->forbid_change( 'Somente Global Administrator, Intune Administrator ou Security Administrator (atribuição ativa) podem alterar as regras de homologação.' );
 		}
-		$touches_access = ! empty( $body['extra_users_clear'] ) || isset( $body['extra_users_add'] ) || isset( $body['extra_users_remove'] ) || isset( $body['actions_scope'] );
+		$list_change    = ! empty( $body['extra_users_clear'] ) || isset( $body['extra_users_add'] ) || isset( $body['extra_users_remove'] ) || isset( $body['extra_users_remove_ids'] ) || isset( $body['extra_users_update'] );
+		$touches_access = $list_change || isset( $body['actions_scope'] );
 		if ( isset( $body['actions_scope'] ) ) {
 			if ( ! in_array( (string) $body['actions_scope'], Tenant_Repository::ACTION_SCOPES, true ) ) {
 				return new WP_Error( 'j365_bad_request', 'Valor inválido para quem pode executar ações.', [ 'status' => 400 ] );
@@ -440,28 +543,153 @@ final class Rest_Api {
 		if ( $touches_access && ! self::has_role( $s['roles'], self::MANAGE_ACCESS_ROLES ) ) {
 			return $this->forbid_change( 'Somente Global Administrator ou Privileged Role Administrator (atribuição ativa) podem liberar acesso a outros usuários ou mudar quem executa ações.' );
 		}
-		$clean = fn( $list ) => array_values( array_filter( array_map( fn( $u ) => strtolower( sanitize_email( (string) $u ) ), is_array( $list ) ? $list : [] ) ) );
-		if ( ! empty( $body['extra_users_clear'] ) ) {
-			$current   = [];
-			$changed[] = 'extra_users_clear';
+		$details = [];
+		if ( $list_change ) {
+			$change = array_filter( [
+				'clear'      => ! empty( $body['extra_users_clear'] ),
+				'remove_ids' => $body['extra_users_remove_ids'] ?? null,
+				'update'     => $body['extra_users_update'] ?? null,
+			], static fn( $v ) => null !== $v && false !== $v ) + [ 'by' => $s['upn'] ];
+			$typed  = [ 'add' => self::typed( $body['extra_users_add'] ?? null ), 'remove' => self::typed( $body['extra_users_remove'] ?? null ) ];
+			foreach ( $typed as $addresses ) {
+				if ( $addresses && $addresses['invalid'] ) {
+					return new WP_Error( 'j365_bad_request', 'Há endereços inválidos na lista. Confira e tente de novo: nenhum acesso foi alterado.', [ 'status' => 400, 'addresses' => $addresses['invalid'] ] );
+				}
+			}
+			if ( $typed['add'] && count( $typed['add']['valid'] ) > Access::MAX_AT_ONCE ) {
+				return new WP_Error( 'j365_bad_request', 'Libere no máximo 20 endereços por vez.', [ 'status' => 400 ] );
+			}
+			if ( $typed['add'] || isset( $change['update'] ) ) {
+				// A front-end older than profiles sends none: reading of every area, and nothing else.
+				$change['profile'] = $body['extra_access'] ?? [ 'areas' => [ '*' ] ];
+			}
+			try {
+				if ( $typed['add'] ) {
+					// The tenant's directory says which account each address is: the access follows the
+					// account, so it does not pass to whoever gets the address later.
+					$found = self::accounts( $s['tenant_id'], $typed['add']['valid'] );
+					if ( $found['unknown'] ) {
+						return new WP_Error( 'j365_not_found', 'Estas contas não foram encontradas no diretório deste tenant. Nenhum acesso foi alterado.', [ 'status' => 404, 'addresses' => $found['unknown'] ] );
+					}
+					$change['add'] = $found['accounts'];
+				}
+				if ( $typed['remove'] ) {
+					// An entry made before 3.0.1 is found by a name of the account, the others by the account itself.
+					$gone                      = self::accounts( $s['tenant_id'], $typed['remove']['valid'] )['accounts'];
+					$change['remove']          = array_merge( $typed['remove']['valid'], ...array_column( $gone, 'names' ) );
+					$change['remove_accounts'] = array_column( $gone, 'oid' );
+				}
+				$list = Access::change( $tenant ?? [], $change );
+			} catch ( \InvalidArgumentException $e ) {
+				return new WP_Error( 'j365_bad_request', $e->getMessage(), [ 'status' => 400 ] );
+			} catch ( Graph_Exception | Graph_Throttled $e ) {
+				return $this->error( $e );
+			}
+			if ( $list['changed'] ) {
+				$patch['extra_users']  = $list['extra_users'];
+				$patch['extra_access'] = $list['extra_access'];
+				$changed               = array_merge( $changed, $list['changed'] );
+				if ( isset( $change['profile'] ) ) {
+					$profile = Access::clean( $change['profile'] );
+					$details = [ 'areas' => $profile['areas'], 'actions' => $profile['actions'], 'audit' => $profile['audit'], 'until' => $profile['until'] ];
+				}
+				// Which entries (their names in the list, which say nothing about the person) and whether
+				// the administrator let their own account in: a role held for an hour can leave an access behind.
+				$details['entries'] = $list['entries'];
+				$details['people']  = count( $list['extra_users'] );
+				if ( in_array( strtolower( (string) $s['user_oid'] ), array_column( (array) ( $change['add'] ?? [] ), 'oid' ), true ) ) {
+					$details['self'] = true;
+				}
+			}
 		}
-		if ( isset( $body['extra_users_add'] ) ) {
-			$current   = array_values( array_unique( array_merge( $current, Privacy::uids( $clean( $body['extra_users_add'] ) ) ) ) );
-			$changed[] = 'extra_users_add';
-		}
-		if ( isset( $body['extra_users_remove'] ) ) {
-			$current   = array_values( array_diff( $current, Privacy::uids( $clean( $body['extra_users_remove'] ) ) ) );
-			$changed[] = 'extra_users_remove';
-		}
-		if ( array_intersect( [ 'extra_users_clear', 'extra_users_add', 'extra_users_remove' ], $changed ) ) {
-			$patch['extra_users'] = array_slice( $current, 0, 200 );
+		$shown = static fn() => Tenant_Repository::public_settings( Tenant_Repository::get( $s['tenant_id'] ) ?? [], self::has_role( $s['roles'], self::MANAGE_ACCESS_ROLES ), $s['upn'], Access::can_report( Access::of( $s ), 'licensing' ) );
+		if ( array_key_exists( License_Pricing::KEY, $body ) ) {
+			// Unit prices and the class of each product, typed by the organization (Microsoft Graph has no
+			// price list). The audit says how many entries changed: never a price, never a product.
+			if ( ! self::has_role( $s['roles'], self::MANAGE_ACCESS_ROLES ) ) {
+				return $this->forbid_change( 'Somente Global Administrator ou Privileged Role Administrator (atribuição ativa) podem registrar preços e classificar as licenças.' );
+			}
+			try {
+				$pricing = License_Pricing::change( $tenant, $body[ License_Pricing::KEY ] );
+			} catch ( \InvalidArgumentException $e ) {
+				return new WP_Error( 'j365_bad_request', $e->getMessage(), [ 'status' => 400 ] );
+			}
+			if ( $pricing['count'] ) {
+				$patch[ License_Pricing::KEY ] = $pricing['value'];
+				$changed[]                    = License_Pricing::KEY;
+				$details['count']             = $pricing['count'];
+			} elseif ( ! $patch ) {
+				return new WP_REST_Response( [ 'settings' => $shown() ] ); // what was sent is what is stored: nothing to write
+			}
 		}
 		if ( ! $patch ) {
-			return new WP_Error( 'j365_bad_request', 'Nenhuma configuração válida informada.', [ 'status' => 400 ] );
+			return new WP_Error( 'j365_bad_request', $list_change ? 'Nenhum acesso da lista corresponde ao que foi informado.' : 'Nenhuma configuração válida informada.', [ 'status' => $list_change ? 404 : 400 ] );
 		}
-		Tenant_Repository::update_settings( $s['tenant_id'], $patch );
-		Audit::log( 'tenant_settings', $s['tenant_id'], $s['upn'], [ 'changed' => $changed ] );
-		return new WP_REST_Response( [ 'settings' => Tenant_Repository::public_settings( Tenant_Repository::get( $s['tenant_id'] ) ?? [] ) ] );
+		// Written only over the settings this request read: two administrators changing them at once
+		// never undo each other's change without noticing.
+		if ( null === Tenant_Repository::update_settings( $s['tenant_id'], $patch, (int) ( $tenant['settings']['_rev'] ?? 0 ) ) ) {
+			return new WP_Error( 'j365_conflict', 'As configurações deste tenant mudaram enquanto você editava, ou não puderam ser gravadas. Recarregue a página e tente de novo.', [ 'status' => 409 ] );
+		}
+		Audit::log( 'tenant_settings', $s['tenant_id'], $s['upn'], [ 'changed' => $changed ] + $details );
+		return new WP_REST_Response( [ 'settings' => $shown() ] );
+	}
+
+	/**
+	 * Addresses an administrator typed, apart: the ones that are addresses and the ones that are not.
+	 * Null when the request brought no such list.
+	 *
+	 * @return array{valid: string[], invalid: string[]}|null
+	 */
+	private static function typed( $list ): ?array {
+		if ( ! is_array( $list ) ) {
+			return null;
+		}
+		$out = [ 'valid' => [], 'invalid' => [] ];
+		foreach ( $list as $item ) {
+			$text = trim( (string) ( is_scalar( $item ) ? $item : '' ) );
+			if ( '' === $text ) {
+				continue;
+			}
+			$address = Access::address( $text );
+			if ( '' === $address ) {
+				$out['invalid'][] = mb_substr( $text, 0, 120 );
+			} elseif ( ! in_array( $address, $out['valid'], true ) ) {
+				$out['valid'][] = $address;
+			}
+		}
+		return $out;
+	}
+
+	/**
+	 * The accounts behind addresses, as the tenant's directory knows them: by sign-in name or, for a
+	 * guest, by the address of the home organization. "names" are the names an entry made before 3.0.1
+	 * may be under: it was made with the sign-in name, which may not be the address typed now.
+	 *
+	 * @return array{accounts: array<int, array{upn:string, oid:string, guest:bool, names:string[]}>, unknown: string[]}
+	 * @throws Graph_Exception
+	 */
+	private static function accounts( string $tenant_id, array $addresses ): array {
+		$graph = ( new Graph_Client( $tenant_id ) )->within( 20 );
+		$out   = [ 'accounts' => [], 'unknown' => [] ];
+		foreach ( $addresses as $address ) {
+			$quoted = str_replace( "'", "''", $address );
+			$found  = (array) ( $graph->get( '/v1.0/users?$filter=' . rawurlencode( "userPrincipalName eq '{$quoted}' or mail eq '{$quoted}'" ) . '&$select=id,userPrincipalName,userType&$top=5' )['value'] ?? [] );
+			// The sign-in name is unique; a mail address may, rarely, be on two accounts.
+			$named  = array_values( array_filter( $found, static fn( $u ) => strtolower( (string) ( $u['userPrincipalName'] ?? '' ) ) === $address ) );
+			$one    = 1 === count( $named ) ? $named[0] : ( 1 === count( $found ) ? $found[0] : null );
+			$oid    = strtolower( (string) ( $one['id'] ?? '' ) );
+			if ( '' === Access::account_uid( $oid ) ) {
+				$out['unknown'][] = $address;
+				continue;
+			}
+			$out['accounts'][] = [
+				'upn'   => $address,
+				'oid'   => $oid,
+				'guest' => 'guest' === strtolower( (string) ( $one['userType'] ?? '' ) ),
+				'names' => array_values( array_unique( array_filter( [ $address, Access::address( (string) ( $one['userPrincipalName'] ?? '' ) ) ] ) ) ),
+			];
+		}
+		return $out;
 	}
 
 	/** What the tenant approved vs what the enabled modules need (banner + locked reports in the UI). */
@@ -488,20 +716,30 @@ final class Rest_Api {
 	}
 
 	/**
+	 * Null when this session may use the action; else the answer that says why not.
+	 *
+	 * @param string $role What to say when a role is what is missing.
+	 */
+	private static function action_refused( array $s, string $cap, string $role ): ?WP_Error {
+		$why = Action_Auth::refusal( $s, $cap );
+		if ( '' === $why ) {
+			return null;
+		}
+		return 'disabled' === $why
+			? new WP_Error( 'j365_action_disabled', Action_Auth::MESSAGES['disabled'], [ 'status' => 404 ] )
+			: new WP_Error( 'j365_forbidden', 'forbidden' === $why ? $role : Action_Auth::MESSAGES[ $why ], [ 'status' => 403 ] );
+	}
+
+	/**
 	 * Starts an action job. Requires: actions module on, an allowed Entra role (checked live by the
 	 * permission callback) and a delegated authorization from the popup (428 asks the browser for it).
 	 */
 	public function action_start( WP_REST_Request $request ) {
-		$s   = $this->session();
-		$cap = (string) $request['cap'];
-		if ( ! Action_Auth::enabled( $cap ) ) {
-			return new WP_Error( 'j365_action_disabled', 'As ações estão desativadas neste portal.', [ 'status' => 404 ] );
-		}
-		if ( 'off' === Action_Auth::mode( $s ) ) {
-			return $this->forbid_change( 'As ações foram desativadas neste tenant por um administrador (Configurações → Ações).' );
-		}
-		if ( ! Action_Auth::allowed( $s, $cap ) ) {
-			return $this->forbid_change( 'Esta ação requer uma destas funções (atribuição ativa): ' . implode( ', ', Action_Auth::role_names( $cap ) ) . '. Um Global Administrator pode liberar o uso com o RBAC do Intune/Exchange em Configurações → Ações.' );
+		$s       = $this->session();
+		$cap     = (string) $request['cap'];
+		$refused = self::action_refused( $s, $cap, 'Esta ação requer uma destas funções (atribuição ativa): ' . implode( ', ', Action_Auth::role_names( $cap ) ) . '. Um Global Administrator pode liberar o uso com o RBAC do Intune/Exchange em Configurações → Ações.' );
+		if ( $refused ) {
+			return $refused;
 		}
 		// The delegated token must outlast the whole job (it is never refreshed in the background).
 		$body = (array) ( $request->get_json_params() ?: [] );
@@ -525,11 +763,18 @@ final class Rest_Api {
 		}
 		$type = 'intune' === $cap ? 'act_sync' : 'act_archive';
 		try {
-			$job = Jobs::start( $s, $type, $body, true );
+			// The request names itself (request_id): when it arrives twice, the second gets the job of the first.
+			$request_id = $body['request_id'] ?? '';
+			if ( ! is_string( $request_id ) ) {
+				throw new \InvalidArgumentException( 'Identificador de solicitação inválido.' );
+			}
+			$job = Jobs::start( $s, $type, $body, true, $request_id );
 		} catch ( \Throwable $e ) {
 			return $this->error( $e );
 		}
-		Audit::log( 'action_started', $s['tenant_id'], $s['upn'], [ 'cap' => $cap, 'action' => $what, 'count' => $count, 'autoExpand' => ! empty( $body['autoExpand'] ) ] );
+		if ( empty( $job['repeated'] ) ) {
+			Audit::log( 'action_started', $s['tenant_id'], $s['upn'], [ 'cap' => $cap, 'action' => $what, 'count' => $count, 'autoExpand' => ! empty( $body['autoExpand'] ) ] );
+		}
 		return new WP_REST_Response( $job );
 	}
 
@@ -551,23 +796,23 @@ final class Rest_Api {
 
 	/** @return array|WP_Error ['ok' => true, 'concealed' => bool] */
 	public static function apply_report_names( array $s, bool $conceal ) {
-		$cap = 'reports';
-		if ( ! Action_Auth::enabled( $cap ) ) {
-			return new WP_Error( 'j365_action_disabled', 'As ações estão desativadas neste portal.', [ 'status' => 404 ] );
-		}
-		if ( 'off' === Action_Auth::mode( $s ) ) {
-			return new WP_Error( 'j365_forbidden', 'As ações foram desativadas neste tenant por um administrador (Configurações → Ações).', [ 'status' => 403 ] );
-		}
-		if ( ! Action_Auth::allowed( $s, $cap ) ) {
-			return new WP_Error( 'j365_forbidden', 'Esta configuração do tenant só pode ser alterada por um Global Administrator (atribuição ativa).', [ 'status' => 403 ] );
+		$cap     = 'reports';
+		$refused = self::action_refused( $s, $cap, 'Esta configuração do tenant só pode ser alterada por um Global Administrator (atribuição ativa).' );
+		if ( $refused ) {
+			return $refused;
 		}
 		$token = Action_Token::get( $s, $cap );
 		if ( ! $token || Action_Token::remaining( $s, $cap ) < 30 ) {
 			return new WP_Error( 'j365_action_auth', 'Autorize a ação com a sua conta Microsoft.', [ 'status' => 428, 'need' => 60 ] );
 		}
-		$graph = new Graph_Client( $s['tenant_id'], $token );
+		// Someone is waiting for this click: a pause asked by Microsoft is told at once, not slept through.
+		$graph = ( new Graph_Client( $s['tenant_id'], $token ) )->within( 20 );
 		try {
 			$graph->patch( '/v1.0/admin/reportSettings', [ 'displayConcealedNames' => $conceal ] );
+		} catch ( Graph_Throttled $e ) {
+			// Refused before it ran: nothing changed, and repeating it is safe.
+			Audit::log( 'report_names_failed', $s['tenant_id'], $s['upn'], [ 'conceal' => $conceal, 'status' => $e->getCode() ] );
+			return new WP_Error( 'j365_busy', 'O Microsoft Graph não respondeu a tempo. Tente de novo em instantes.', [ 'status' => 503, 'retry_after' => $e->retry_after ] );
 		} catch ( Graph_Exception $e ) {
 			Audit::log( 'report_names_failed', $s['tenant_id'], $s['upn'], [ 'conceal' => $conceal, 'status' => $e->getCode() ] );
 			if ( 'action_token_expired' === $e->graph_code() ) {
@@ -587,13 +832,11 @@ final class Rest_Api {
 		return [ 'ok' => true, 'concealed' => $concealed ];
 	}
 
-	/** Nothing to clear on the server any more; kept for older front-ends. */
-	public function cache_clear(): WP_REST_Response {
-		return new WP_REST_Response( [ 'cleared' => true, 'serverStorage' => false ] );
-	}
-
 	public function audit( WP_REST_Request $request ) {
 		$s = $this->session();
+		if ( empty( Access::of( $s )['audit'] ) ) {
+			return $this->outside_profile();
+		}
 		$filters = [];
 		foreach ( [ 'after', 'until', 'cursor' ] as $key ) {
 			$value = $request->get_param( $key ) ?? '0';

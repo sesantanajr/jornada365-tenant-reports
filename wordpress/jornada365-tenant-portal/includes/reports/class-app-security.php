@@ -15,15 +15,20 @@ if ( ! defined( 'ABSPATH' ) ) {
  */
 final class App_Security extends Report_Base {
 
-	/** Reads or sends mail, reads the company's files or chats, or changes things for the whole tenant. */
+	/**
+	 * Reads or sends mail, reads the company's files or chats, changes things for the whole tenant, or
+	 * decides who holds a role: the PIM permissions (RoleAssignmentSchedule, RoleEligibilitySchedule,
+	 * RoleManagementPolicy) can make anybody a Global Administrator, like RoleManagement.ReadWrite.Directory.
+	 */
 	private const RISKY = '/^mail\.(read|readwrite|send)(\.shared|\.all)?$|^mailboxsettings\.readwrite|^smtp\.send|^full_access_as_|^exchange\.manage'
+		. '|^mailboxitem\.(read|export|importexport)(\.all)?$|^(imap|pop)\.accessasapp$'
 		. '|^(files|sites|channelmessage)\.read\.all$|^chat\.read(write)?(\.all)?$'
 		. '|\.(readwrite|fullcontrol|manage|accessasuser|privilegedoperations)\.all$'
-		. '|^(rolemanagement|privileged\w+|policy|approleassignment|delegatedpermissiongrant)\.readwrite/';
+		. '|^(rolemanagement\w*|roleassignmentschedule|roleeligibilityschedule|privileged\w+|policy|approleassignment|delegatedpermissiongrant)\.readwrite/';
 	/** Tenants where Microsoft registers its own applications. */
 	public const MICROSOFT = [ 'f8cdef31-a31e-4b4a-93e4-5f571e91255a', '72f988bf-86f1-41af-91ab-2d7cd011db47' ];
-	/** APIs whose application permissions are listed. */
-	private const APIS = [
+	/** APIs whose application permissions are listed. "Attack and defense" reads the same ones. */
+	public const APIS = [
 		'00000003-0000-0000-c000-000000000000' => 'Microsoft Graph',
 		'00000002-0000-0ff1-ce00-000000000000' => 'Exchange Online',
 		'00000003-0000-0ff1-ce00-000000000000' => 'SharePoint Online',
@@ -92,7 +97,7 @@ final class App_Security extends Report_Base {
 					'scope'       => trim( (string) ( $g['scope'] ?? '' ) ),
 				] );
 			} catch ( Graph_Exception $e ) {
-				$this->optional_error( $state, 'Consentimentos OAuth (oauth2PermissionGrants) indisponíveis', $e );
+				$this->optional_error( $state, 'Consentimentos OAuth (oauth2PermissionGrants)', $e );
 				$state['grantsIncomplete'] = true;
 				$done            = true;
 			}
@@ -262,7 +267,7 @@ final class App_Security extends Report_Base {
 			$scopes = array_keys( $info['scopes'] );
 			$risky  = array_values( array_filter( $scopes, [ self::class, 'risky' ] ) );
 			$consents[] = [
-				'client'        => $apps[ $cid ][0] ?? '(desconhecido)',
+				'client'        => $apps[ $cid ][0] ?? '', // not in the directory any more: the page says so in its own language
 				'from'          => $apps[ $cid ][1] ?? '',
 				'clientId'      => $cid,
 				'scopeCount'    => count( $scopes ),

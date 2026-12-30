@@ -81,6 +81,18 @@ if ( '2.1.0' === $portal ) {
 		delete_option( 'j365td_settings' );
 	} );
 
+	test( 'rows the portal did not say are a dash on the page, and a report without rows has zero', function () {
+		clean();
+		foreach ( [ 'managed_apps' => [ 'aaaaaaaaaaa1', null ], 'groups' => [ 'aaaaaaaaaaa2', 0 ], 'identity' => [ 'aaaaaaaaaaa3', 1 ] ] as $report => [ $run, $rows ] ) {
+			do_action( 'j365tp_event', 'job_start', [ 'report' => $report, 'run' => $run, 'version' => '2.1.0' ] );
+			do_action( 'j365tp_event', 'job_done', [ 'report' => $report, 'run' => $run, 'rows' => $rows, 'seconds' => 1, 'version' => '2.1.0' ] );
+		}
+		J365TD\Store::flush();
+		$html = visit( 'resumo' );
+		$last = static fn( string $label ): string => preg_match( '#<tr><td>' . preg_quote( $label, '#' ) . '</td>.*?<td>([^<]*)</td></tr>#s', $html, $m ) ? $m[1] : 'no row';
+		same( [ '—', '0 linhas', '1 linha' ], [ $last( 'Apps gerenciados' ), $last( 'Grupos' ), $last( 'Usuários' ) ], 'the largest result of each report' );
+	} );
+
 	test( 'only an administrator sees the page', function () {
 		$id = wp_insert_user( [ 'user_login' => 'editora', 'user_pass' => wp_generate_password(), 'role' => 'editor' ] );
 		try {

@@ -98,20 +98,18 @@ final class Tenant_Repository {
 	 * Per-tenant model: records the tenant's own app (public identifiers only — no secret exists).
 	 *
 	 * @param string $mode auto (created by the portal) | manual (created by the admin in Entra)
+	 * @return bool whether the database kept it. Without the app, every call of the portal is refused.
 	 */
-	public static function register_app( string $tenant_id, string $client_id, string $object_id, string $by_upn, string $mode ): void {
-		$tenant   = self::get( $tenant_id );
-		$settings = array_merge(
-			$tenant['settings'] ?? [],
-			[
-				'client_id'     => strtolower( $client_id ),
-				'app_object_id' => strtolower( $object_id ),
-				'app_mode'      => in_array( $mode, [ 'auto', 'manual' ], true ) ? $mode : 'auto',
-				'app_signature' => Settings::app_signature(),
-				'app_at'        => gmdate( 'Y-m-d H:i:s' ),
-			]
-		);
-		$fields = [ 'settings' => $settings ];
+	public static function register_app( string $tenant_id, string $client_id, string $object_id, string $by_upn, string $mode ): bool {
+		$tenant = self::get( $tenant_id );
+		$app    = [
+			'client_id'     => strtolower( $client_id ),
+			'app_object_id' => strtolower( $object_id ),
+			'app_mode'      => in_array( $mode, [ 'auto', 'manual' ], true ) ? $mode : 'auto',
+			'app_signature' => Settings::app_signature(),
+			'app_at'        => gmdate( 'Y-m-d H:i:s' ),
+		];
+		$fields = [];
 		if ( ! $tenant || 'revoked' !== (string) $tenant['status'] ) {
 			$fields['status'] = 'active'; // an operator revocation is never undone by a reconnection
 		}
@@ -119,17 +117,58 @@ final class Tenant_Repository {
 			$fields['consented_at'] = gmdate( 'Y-m-d H:i:s' );
 			$fields['consented_by'] = $by_upn; // stored as a pseudonym by upsert()
 		}
+		if ( ! $tenant ) {
+			self::upsert( $tenant_id, $fields + [ 'settings' => $app ] );
+			return '' !== $app['client_id'] && self::client_id( self::get( $tenant_id ) ) === $app['client_id'];
+		}
 		self::upsert( $tenant_id, $fields );
+		// Over the settings as they are at this instant: a preference changed meanwhile is kept.
+		return null !== self::update_settings( $tenant_id, $app );
 	}
 
-	public static function update_settings( string $tenant_id, array $patch ): array {
-		$tenant   = self::get( $tenant_id );
-		$settings = array_merge( $tenant['settings'] ?? [], $patch );
-		if ( isset( $settings['extra_users'] ) ) {
-			$settings['extra_users'] = Privacy::uids( (array) $settings['extra_users'] ); // pseudonyms only
+	/**
+	 * Merges a patch into the settings of a tenant and returns them, or null when nothing was written.
+	 *
+	 * The write happens only over the settings that were read. If someone else changed them in between
+	 * (since the revision in $if_rev, or during this call), the caller gets null and reads again,
+	 * instead of undoing that change without noticing.
+	 */
+	public static function update_settings( string $tenant_id, array $patch, ?int $if_rev = null ): ?array {
+		global $wpdb;
+		$table     = Installer::table( 'tenants' );
+		$tenant_id = strtolower( $tenant_id );
+		for ( $try = 0; $try < 3; $try++ ) {
+			$raw = $wpdb->get_var( $wpdb->prepare( "SELECT settings FROM {$table} WHERE tenant_id = %s", $tenant_id ) );
+			if ( null === $raw ) {
+				// A tenant recorded by the model before 1.2 has no settings yet.
+				$wpdb->query( $wpdb->prepare( "UPDATE {$table} SET settings = '{}' WHERE tenant_id = %s AND settings IS NULL", $tenant_id ) );
+				$raw = $wpdb->get_var( $wpdb->prepare( "SELECT settings FROM {$table} WHERE tenant_id = %s", $tenant_id ) );
+				if ( null === $raw ) {
+					return null; // no such tenant
+				}
+			}
+			$current = json_decode( (string) $raw, true ) ?: [];
+			$rev     = (int) ( $current['_rev'] ?? 0 );
+			if ( null !== $if_rev && $if_rev !== $rev ) {
+				return null;
+			}
+			$settings = [ '_rev' => $rev + 1 ] + array_merge( $current, $patch );
+			if ( isset( $settings['extra_users'] ) ) {
+				$settings['extra_users'] = Privacy::uids( (array) $settings['extra_users'] ); // pseudonyms only
+			}
+			if ( isset( $settings['extra_access'] ) ) {
+				// A profile belongs to an entry of the list: none outlives the entry it was written for.
+				$settings['extra_access'] = array_intersect_key( (array) $settings['extra_access'], array_flip( (array) ( $settings['extra_users'] ?? [] ) ) );
+			}
+			$done = $wpdb->update( $table, [ 'settings' => wp_json_encode( $settings ), 'updated_at' => gmdate( 'Y-m-d H:i:s' ) ], [ 'tenant_id' => $tenant_id, 'settings' => (string) $raw ] );
+			if ( 1 === $done ) {
+				return $settings;
+			}
+			if ( false === $done || null !== $if_rev ) {
+				return null;
+			}
 		}
-		self::upsert( $tenant_id, [ 'settings' => $settings ] );
-		return $settings;
+		return null;
 	}
 
 	/**
@@ -146,8 +185,12 @@ final class Tenant_Repository {
 		return in_array( $v, self::ACTION_SCOPES, true ) ? $v : 'roles';
 	}
 
-	/** Settings as exposed to the portal (pseudonyms are not returned, only how many there are). */
-	public static function public_settings( array $tenant ): array {
+	/**
+	 * Settings as exposed to the portal. Pseudonyms are never returned: everyone learns how many additional
+	 * people there are, and whoever may manage the access also gets the list, by masked hint. The prices
+	 * of the licenses go only to who can open the licensing report.
+	 */
+	public static function public_settings( array $tenant, bool $with_access = false, string $viewer = '', bool $with_licensing = false ): array {
 		$s = array_merge( [ 'auto_approve_intune_apps' => true, 'trust_microsoft_publisher' => false, 'extra_users' => [] ], $tenant['settings'] ?? [] );
 		return [
 			'auto_approve_intune_apps'  => (bool) $s['auto_approve_intune_apps'],
@@ -155,6 +198,7 @@ final class Tenant_Repository {
 			'trust_microsoft_publisher' => (bool) $s['trust_microsoft_publisher'],
 			'extra_users_count'         => count( (array) $s['extra_users'] ),
 			'actions_scope'             => self::action_scope( $tenant ),
-		];
+		] + ( $with_access ? [ 'extra_users' => Access::listing( $tenant, null, $viewer ) ] : [] )
+			+ ( $with_licensing ? [ License_Pricing::KEY => License_Pricing::shown( $tenant ) ] : [] );
 	}
 }

@@ -14,7 +14,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 final class Auth_Policies extends Report_Base {
 
 	public function step( array $state, array $params, float $deadline ): array {
-		$state['out'] ??= [ 'securityDefaults' => null, 'methods' => [], 'authorization' => [], 'legacyAuth' => null ];
+		// caEnabled: Conditional Access policies in force, null while they were not read.
+		$state['out'] ??= [ 'securityDefaults' => null, 'methods' => [], 'authorization' => [], 'legacyAuth' => null, 'caEnabled' => null ];
 		$out = &$state['out'];
 
 		if ( 0 === $state['phase'] ) {
@@ -34,7 +35,7 @@ final class Auth_Policies extends Report_Base {
 			// Group targets are GUIDs: resolve their names in chunks of up to 1,000.
 			$ids = [];
 			foreach ( $configs as $m ) {
-				foreach ( (array) ( $m['includeTargets'] ?? [] ) as $t ) {
+				foreach ( array_merge( (array) ( $m['includeTargets'] ?? [] ), (array) ( $m['excludeTargets'] ?? [] ) ) as $t ) {
 					$tid = strtolower( (string) ( $t['id'] ?? '' ) );
 					if ( preg_match( '/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/', $tid ) ) {
 						$ids[ $tid ] = true;
@@ -65,16 +66,21 @@ final class Auth_Policies extends Report_Base {
 				}
 			}
 			$configs = $state['configs'];
+			$names   = $state['names'];
+			$label   = static function ( array $t ) use ( $names ): string {
+				$tid = (string) ( $t['id'] ?? '' );
+				return 'all_users' === $tid ? 'Todos os usuários' : ( ( 'group' === ( $t['targetType'] ?? '' ) ? 'Grupo: ' : 'Usuário: ' ) . ( $names[ strtolower( $tid ) ] ?? $tid ) );
+			};
 			foreach ( $configs as $m ) {
-				$targets = [];
-				foreach ( (array) ( $m['includeTargets'] ?? [] ) as $t ) {
-					$tid       = (string) ( $t['id'] ?? '' );
-					$targets[] = 'all_users' === $tid ? 'Todos os usuários' : ( ( 'group' === ( $t['targetType'] ?? '' ) ? 'Grupo: ' : 'Usuário: ' ) . ( $state['names'][ strtolower( $tid ) ] ?? $tid ) );
-				}
 				$out['methods'][] = [
-					'id'      => (string) ( $m['id'] ?? '' ),
-					'state'   => (string) ( $m['state'] ?? '' ),
-					'targets' => $targets,
+					'id'       => (string) ( $m['id'] ?? '' ),
+					// An external method (EAM) has a GUID for id and the name the organization gave it.
+					'name'     => (string) ( $m['displayName'] ?? '' ),
+					'external' => str_contains( (string) ( $m['@odata.type'] ?? '' ), 'externalAuthenticationMethodConfiguration' ),
+					'state'    => (string) ( $m['state'] ?? '' ),
+					'targets'  => array_map( $label, array_values( array_filter( (array) ( $m['includeTargets'] ?? [] ), 'is_array' ) ) ),
+					// Who is left out of a method that is on for everybody else.
+					'excluded' => array_map( $label, array_values( array_filter( (array) ( $m['excludeTargets'] ?? [] ), 'is_array' ) ) ),
 				];
 			}
 			unset( $state['configs'], $state['target_ids'], $state['target_idx'], $state['names'] );
@@ -110,6 +116,7 @@ final class Auth_Policies extends Report_Base {
 				$out['legacyAuth'] = 'yes';
 			} elseif ( $this->fetch_collection( $state, 'policies', '/v1.0/identity/conditionalAccess/policies?$select=state,conditions,grantControls', $deadline ) ) {
 				$out['legacyAuth'] = Conditional_Access::legacy_block( $state['policies'] );
+				$out['caEnabled']  = count( array_filter( $state['policies'], static fn( $p ) => 'enabled' === ( $p['state'] ?? '' ) ) );
 			} else {
 				return [ 'state' => $state, 'progress' => count( $state['policies'] ), 'total' => 0, 'done' => false, 'message' => 'Avaliando autenticação legada…' ];
 			}
@@ -117,7 +124,7 @@ final class Auth_Policies extends Report_Base {
 			if ( ! $e->is_license_gate() && ! $e->is_forbidden() ) {
 				throw $e;
 			}
-			$this->optional_error( $state, 'Avaliação de autenticação legada indisponível', $e );
+			$this->optional_error( $state, 'Avaliação de autenticação legada', $e );
 		}
 		unset( $state['policies'], $state['policies_next'], $state['policies_done'] );
 		return [ 'state' => $state, 'progress' => 5, 'total' => 5, 'done' => true, 'message' => 'Concluído' ];

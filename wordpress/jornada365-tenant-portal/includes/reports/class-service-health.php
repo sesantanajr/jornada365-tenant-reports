@@ -1,6 +1,9 @@
 <?php
 namespace J365TP\Reports;
 
+use J365TP\Graph_Exception;
+use J365TP\Graph_Throttled;
+
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
@@ -15,6 +18,15 @@ final class Service_Health extends Report_Base {
 	private const EVENTUAL = [ 'ConsistencyLevel' => 'eventual' ];
 	/** Issues read when Microsoft Graph does not filter the open ones: pages of up to 1,000. */
 	private const ISSUE_PAGES = 10;
+	/**
+	 * What Microsoft says about a service, in three states. A service that is back (restored, a false
+	 * alarm, an incident already reviewed) is healthy; one that is degraded or interrupted is down;
+	 * anything else, including a state this version does not know, is being looked at.
+	 */
+	private const HEALTHY = [ 'serviceoperational', 'servicerestored', 'postincidentreviewpublished', 'falsepositive', 'resolved', 'resolvedexternal' ];
+	private const DOWN = [ 'servicedegradation', 'serviceinterruption' ];
+	/** States in which Apple no longer accepts an app token, whatever its date says. */
+	private const REFUSED = [ 'expired', 'invalid', 'assignedtoexternalmdm' ];
 
 	public function initial_state( array $params ): array {
 		return [ 'phase' => 0, '_warnings' => [], 'sources' => [], 'out' => [] ];
@@ -67,28 +79,79 @@ final class Service_Health extends Report_Base {
 
 		if ( 4 === $state['phase'] && isset( $state['out']['intune'] ) ) {
 			// Enrollment program tokens exist only in the beta version of Microsoft Graph.
-			$answer = $this->optional_get( $state, 'dep', '/beta/deviceManagement/depOnboardingSettings?$select=id,tokenName,tokenExpirationDateTime,appleIdentifier' );
-			if ( null === $answer ) {
+			try {
+				$answer = $this->graph->get( '/beta/deviceManagement/depOnboardingSettings?$select=id,tokenName,tokenExpirationDateTime,appleIdentifier' );
+			} catch ( Graph_Throttled $e ) {
+				$this->pause_read( $state, $e->retry_after, $e->reason );
 				return $this->pending( $state, 'Lendo os tokens da Apple…' );
+			} catch ( Graph_Exception $e ) {
+				$answer = [];
+				if ( ! $e->resource_missing() ) {
+					// The list of tokens on the page is then short of these, and the page says so.
+					$this->source_failed( $state, 'intune', $e );
+					$state['out']['intune']['tokensUnread'] = true;
+				}
 			}
-			foreach ( false === $answer ? [] : (array) ( $answer['value'] ?? [] ) as $token ) {
+			foreach ( (array) ( $answer['value'] ?? [] ) as $token ) {
 				$state['out']['intune']['tokens'][] = self::token( 'dep', (string) ( $token['tokenName'] ?? '' ), $token['tokenExpirationDateTime'] ?? '', '' );
 			}
 		}
 		$state['phase'] = 5;
 
-		$state['laps_count'] ??= 0;
+		if ( ! $this->read_laps( $state, $deadline ) ) {
+			return $this->pending( $state, 'Conferindo o Windows LAPS…' );
+		}
+		return [ 'state' => $state, 'progress' => 6, 'total' => 6, 'done' => true, 'message' => 'Concluído' ];
+	}
+
+	/** How many computers have their local administrator password in Windows LAPS. */
+	private function read_laps( array &$state, float $deadline ): bool {
+		if ( ! isset( $state['laps_count'] ) ) {
+			// Microsoft Graph counts the list: one request, whatever the size of the tenant.
+			try {
+				$first = $this->graph->get( '/v1.0/directory/deviceLocalCredentials?$select=id&$top=1&$count=true', self::EVENTUAL );
+			} catch ( Graph_Throttled $e ) {
+				$this->pause_read( $state, $e->retry_after, $e->reason );
+				return false;
+			} catch ( Graph_Exception $e ) {
+				if ( 400 !== $e->getCode() ) {
+					$this->source_failed( $state, 'laps', $e );
+					unset( $state['windows'] );
+					return true;
+				}
+				$first = []; // the count itself was refused: the list is read page by page
+			}
+			if ( is_int( $first['@odata.count'] ?? null ) ) {
+				$this->source_ok( $state, 'laps' );
+				if ( 'ok' === ( $state['sources']['laps']['kind'] ?? '' ) ) {
+					$state['out']['laps'] = [ 'devices' => $first['@odata.count'], 'windows' => $state['windows'] ?? null, 'capped' => false ];
+				}
+				unset( $state['windows'] );
+				return true;
+			}
+			$state['laps_count'] = 0;
+		}
 		$collect = static function ( array &$state, array $device ): void {
 			$state['laps_count']++;
 		};
 		if ( ! $this->optional_collection( $state, 'laps', 'laps', '/v1.0/directory/deviceLocalCredentials?$select=id&$top=999', $deadline, null, $collect, 10 ) ) {
-			return $this->pending( $state, 'Conferindo o Windows LAPS…' );
+			return false;
 		}
 		if ( 'ok' === ( $state['sources']['laps']['kind'] ?? '' ) ) {
 			$state['out']['laps'] = [ 'devices' => $state['laps_count'], 'windows' => $state['windows'] ?? null, 'capped' => ! empty( $state['laps_capped'] ) ];
 		}
 		unset( $state['laps'], $state['laps_count'], $state['laps_capped'], $state['windows'] );
-		return [ 'state' => $state, 'progress' => 6, 'total' => 6, 'done' => true, 'message' => 'Concluído' ];
+		return true;
+	}
+
+	/**
+	 * The answer to a request that a tenant without the thing answers with 404. [ answer, failed ]:
+	 * a 404 is an empty answer and not a failure; any other refusal is recorded for the source.
+	 */
+	private function answer_or_none( array &$state, array $answers, string $id, string $source ): array {
+		$missing = 404 === (int) ( $answers[ $id ]['status'] ?? 0 );
+		$answer  = $this->batch_answer( $state, $answers, $id, $missing ? '' : $source );
+		return [ $answer, null === $answer && ! $missing ];
 	}
 
 	private function pending( array $state, string $message ): array {
@@ -103,7 +166,9 @@ final class Service_Health extends Report_Base {
 			'vpp'          => '/deviceAppManagement/vppTokens',
 			'enrollment'   => '/deviceManagement/deviceEnrollmentConfigurations',
 			'sync'         => '/directory/onPremisesSynchronization',
-			'windows'      => '/devices/$count?$filter=' . rawurlencode( "operatingSystem eq 'Windows' and accountEnabled eq true" ),
+			// Computers that Windows LAPS can cover: joined to Microsoft Entra or to the domain. A personal
+			// computer that was only registered has no local administrator password to back up.
+			'windows'      => '/devices/$count?$filter=' . rawurlencode( "operatingSystem eq 'Windows' and accountEnabled eq true and trustType in ('AzureAd','ServerAd')" ),
 		];
 		$batch = [];
 		foreach ( $requests as $id => $url ) {
@@ -115,9 +180,10 @@ final class Service_Health extends Report_Base {
 		}
 		$out = &$state['out'];
 
-		$organization = $this->batch_answer( $state, $answers, 'organization' );
+		// Not read, whether the tenant synchronizes is not known: null, which is not "it does not".
+		$organization = $this->batch_answer( $state, $answers, 'organization', 'sync' );
 		$tenant       = (array) ( $organization['value'][0] ?? [] );
-		$hybrid       = ! empty( $tenant['onPremisesSyncEnabled'] );
+		$hybrid       = null === $organization ? null : ! empty( $tenant['onPremisesSyncEnabled'] );
 		$out['sync']  = [ 'hybrid' => $hybrid, 'lastSync' => self::ts( $tenant['onPremisesLastSyncDateTime'] ?? '' ) ];
 		if ( $hybrid ) {
 			$sync = $this->batch_answer( $state, $answers, 'sync', 'sync' );
@@ -134,18 +200,21 @@ final class Service_Health extends Report_Base {
 		// A tenant that manages no Apple device answers 404 for the certificate: nothing to renew.
 		$enrollment = $this->batch_answer( $state, $answers, 'enrollment', 'intune' );
 		if ( null !== $enrollment ) {
-			$out['intune'] = [ 'personalWindowsBlocked' => Signals::personal_windows_blocked( (array) ( $enrollment['value'] ?? [] ) ), 'tokens' => [] ];
-			$apns          = $this->batch_answer( $state, $answers, 'apns' );
+			$out['intune']     = [ 'personalWindowsBlocked' => Signals::personal_windows_blocked( (array) ( $enrollment['value'] ?? [] ) ), 'tokens' => [] ];
+			[ $apns, $unread ] = $this->answer_or_none( $state, $answers, 'apns', 'intune' );
 			if ( null !== $apns && '' !== self::ts( $apns['expirationDateTime'] ?? '' ) ) {
 				$out['intune']['tokens'][] = self::token( 'apns', (string) ( $apns['appleIdentifier'] ?? '' ), $apns['expirationDateTime'], '' );
 			}
-			$vpp = $this->batch_answer( $state, $answers, 'vpp' );
+			[ $vpp, $failed ] = $this->answer_or_none( $state, $answers, 'vpp', 'intune' );
 			foreach ( (array) ( $vpp['value'] ?? [] ) as $token ) {
 				$out['intune']['tokens'][] = self::token( 'vpp', (string) ( $token['organizationName'] ?? $token['displayName'] ?? '' ), $token['expirationDateTime'] ?? '', (string) ( $token['state'] ?? '' ) );
 			}
+			if ( $unread || $failed ) {
+				$out['intune']['tokensUnread'] = true;
+			}
 		}
 
-		$windows = $this->batch_answer( $state, $answers, 'windows' );
+		$windows = $this->batch_answer( $state, $answers, 'windows', 'laps' );
 		if ( null !== $windows && is_int( $windows['value'] ?? null ) ) {
 			$state['windows'] = $windows['value'];
 		}
@@ -154,7 +223,14 @@ final class Service_Health extends Report_Base {
 
 	private static function token( string $kind, string $name, $expires, string $state ): array {
 		$expires = self::ts( $expires );
-		return [ 'kind' => $kind, 'name' => $name, 'expires' => $expires, 'days' => self::days_until( $expires ), 'state' => $state ];
+		// "refused": Apple no longer accepts the token, even with days left on its date.
+		return [ 'kind' => $kind, 'name' => $name, 'expires' => $expires, 'days' => self::days_until( $expires ), 'state' => $state, 'refused' => in_array( strtolower( $state ), self::REFUSED, true ) ];
+	}
+
+	/** "ok", "warn" or "danger" for what Microsoft says about a service. */
+	private static function state_of( string $status ): string {
+		$status = strtolower( $status );
+		return in_array( $status, self::HEALTHY, true ) ? 'ok' : ( in_array( $status, self::DOWN, true ) ? 'danger' : 'warn' );
 	}
 
 	private static function issue( array $issue ): array {
@@ -175,11 +251,13 @@ final class Service_Health extends Report_Base {
 		$out      = (array) ( $state['out'] ?? [] );
 		$sources  = (array) ( $state['sources'] ?? [] );
 		$services = (array) ( $state['services'] ?? [] );
+		$order = [ 'danger' => 0, 'warn' => 1, 'ok' => 2 ];
 		foreach ( $services as &$service ) {
-			$service['healthy'] = 'serviceoperational' === strtolower( $service['status'] );
+			$service['state']   = self::state_of( $service['status'] );
+			$service['healthy'] = 'ok' === $service['state'];
 		}
 		unset( $service );
-		usort( $services, static fn( $a, $b ) => [ $a['healthy'], $a['service'] ] <=> [ $b['healthy'], $b['service'] ] );
+		usort( $services, static fn( $a, $b ) => [ $order[ $a['state'] ], $a['service'] ] <=> [ $order[ $b['state'] ], $b['service'] ] );
 
 		$issues = (array) ( $state['issues'] ?? [] );
 		usort( $issues, static fn( $a, $b ) => [ 'incident' === $b['classification'], $b['updated'] ] <=> [ 'incident' === $a['classification'], $a['updated'] ] );
@@ -189,7 +267,8 @@ final class Service_Health extends Report_Base {
 		unset( $issue );
 
 		$tokens = (array) ( $out['intune']['tokens'] ?? [] );
-		usort( $tokens, static fn( $a, $b ) => ( $a['days'] ?? PHP_INT_MAX ) <=> ( $b['days'] ?? PHP_INT_MAX ) );
+		// What Apple already refuses comes first, then what expires first.
+		usort( $tokens, static fn( $a, $b ) => [ ! $a['refused'], $a['days'] ?? PHP_INT_MAX ] <=> [ ! $b['refused'], $b['days'] ?? PHP_INT_MAX ] );
 		if ( isset( $out['intune'] ) ) {
 			$out['intune']['tokens'] = $tokens;
 		}
@@ -197,12 +276,14 @@ final class Service_Health extends Report_Base {
 			$out['sync']['lastSyncHours'] = max( 0, (int) floor( ( time() - (int) strtotime( $out['sync']['lastSync'] ) ) / HOUR_IN_SECONDS ) );
 		}
 
-		// The filter and its fallback are one source for the page: the open issues.
-		if ( isset( $sources['issues'] ) && 'ok' !== ( $sources['issues']['kind'] ?? '' ) && 'ok' === ( $sources['health']['kind'] ?? '' ) ) {
-			$sources['health'] = $sources['issues'];
-		}
+		// The state of the services and the open issues are two reads: one that fails does not take
+		// the other from the page. The issues are only asked for once the services were read.
 		$expected = [ 'health', 'intune', 'sharepoint', 'laps' ];
-		if ( ! empty( $out['sync']['hybrid'] ) ) {
+		if ( 'ok' === ( $sources['health']['kind'] ?? '' ) ) {
+			$expected[] = 'issues';
+		}
+		// A cloud-only tenant has no synchronization to read. One that could not say which it is, has.
+		if ( false !== ( $out['sync']['hybrid'] ?? null ) ) {
 			$expected[] = 'sync';
 		}
 
@@ -212,9 +293,10 @@ final class Service_Health extends Report_Base {
 			'summary'      => [
 				'services'     => count( $services ),
 				'degraded'     => count( array_filter( $services, static fn( $s ) => ! $s['healthy'] ) ),
+				'down'         => count( array_filter( $services, static fn( $s ) => 'danger' === $s['state'] ) ),
 				'incidents'    => count( array_filter( $issues, static fn( $i ) => 'incident' === $i['classification'] ) ),
 				'advisories'   => count( array_filter( $issues, static fn( $i ) => 'incident' !== $i['classification'] ) ),
-				'expiring'     => count( array_filter( $tokens, static fn( $t ) => null !== $t['days'] && $t['days'] < 30 ) ),
+				'expiring'     => count( array_filter( $tokens, static fn( $t ) => $t['refused'] || ( null !== $t['days'] && $t['days'] < 30 ) ) ),
 				'issuesCapped' => ! empty( $state['issuesCapped'] ),
 			],
 			'sources'      => Signals::sources( $sources, $expected ),

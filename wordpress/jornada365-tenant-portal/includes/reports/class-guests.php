@@ -26,6 +26,8 @@ final class Guests extends Report_Base {
 		} catch ( Graph_Exception $e ) {
 			if ( $state['premium'] && 0 === count( $state['guests'] ) && ( $e->is_license_gate() || $e->is_forbidden() || 400 === $e->getCode() ) ) {
 				$state['premium'] = false;
+				// Why the last sign-in was left out: the page names the license or the role, never one for the other.
+				$state['sign_in_issue'] = self::refusal( $e );
 				unset( $state['guests_next'], $state['guests_done'] );
 				return [ 'state' => $state, 'progress' => 0, 'total' => 0, 'done' => false, 'message' => 'Repetindo sem signInActivity…' ];
 			}
@@ -68,7 +70,8 @@ final class Guests extends Report_Base {
 		foreach ( $state['guests'] as $g ) {
 			$days  = self::days_since( $g['lastSignIn'] );
 			$stale = $state['premium'] && self::inactive( $g['lastSignIn'], $g['created'], $inactive );
-			$rows->add( array_merge( $g, [ 'daysSinceSignIn' => $days, 'stale' => $stale, 'pending' => 'PendingAcceptance' === $g['state'] ] ) );
+			// The age of the account tells a recent invitation from a guest who never came.
+			$rows->add( array_merge( $g, [ 'daysSinceSignIn' => $days, 'daysSinceCreated' => self::days_since( $g['created'] ), 'stale' => $stale, 'pending' => 'PendingAcceptance' === $g['state'] ] ) );
 
 			$summary['total']++;
 			$summary['pending']  += 'PendingAcceptance' === $g['state'] ? 1 : 0;
@@ -80,7 +83,12 @@ final class Guests extends Report_Base {
 			$summary['byDomain'][ $dom ] = ( $summary['byDomain'][ $dom ] ?? 0 ) + 1;
 		}
 		arsort( $summary['byDomain'] );
+		// Without the last sign-in neither number was evaluated: not read is not zero.
+		if ( ! $state['premium'] ) {
+			$summary['stale'] = $summary['neverSignIn'] = null;
+		}
 
-		return [ 'rows' => $rows, 'summary' => $summary, '_meta' => [ 'rows' => count( $rows ), 'premium' => (bool) $state['premium'], 'inactive_days' => $inactive ] ];
+		$issue = $state['premium'] ? '' : (string) ( $state['sign_in_issue'] ?? 'unavailable' );
+		return [ 'rows' => $rows, 'summary' => $summary, '_meta' => [ 'rows' => count( $rows ), 'premium' => (bool) $state['premium'], 'signInIssue' => $issue, 'inactive_days' => $inactive ] ];
 	}
 }

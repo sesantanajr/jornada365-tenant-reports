@@ -6,25 +6,10 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * Compact JSON codec used for encrypted job blobs.
- *
- * Jobs retain encrypted checkpoints until the result is collected. Earlier cache methods
- * remain available to integrations using the old interface.
+ * Compact JSON codec of what a job keeps between its steps. Nothing is cached: a job holds its
+ * encrypted checkpoint until the result is collected.
  */
 final class Report_Cache {
-
-	public static function get( string $key ): ?array {
-		return null;
-	}
-
-	public static function put( ...$args ): void {
-	}
-
-	public static function invalidate( string $tenant_id, string $report = '' ): void {
-	}
-
-	public static function purge_expired(): void {
-	}
 
 	public static function json( $data ): string {
 		$json = wp_json_encode( $data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE );

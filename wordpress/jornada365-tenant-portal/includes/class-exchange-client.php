@@ -120,7 +120,10 @@ final class Exchange_Client {
 			$msg = 403 === $status ? 'Acesso negado pelo Exchange Online (RBAC da sua conta).' : 'Exchange Online respondeu HTTP ' . $status . '.';
 		}
 		if ( 403 === $status && ! str_contains( $msg, 'RBAC' ) ) {
-			$msg .= ' (verifique o RBAC do Exchange da sua conta: Recipient Management ou Organization Management)';
+			// Translated with the answer of Exchange by the dictionary key "{s} (verifique o RBAC do Exchange da sua conta: Recipient Management ou Organization Management)":
+			// a long answer is cut, never the hint, or the sentence would no longer match that key.
+			$hint = ' (verifique o RBAC do Exchange da sua conta: Recipient Management ou Organization Management)';
+			$msg  = mb_substr( $msg, 0, 400 - mb_strlen( $hint ) ) . $hint;
 		}
 		return mb_substr( $msg, 0, 400 );
 	}

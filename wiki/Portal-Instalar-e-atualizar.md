@@ -6,7 +6,7 @@ Esta página é para quem vai hospedar o portal no próprio WordPress. Para usar
 
 | Item | Mínimo |
 | --- | --- |
-| WordPress | 6.4. Testado até o 7.1. |
+| WordPress | 6.4. Testado até o 7.2. |
 | PHP | 8.1 |
 | Endereço | HTTPS |
 | Rede | Saída para `login.microsoftonline.com` e `graph.microsoft.com` |
@@ -17,7 +17,7 @@ Hospedagem compartilhada serve. O portal não precisa de linha de comando nem de
 
 1. Baixe `jornada365-tenant-portal.zip` no [lançamento mais recente](https://github.com/sesantanajr/jornada365-tenant-reports/releases/latest).
 2. No WordPress, abra **Plugins → Adicionar plugin → Enviar plugin**, envie o arquivo e ative.
-3. Crie uma página para o portal e selecione-a em **Tenant Jornada365 → Configurações → Página do portal**. O shortcode `[j365_tenant_portal]` também funciona.
+3. Crie uma página para o portal e selecione-a em **Tenant Jornada365 → Configurações → Página do portal**. Em qualquer outra página, o shortcode `[j365_tenant_portal]` mostra um botão que abre o portal.
 4. Em **Tenant Jornada365 → Assistente**, confira o endereço de retorno do login e clique em **Testar conexão com a Microsoft**.
 5. Em **Configurações**, defina nome, logotipo, contato de suporte e os módulos de relatório.
 
@@ -31,7 +31,20 @@ Depois disso, cada empresa conecta o próprio tenant pelo portal. Veja [Conectar
 
 Nos dois casos, configurações, tenants conectados e auditoria são mantidos.
 
-### Depois de atualizar para a 3.0.0
+### Depois de atualizar para a 3.0.1
+
+- Nenhuma permissão nova é pedida. Quem já usa a 3.0.0 entra e continua.
+- Os números de licenças mudam: avaliações e o pacote do Microsoft 365 Developer Program passam a contar como lugares. Veja [Licenças e custo](Licencas-e-custo).
+- Os acessos adicionais já liberados continuam valendo, com todas as áreas. Para limitar, edite cada um em **Configurações**. Veja [Acesso adicional](Acesso-adicional).
+- Se a lista de funções aceitas ainda for a padrão, ela passa a incluir Privileged Role Administrator e Cloud Application Administrator. Uma lista que você alterou não muda.
+- Se você usava o shortcode dentro de uma página do tema, ela passa a mostrar o botão **Abrir o portal**. Para o portal abrir nessa página, escolha-a em **Configurações → Página do portal**.
+- O portal ajusta as próprias tabelas no primeiro acesso.
+- Limpe o cache da página do portal, se o site usa um.
+- Atualize também o [plugin de diagnóstico](Diagnostico-Instalar-e-atualizar), se ele estiver instalado: os dois saem com o mesmo número.
+
+Depois, abra **Verificação dos relatórios** no portal para conferir o seu tenant.
+
+### Depois de atualizar para a 3.0.0, vindo de uma versão anterior
 
 - Os módulos **Microsoft Defender XDR** e **Saúde dos serviços** vêm ligados. Para desligar, abra **Configurações → Módulos de relatório**.
 - Os tenants já conectados continuam funcionando. Na próxima entrada, o portal mostra uma janela pedindo as oito permissões novas. Veja [Conectar o tenant](Conectar-o-tenant#quando-uma-versão-nova-pede-mais-permissões).
@@ -41,6 +54,8 @@ Nos dois casos, configurações, tenants conectados e auditoria são mantidos.
 ## Voltar à versão anterior
 
 Envie o ZIP da versão anterior do mesmo modo e escolha substituir. Os dados permanecem. As telas novas somem, e as permissões já aprovadas no tenant ficam sem uso até a próxima atualização.
+
+**Da 3.0.1 para a 3.0.0:** a 3.0.1 guarda cada acesso adicional pela conta, e a 3.0.0 só conhece o nome de entrada. Quem usou o portal na 3.0.1 por essa lista precisa ser liberado de novo depois da volta. O mesmo vale quando você atualizar outra vez: libere na 3.0.1 quem foi adicionado nesse intervalo. Quem entra por uma função do Entra ID não é afetado.
 
 ## Conferir se está tudo certo
 

@@ -42,6 +42,37 @@ test('a Cloudflare challenge is not taken for a broken site', async (t) => {
   assert.deepEqual([found.page.status, found.xmlrpc.status, found.collector.status], ['info', 'info', 'warning']);
 });
 
+test('a 404 answered by the portal itself is the single-app model, and one of WordPress is missing routes', async (t) => {
+  // The page the portal writes for an address it does not serve: its own shell, with its own style sheet.
+  const ours = `<!doctype html><html><head>${asset('3.0.0')}</head><body class="j365-body"><h1>Rota inexistente</h1></body></html>`;
+  const single = await look(t, { '/': [200, asset('3.0.0'), headers], '/j365/auth/spa/': [404, ours] });
+  assert.deepEqual([single.return_page.status, single.return_page.value], ['info', 'HTTP 404, respondido pelo portal']);
+  assert.match(single.return_page.advice, /aplicativo único/);
+  const missing = await look(t, { '/': [200, asset('3.0.0'), headers] });
+  assert.equal(missing.return_page.status, 'critical');
+  assert.match(missing.return_page.advice, /Links permanentes/);
+});
+
+test('an address that only redirects to another site has no door called closed', async (t) => {
+  const other = await site({});
+  const away = (req) => [301, '', { location: `${other.url}${req.url}` }];
+  const web = await site(Object.fromEntries(['/', '/j365/auth/spa/', '/xmlrpc.php', '/wp-json/wp/v2/users', ability('status'), '/?author=1', '/wp-content/debug.log'].map((p) => [p, away])));
+  t.after(() => Promise.all([web.close(), other.close()]));
+  const checks = await lookFromOutside(web.url);
+  const to = new URL(other.url).origin;
+  assert.deepEqual(checks.map((c) => [c.id, c.status, c.value]), [
+    ['page', 'critical', `HTTP 301 para ${to}`],
+    ...['return_page', 'collector', 'users', 'author', 'xmlrpc', 'debug_log'].map((id) => [id, 'info', `redireciona para ${to}`]),
+  ]);
+  assert.ok(checks.every((c) => /J365_SITE_URL/.test(c.advice)), 'each line says what to correct');
+  assert.equal(other.requests.length, 0, 'nothing is asked of the other address');
+});
+
+test('a redirect inside the site is still read as an answer of the site', async (t) => {
+  const found = await look(t, { '/': [200, asset('3.0.0'), headers], '/j365/auth/spa/': [200, '<p>Entrando</p>'], '/xmlrpc.php': [403, ''], '/?author=1': (req) => [301, '', { location: `http://${req.headers.host}/author/ana/` }] });
+  assert.deepEqual([found.author.status, found.xmlrpc.status, found.users.status], ['warning', 'good', 'good']);
+});
+
 test('an unreachable site gives one answer, not nine', async () => {
   const checks = await lookFromOutside('http://127.0.0.1:9');
   assert.deepEqual(checks.map((c) => [c.id, c.status]), [['page', 'critical']]);

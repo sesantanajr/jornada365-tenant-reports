@@ -14,8 +14,21 @@ final class Rate_Limiter {
 	 * @return bool true when the request is allowed.
 	 */
 	public static function allow( string $bucket, int $limit, int $window_seconds ): bool {
+		return self::count( $bucket . '|' . self::client_key( Request::client_ip() ), $limit, $window_seconds );
+	}
+
+	/**
+	 * A ceiling for the whole site, whatever the address of who asks. It bounds what a visitor can make
+	 * the server keep without signing in (a row of the audit, a page that waits to be shown) when the
+	 * requests come from many addresses.
+	 */
+	public static function allow_site( string $bucket, int $limit, int $window_seconds ): bool {
+		return self::count( 'site|' . $bucket, $limit, $window_seconds );
+	}
+
+	private static function count( string $name, int $limit, int $window_seconds ): bool {
 		// Keyed hash: the stored name must not reveal the address (IPv4 space is small enough to try).
-		$key   = 'j365tp_rl_' . substr( hash_hmac( 'sha256', $bucket . '|' . self::client_key( Request::client_ip() ), Crypto::subkey( 'rate-limit' ) ), 0, 32 );
+		$key   = 'j365tp_rl_' . substr( hash_hmac( 'sha256', $name, Crypto::subkey( 'rate-limit' ) ), 0, 32 );
 		$state = get_transient( $key );
 		if ( ! is_array( $state ) || ( $state['reset'] ?? 0 ) < time() ) {
 			$state = [ 'count' => 0, 'reset' => time() + $window_seconds ];

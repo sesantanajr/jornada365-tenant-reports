@@ -79,7 +79,7 @@ class App_Assignments extends Intune_App_Report {
 					$state['groups_individual'] = true;
 					continue;
 				}
-				$this->optional_error( $state, 'Nomes dos grupos indisponíveis', $e );
+				$this->optional_error( $state, 'Nomes dos grupos', $e );
 				$state['offset'] = count( $state['groups'] );
 				break;
 			}

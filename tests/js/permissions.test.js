@@ -16,11 +16,13 @@ const PER_TENANT = { tenancy: 'per_tenant', spa: SPA };
 const button = (root, label) => [...root.querySelectorAll('button, a')].find((b) => text(b) === label);
 const asked = () => new URL(globalThis.__assigned).searchParams;
 const begin = async () => answer(200, { ok: true, nonce: 'n-1' });
+/** Signing in hashes its code verifier before it leaves the page: wait for the address it asked for, however busy the machine is. */
+const leaving = async (ready = () => globalThis.__assigned) => { for (let i = 0; i < 300 && !ready(); i++) await wait(10); };
+const signIn = (options) => { globalThis.__assigned = ''; globalThis.J365Auth.signIn(options); return leaving(); };
 
 test('signing in asks for what the tenant granted, never for a list of names', async () => {
   boot({ scripts: ['core', 'auth'], config: PER_TENANT, fetch: begin });
-  globalThis.J365Auth.signIn({ tenantId: TENANT, clientId: CLIENT });
-  await wait(20);
+  await signIn({ tenantId: TENANT, clientId: CLIENT });
   assert.equal(asked().get('scope'), 'openid profile offline_access https://graph.microsoft.com/.default');
   assert.equal(asked().get('prompt'), null, 'no consent is asked of who signs in');
   assert.equal(JSON.parse(sessionStorage.getItem('j365.auth.pending')).named, false);
@@ -28,28 +30,26 @@ test('signing in asks for what the tenant granted, never for a list of names', a
 
 test('the consent of a manual connection names every permission', async () => {
   boot({ scripts: ['core', 'auth'], config: PER_TENANT, fetch: begin });
-  globalThis.J365Auth.signIn({ tenantId: TENANT, clientId: CLIENT, prompt: 'consent' });
-  await wait(20);
+  await signIn({ tenantId: TENANT, clientId: CLIENT, prompt: 'consent' });
   assert.equal(asked().get('scope'), SPA.scopes.join(' '));
   assert.equal(asked().get('prompt'), 'consent');
 });
 
 test('an app that refuses ".default" is asked once more, by name', async () => {
   boot({ scripts: ['core', 'auth'], config: PER_TENANT, fetch: begin });
-  globalThis.J365Auth.signIn({ tenantId: TENANT, clientId: CLIENT, loginHint: 'ana@contoso.example' });
-  await wait(20);
+  await signIn({ tenantId: TENANT, clientId: CLIENT, loginHint: 'ana@contoso.example' });
   const state = asked().get('state');
   location.hash = '#error=invalid_scope&error_description=AADSTS70011&state=' + state;
   globalThis.__assigned = '';
   globalThis.J365Auth.completeRedirect(); // the page leaves: nothing to wait for
-  await wait(20);
+  await leaving();
   assert.equal(asked().get('scope'), SPA.scopes.join(' '));
   // The second refusal is a refusal: the portal explains it instead of asking for ever.
   const sent = [];
   globalThis.fetch = async (url) => { sent.push(String(url).split('/v1/')[1]); return answer(200, { ok: false, url: 'https://portal.example/?problem=1' }); };
   location.hash = '#error=invalid_scope&error_description=AADSTS70011&state=' + asked().get('state');
   globalThis.J365Auth.completeRedirect(); // the page leaves: nothing to wait for
-  await wait(20);
+  await leaving(() => sent.length);
   assert.deepEqual(sent, ['auth/fail']);
   location.hash = '';
 });

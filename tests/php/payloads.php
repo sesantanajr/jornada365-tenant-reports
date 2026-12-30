@@ -20,6 +20,9 @@ $asked += [
 	'app_assignments' => [ 'app_assignments', $app ], 'app_failures' => [ 'app_failures', $app ], 'devicescore.devices' => [ 'devicescore', [ 'section' => 'devices' ] ],
 	'devicescore.baseline' => [ 'devicescore', [ 'section' => 'baseline', 'id' => guid( 'baseline 2' ) ] ], 'groups.all' => [ 'groups', [ 'counts' => 'all' ] ], 'groups.one' => [ 'groups', [ 'groupId' => guid( 'group 9' ) ] ],
 ];
+// J365TP_ONLY=posture,health: only those files, for a test that needs a few of them.
+$only  = array_filter( explode( ',', (string) getenv( 'J365TP_ONLY' ) ) );
+$asked = $only ? array_intersect_key( $asked, array_flip( $only ) ) : $asked;
 graph( Fictional_Tenant::routes( $scenario, $mark ) );
 Tenant_Repository::register_app( TENANT, APP_ID, 'object', 'admin@northwind.example', 'auto' );
 $seen = [];

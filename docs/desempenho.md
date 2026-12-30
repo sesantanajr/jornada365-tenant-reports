@@ -14,6 +14,17 @@ O Tenant Jornada365 é um portal de código aberto para relatórios de Microsoft
 
 Na validação local com 2.400 versões distribuídas por 100 aplicativos fictícios, as linhas brutas da coleta anterior ocupavam 443.001 bytes em JSON. O estado completo da coleta agrupada ocupou 198.627 bytes, uma redução de 55,2%. Com a homologação automática pelo Intune desabilitada, a consulta ao catálogo foi dispensada. O tempo em um tenant real depende do volume de dados, do tempo de resposta do Graph e dos intervalos de espera indicados pela Microsoft. [Relatórios do Intune](https://learn.microsoft.com/intune/device-management/reports/ref-graph-available-reports) · [Limites do Microsoft Graph](https://learn.microsoft.com/graph/throttling)
 
+## O que o navegador baixa na versão 3.0.1
+
+Na 3.0.0, a página pública já carregava todos os scripts do portal. Na 3.0.1, as telas ficam em arquivos por área e só chegam depois da entrada.
+
+| Momento | 3.0.0 | 3.0.1 |
+| --- | --- | --- |
+| Página pública, antes de entrar | 602 KB (174 KB comprimidos) | 117 KB (37 KB comprimidos) |
+| Depois de entrar, na primeira visita | os mesmos 602 KB | 771 KB no total (240 KB comprimidos) |
+
+O total depois da entrada cresceu com as telas e os recursos novos. O navegador guarda os arquivos entre as visitas e baixa outros quando o plugin é atualizado. Os valores somam os arquivos JavaScript do plugin; a compressão depende do servidor.
+
 ## Memória do servidor na versão 2.1
 
 As listas longas ficam comprimidas no banco em partes de 500 linhas, e o resultado é enviado ao navegador enquanto é descomprimido. A tabela mostra o maior uso de memória de uma etapa em uma simulação do Microsoft Graph, com limite de 256 MB e 40 MB reservados para o WordPress.

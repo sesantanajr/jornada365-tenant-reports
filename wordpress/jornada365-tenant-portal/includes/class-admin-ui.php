@@ -105,14 +105,15 @@ final class Admin_Ui {
 					<?php endif; ?>
 					<tr><th scope="row"><label for="portal_page_id">Página do portal</label></th>
 						<td><select name="<?php echo esc_attr( Settings::OPTION ); ?>[portal_page_id]" id="portal_page_id">
-							<option value="0">— selecione a página com o shortcode [j365_tenant_portal] —</option>
+							<option value="0">— selecione a página do portal —</option>
 							<?php foreach ( $pages as $p ) : ?>
 								<option value="<?php echo (int) $p->ID; ?>" <?php selected( (int) $s['portal_page_id'], $p->ID ); ?>><?php echo esc_html( $p->post_title ); ?></option>
 							<?php endforeach; ?>
 						</select>
 						<?php if ( ! $s['portal_page_id'] ) : ?>
 							<a class="button" href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=j365tp_create_page' ), 'j365tp_create_page' ) ); ?>">Criar página “Portal” automaticamente</a>
-						<?php endif; ?></td></tr>
+						<?php endif; ?>
+						<p class="description">O portal ocupa a página inteira, sem o cabeçalho e o rodapé do tema. Em qualquer outro lugar do site, o shortcode <code>[j365_tenant_portal]</code> mostra um botão que abre esta página.</p></td></tr>
 					<tr><th scope="row">Funções do Entra autorizadas</th>
 						<td><fieldset>
 							<?php foreach ( Settings::DEFAULT_ROLE_TEMPLATES as $id => $name ) : ?>
@@ -144,12 +145,14 @@ final class Admin_Ui {
 							<label>Inatividade <input type="number" min="10" max="480" name="<?php echo esc_attr( Settings::OPTION ); ?>[session_idle_minutes]" value="<?php echo (int) $s['session_idle_minutes']; ?>" class="small-text"> min</label></td></tr>
 					<tr><th scope="row">Relatórios</th>
 						<td><label>Contas inativas (padrão) <input type="number" min="1" max="730" name="<?php echo esc_attr( Settings::OPTION ); ?>[inactive_days]" value="<?php echo (int) $s['inactive_days']; ?>" class="small-text"> dias</label> &nbsp;
-							<label>Dispositivos obsoletos (padrão) <input type="number" min="1" max="730" name="<?php echo esc_attr( Settings::OPTION ); ?>[stale_device_days]" value="<?php echo (int) $s['stale_device_days']; ?>" class="small-text"> dias</label></td></tr>
+							<label>Dispositivos obsoletos (padrão) <input type="number" min="<?php echo (int) Reports\Devices::MIN_STALE_DAYS; ?>" max="730" name="<?php echo esc_attr( Settings::OPTION ); ?>[stale_device_days]" value="<?php echo (int) max( Reports\Devices::MIN_STALE_DAYS, (int) $s['stale_device_days'] ); ?>" class="small-text"> dias</label>
+							<p class="description">Dispositivos: mínimo de <?php echo (int) Reports\Devices::MIN_STALE_DAYS; ?> dias. O Entra ID só regrava a data de atividade de um dispositivo quando ela tem mais de 14 dias (com variação de 5), então um prazo menor chamaria de obsoleto um dispositivo em uso.</p></td></tr>
 					<tr><th scope="row">Privacidade</th>
 						<td><p><strong>Processamento de relatórios.</strong> O WordPress guarda o progresso e o resultado cifrados com a chave da sessão. O registro é removido quando o navegador confirma o recebimento. A limpeza periódica elimina os trabalhos com mais de <?php echo (int) ( Jobs::TTL / MINUTE_IN_SECONDS ); ?> minutos de inatividade.</p>
 							<label>Retenção da auditoria pseudonimizada <input type="number" min="1" max="365" name="<?php echo esc_attr( Settings::OPTION ); ?>[audit_days]" value="<?php echo (int) ( $s['audit_days'] ?? 30 ); ?>" class="small-text"> dias</label></td></tr>
 					<tr><th scope="row">Rede</th>
-						<td><label><input type="checkbox" name="<?php echo esc_attr( Settings::OPTION ); ?>[trust_cloudflare]" value="1" <?php checked( $s['trust_cloudflare'] ); ?>> Site atrás do Cloudflare (usar <code>CF-Connecting-IP</code> apenas quando o IP de origem pertencer aos ranges do Cloudflare).</label></td></tr>
+						<td><label><input type="checkbox" name="<?php echo esc_attr( Settings::OPTION ); ?>[trust_cloudflare]" value="1" <?php checked( $s['trust_cloudflare'] ); ?>> Site atrás do Cloudflare (usar <code>CF-Connecting-IP</code> apenas quando o IP de origem pertencer aos ranges do Cloudflare).</label>
+							<p class="description">A lista de redes do Cloudflare vem com o plugin. Se ela mudar antes da próxima versão, corrija-a com o filtro <code>j365tp_trusted_proxies</code> (exemplo no manual, em “Preparar o WordPress”).</p></td></tr>
 					<tr><th scope="row">Identidade visual</th>
 						<td><input type="text" name="<?php echo esc_attr( Settings::OPTION ); ?>[brand_name]" value="<?php echo esc_attr( $s['brand_name'] ); ?>" class="regular-text" placeholder="Nome exibido"> &nbsp;
 							<input type="email" name="<?php echo esc_attr( Settings::OPTION ); ?>[support_email]" value="<?php echo esc_attr( $s['support_email'] ); ?>" class="regular-text" placeholder="E-mail de suporte"> &nbsp;
@@ -212,7 +215,7 @@ final class Admin_Ui {
 						<td><?php echo esc_html( $t['last_login_at'] ? substr( $t['last_login_at'], 0, 10 ) : '—' ); ?></td>
 						<td>
 							<?php foreach ( [ 'active' === $t['status'] ? 'revoke' : 'activate', 'delete' ] as $action ) : ?>
-								<a class="button button-small" href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=j365tp_tenant_action&do=' . $action . '&tenant=' . $t['tenant_id'] ), 'j365tp_tenant_' . $t['tenant_id'] ) ); ?>" <?php echo 'delete' === $action ? 'onclick="return confirm(\'Remover o tenant e as regras de homologação dele?\')"' : ''; ?>><?php echo esc_html( [ 'revoke' => 'Revogar', 'activate' => 'Reativar', 'delete' => 'Remover' ][ $action ] ); ?></a>
+								<a class="button button-small" href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=j365tp_tenant_action&do=' . $action . '&tenant=' . $t['tenant_id'] ), 'j365tp_tenant_' . $t['tenant_id'] ) ); ?>" <?php echo 'delete' === $action ? 'onclick="return confirm(\'' . esc_js( sprintf( 'Remover o cadastro deste tenant, as configurações, as regras de homologação e o histórico do Identity Score dele? A auditoria fica guardada até completar %d dias.', Audit::retention_days() ) ) . '\')"' : ''; ?>><?php echo esc_html( [ 'revoke' => 'Revogar', 'activate' => 'Reativar', 'delete' => 'Remover' ][ $action ] ); ?></a>
 							<?php endforeach; ?>
 						</td>
 					</tr>
@@ -238,12 +241,11 @@ final class Admin_Ui {
 			case 'activate':
 				Tenant_Repository::set_status( $tenant, 'active' );
 				break;
-			case 'clear_cache':
-				Report_Cache::invalidate( $tenant );
-				break;
 			case 'delete':
 				Tenant_Repository::delete( $tenant );
 				break;
+			default:
+				wp_die( 'Ação desconhecida.' );
 		}
 		Audit::log( 'admin_tenant_' . $do, $tenant, 'wp:' . $actor );
 		wp_safe_redirect( admin_url( 'admin.php?page=j365tp-tenants' ) );
@@ -296,7 +298,13 @@ final class Admin_Ui {
 
 	private static function tables_check(): array {
 		$missing = Installer::missing_tables();
-		return [ 'Tabelas do portal no banco de dados', ! $missing, $missing ? 'ausentes: ' . implode( ', ', $missing ) . ' · desative e ative o plugin para recriar' : '' ];
+		$old     = $missing ? [] : Installer::outdated_columns();
+		$said    = match ( true ) {
+			(bool) $missing => 'ausentes: ' . implode( ', ', $missing ) . ' · desative e ative o plugin para recriar',
+			(bool) $old     => 'com o tamanho da versão anterior: ' . implode( ', ', $old ) . ' · o usuário do banco de dados precisa da permissão ALTER; depois, desative e ative o plugin',
+			default         => '',
+		};
+		return [ 'Tabelas do portal no banco de dados', ! $missing && ! $old, $said ];
 	}
 
 	public function page_diag(): void {

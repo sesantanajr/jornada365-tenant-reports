@@ -2,9 +2,9 @@
 Contributors: jornada365
 Tags: microsoft 365, entra id, intune, microsoft graph, reports
 Requires at least: 6.4
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 8.1
-Stable tag: 3.0.0
+Stable tag: 3.0.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
 
@@ -27,6 +27,53 @@ Soluções com a conta de quem clica (permissões delegadas, RBAC da Microsoft):
 O login usa o Microsoft Entra ID. Ao entrar, a organização fornece sua identidade à Microsoft e aprova as permissões do aplicativo do seu diretório. Ao gerar um relatório, o WordPress envia a consulta ao Microsoft Graph com a credencial delegada do usuário. Os dados consultados dependem do relatório escolhido. As ações de Intune e Exchange enviam à Microsoft a operação e os recursos selecionados quando o usuário a confirma. O catálogo de nomes de licenças pode consultar periodicamente a lista pública da Microsoft. Consulte a [política de privacidade da Microsoft](https://privacy.microsoft.com/pt-br/privacystatement) e os [termos dos produtos](https://www.microsoft.com/licensing/terms/).
 
 == Changelog ==
+= 3.0.1 =
+English
+
+Every report of version 3.0.0 was reviewed. This version corrects what did not work or could mislead, adds what was missing and asks for no new Microsoft Graph permission.
+
+* Licensing counts every seat. Trials and the Microsoft 365 Developer Program pack were left out of the totals, so an organization with only those products saw zeros. Each number now shows its paid part and each product says why it has its type. Free products, very large self-service trials and ended subscriptions are told apart, and an organization with free products only is told why its totals are zero.
+* New: what the licenses cost. An administrator of the tenant records the price of each product, because Microsoft Graph has no price list, and the screen shows the monthly, idle and recoverable cost by product and by account. The prices stay in the settings of the tenant.
+* Overlapping licenses are found by comparing the services of the products of the tenant, and no longer by a short list of names.
+* New: access profiles for additional people. The administrator chooses the areas each person opens, whether actions and the access log are included, and the last day. The access follows the account in the directory, not the address that was typed. What is outside the profile is refused and recorded.
+* New screen, Report check. It runs the reports one at a time and says which are complete, which have limitations and what the others need: a permission, a role or a license. The result can be exported.
+* What could not be read no longer looks like good news. A missing role, a missing license and a service that did not answer are told apart, and the number is a dash instead of a zero on the screen, in the charts and in Excel.
+* MFA and administrators. Members and guests have separate totals, a person who is Global Administrator twice counts once, and the screen says when the eligible administrators (PIM) could not be read.
+* Attack and defense. A control that was not evaluated says why and never appears as safe. Exclusions, trusted locations and authentication strengths are part of the evaluation.
+* Service health no longer counts recovered services as degraded, and incidents that wait for an action count as open.
+* Devices and applications. Sync, and Restart where Intune supports it, are offered for Android Enterprise. A device without an activity date is no longer called obsolete. The inventory says what the support of the systems asks to be done and opens those devices. Approval rules match the names of the inventory.
+* Mailboxes. Actions on more than 200 mailboxes run in parts instead of failing, and each mailbox shows whether its license includes an archive.
+* Scores. The Identity Score shows 4, 12 or 24 months, and the Microsoft Secure Score up to 90 days.
+* Interface. Every screen follows one design. Numbers are in groups and open the rows they count, chart colors were checked for color blindness, texts have more contrast, and keyboard and phone use were corrected. Printing and saving as PDF bring every column and the whole list, up to 500 rows.
+* Excel brings the security screens, the same percentages and warnings as the screen, and the time zone of the dates. The executive summary prints on A4 with one page for each area.
+* Sign-in and session. The portal works in several tabs, says why a session ended and ends it when Microsoft refuses the account. A passing failure of Microsoft no longer signs anybody out. Access, session and update checks were reinforced.
+* The public page lists only the reports of the modules that are on, the newest ones included. The shortcode, on a page that is not the page of the portal, is now a button that opens it.
+* The screens are files of their own, one for each area, loaded only after the sign-in. The public page loads about 480 KB less of scripts (before compression).
+* Diagnostics and MCP server. The failures, reports and Microsoft resources of version 3 have names and explanations, and a number that was not informed is no longer a zero.
+
+Português do Brasil
+
+Todos os relatórios da versão 3.0.0 foram revistos. Esta versão corrige o que não funcionava ou podia enganar, acrescenta o que faltava e não pede nenhuma permissão nova do Microsoft Graph.
+
+* O licenciamento conta todos os lugares. Avaliações e o pacote do Microsoft 365 Developer Program ficavam fora dos totais, e uma organização que só tinha esses produtos via tudo zerado. Agora cada número mostra a parte paga e cada produto diz por que tem o tipo que tem. Produtos gratuitos, avaliações enormes de autoatendimento e assinaturas encerradas aparecem separados, e quem só tem produtos gratuitos lê na tela por que os totais são zero.
+* Novo: quanto custam as licenças. Um administrador do tenant registra o preço de cada produto, porque o Microsoft Graph não tem tabela de preços, e a tela mostra o custo mensal, o ocioso e o recuperável por produto e por conta. Os preços ficam nas configurações do tenant.
+* Licenças sobrepostas são encontradas comparando os serviços dos produtos do tenant, e não mais por uma lista curta de nomes.
+* Novo: perfis de acesso para usuários adicionais. O administrador escolhe as áreas que cada pessoa abre, se ela executa ações e vê o registro de acessos, e o último dia. O acesso acompanha a conta no diretório, e não o endereço digitado. O que está fora do perfil é recusado e registrado.
+* Nova tela, Verificação dos relatórios. Ela gera os relatórios um a um e diz quais vieram completos, quais têm limitações e o que falta nos outros: uma permissão, uma função ou uma licença. O resultado pode ser exportado.
+* O que não pôde ser lido não parece mais boa notícia. Função ausente, licença ausente e serviço que não respondeu aparecem separados, e o número é um traço, e não um zero, na tela, nos gráficos e no Excel.
+* MFA e administradores. Membros e convidados têm totais próprios, quem é Global Administrator por dois caminhos conta uma vez, e a tela avisa quando os administradores elegíveis (PIM) não puderam ser lidos.
+* Ataque e defesa. Um controle que não foi avaliado diz o motivo e nunca aparece como seguro. Exclusões, locais confiáveis e forças de autenticação entram na avaliação.
+* Saúde dos serviços não conta mais como degradado um serviço que já se recuperou, e incidentes que aguardam uma ação contam como abertos.
+* Dispositivos e aplicativos. Sincronizar, e Reiniciar onde o Intune permite, são oferecidos para o Android Enterprise. Um dispositivo sem data de atividade não é mais chamado de obsoleto. O inventário diz o que o suporte dos sistemas pede e abre os dispositivos de cada caso. As regras de homologação reconhecem os nomes do inventário.
+* Caixas de correio. Ações em mais de 200 caixas são feitas em partes, em vez de falhar, e cada caixa mostra se a licença inclui arquivo morto.
+* Pontuações. O Identity Score mostra 4, 12 ou 24 meses, e o Microsoft Secure Score até 90 dias.
+* Interface. Todas as telas seguem um só desenho. Os números ficam em grupos e abrem as linhas que contam, as cores dos gráficos foram conferidas para daltonismo, os textos têm mais contraste, e o uso por teclado e no celular foi corrigido. A impressão e o PDF trazem todas as colunas e a lista inteira, até 500 linhas.
+* O Excel traz as telas de segurança, os mesmos percentuais e avisos da tela e o fuso horário das datas. O resumo executivo sai em A4, com uma página para cada área.
+* Entrada e sessão. O portal funciona em várias abas, diz por que uma sessão terminou e a encerra quando a Microsoft recusa a conta. Uma falha passageira da Microsoft não tira mais ninguém do portal. As verificações de acesso, de sessão e de atualização foram reforçadas.
+* A página pública lista só os relatórios dos módulos ligados, inclusive os mais novos. O shortcode, em uma página que não é a do portal, agora é um botão que o abre.
+* As telas passaram a ser arquivos próprios, um por área, carregados só depois da entrada. A página pública carrega cerca de 480 KB de scripts a menos (sem compressão).
+* Diagnóstico e servidor MCP. As falhas, os relatórios e os recursos da Microsoft da versão 3 têm nome e explicação, e um número que não foi informado não vira mais zero.
+
 = 3.0.0 =
 English
 

@@ -87,12 +87,19 @@ final class Conditional_Access extends Report_Base {
 	public function step( array $state, array $params, float $deadline ): array {
 		if ( 0 === $state['phase'] ) {
 			try {
-				if ( ! $this->fetch_collection( $state, 'policies', '/v1.0/identity/conditionalAccess/policies', $deadline ) ) {
+				// Without this header Microsoft answers "unknownFutureValue" for the members added to a list
+				// after it was published, such as the grant control riskRemediation.
+				if ( ! $this->fetch_collection( $state, 'policies', '/v1.0/identity/conditionalAccess/policies', $deadline, [ 'Prefer' => 'include-unknown-enum-members' ] ) ) {
 					return $this->pending( $state, 'Carregando políticas de Acesso Condicional…' );
 				}
 			} catch ( Graph_Exception $e ) {
-				if ( $e->is_forbidden() || $e->is_license_gate() ) {
-					throw new Graph_Exception( 'Acesso Condicional indisponível: ' . $e->getMessage() . ' (requer Policy.Read.All e Entra ID P1).', $e->getCode(), $e->graph_code() );
+				// The words follow the cause: a missing role is not told as a missing license. The roles
+				// are the ones Microsoft Learn lists for delegated access to "List policies".
+				if ( $e->is_license_gate() ) {
+					throw new Graph_Exception( 'O Acesso Condicional requer Entra ID P1 ou uma licença que o inclua.', $e->getCode(), $e->graph_code() );
+				}
+				if ( $e->is_forbidden() ) {
+					throw new Graph_Exception( 'O Microsoft Graph recusou a leitura das políticas de Acesso Condicional. No acesso delegado, a sua conta precisa de uma função que as leia, como Security Reader, Security Administrator, Global Reader ou Conditional Access Administrator.', $e->getCode(), $e->graph_code() );
 				}
 				throw $e;
 			}
@@ -127,6 +134,14 @@ final class Conditional_Access extends Report_Base {
 				$c = $p['conditions'] ?? [];
 				foreach ( [ 'includeUsers', 'excludeUsers', 'includeGroups', 'excludeGroups' ] as $k ) {
 					foreach ( (array) ( $c['users'][ $k ] ?? [] ) as $id ) {
+						if ( self::is_guid( $id ) ) {
+							$principals[ strtolower( $id ) ] = true;
+						}
+					}
+				}
+				// A policy for workload identities names service principals where the others name users.
+				foreach ( [ 'includeServicePrincipals', 'excludeServicePrincipals' ] as $k ) {
+					foreach ( (array) ( $c['clientApplications'][ $k ] ?? [] ) as $id ) {
 						if ( self::is_guid( $id ) ) {
 							$principals[ strtolower( $id ) ] = true;
 						}
@@ -218,11 +233,16 @@ final class Conditional_Access extends Report_Base {
 			foreach ( (array) ( $g['termsOfUse'] ?? [] ) as $t ) {
 				$controls[] = 'Termos de uso';
 			}
+			// Microsoft gives the ID of a custom control and no name for it.
+			foreach ( (array) ( $g['customAuthenticationFactors'] ?? [] ) as $t ) {
+				$controls[] = 'Controle personalizado';
+			}
 
 			$session = [];
 			if ( ! empty( $s['signInFrequency']['isEnabled'] ) ) {
 				$sf        = $s['signInFrequency'];
-				$session[] = 'Sign-in frequency: ' . ( 'everyTime' === ( $sf['frequencyInterval'] ?? '' ) ? 'sempre' : ( $sf['value'] ?? '' ) . ' ' . ( $sf['type'] ?? '' ) );
+				// The value goes as Microsoft writes it; the page says it in its own language.
+				$session[] = 'Sign-in frequency: ' . ( 'everyTime' === ( $sf['frequencyInterval'] ?? '' ) ? 'everyTime' : ( $sf['value'] ?? '' ) . ' ' . ( $sf['type'] ?? '' ) );
 			}
 			if ( ! empty( $s['persistentBrowser']['isEnabled'] ) ) {
 				$session[] = 'Persistent browser: ' . ( $s['persistentBrowser']['mode'] ?? '' );
@@ -237,8 +257,9 @@ final class Conditional_Access extends Report_Base {
 				$session[] = 'Resilience defaults desativado';
 			}
 
-			$users = $c['users'] ?? [];
-			$row   = [
+			$users     = $c['users'] ?? [];
+			$workloads = (array) ( $c['clientApplications'] ?? [] );
+			$row       = [
 				'id'             => (string) $p['id'],
 				'name'           => (string) ( $p['displayName'] ?? '' ),
 				'state'          => $st,
@@ -253,21 +274,30 @@ final class Conditional_Access extends Report_Base {
 				'excludeRoles'   => $this->roles( $users['excludeRoles'] ?? [], $state ),
 				'includeGuests'  => $this->guests( $users['includeGuestsOrExternalUsers'] ?? null ),
 				'excludeGuests'  => $this->guests( $users['excludeGuestsOrExternalUsers'] ?? null ),
+				'includeWorkloads' => $this->workloads( (array) ( $workloads['includeServicePrincipals'] ?? [] ), $state ),
+				'excludeWorkloads' => $this->workloads( (array) ( $workloads['excludeServicePrincipals'] ?? [] ), $state ),
+				'workloadFilter' => isset( $workloads['servicePrincipalFilter']['rule'] ) ? ( ( $workloads['servicePrincipalFilter']['mode'] ?? '' ) . ': ' . $workloads['servicePrincipalFilter']['rule'] ) : '',
 				'includeApps'    => $this->apps( $c['applications']['includeApplications'] ?? [], $state ),
 				'excludeApps'    => $this->apps( $c['applications']['excludeApplications'] ?? [], $state ),
 				'userActions'    => (array) ( $c['applications']['includeUserActions'] ?? [] ),
 				'authContexts'   => (array) ( $c['applications']['includeAuthenticationContextClassReferences'] ?? [] ),
 				'clientAppTypes' => (array) ( $c['clientAppTypes'] ?? [] ),
+				// One or more of deviceCodeFlow and authenticationTransfer, in one string: without it a policy
+				// that blocks the device code flow reads as "everybody, every application, block".
+				'authFlows'      => array_values( array_diff( array_filter( array_map( 'trim', explode( ',', (string) ( $c['authenticationFlows']['transferMethods'] ?? '' ) ) ) ), [ 'none' ] ) ),
 				'platformsInc'   => (array) ( $c['platforms']['includePlatforms'] ?? [] ),
 				'platformsExc'   => (array) ( $c['platforms']['excludePlatforms'] ?? [] ),
 				'locationsInc'   => $this->locations( $c['locations']['includeLocations'] ?? [], $state ),
 				'locationsExc'   => $this->locations( $c['locations']['excludeLocations'] ?? [], $state ),
 				'signInRisk'     => (array) ( $c['signInRiskLevels'] ?? [] ),
 				'userRisk'       => (array) ( $c['userRiskLevels'] ?? [] ),
+				'servicePrincipalRisk' => (array) ( $c['servicePrincipalRiskLevels'] ?? [] ),
 				'insiderRisk'    => (string) ( $c['insiderRiskLevels'] ?? '' ),
 				'deviceFilter'   => isset( $c['devices']['deviceFilter'] ) ? ( $c['devices']['deviceFilter']['mode'] . ': ' . $c['devices']['deviceFilter']['rule'] ) : '',
 				'grantOperator'  => (string) ( $g['operator'] ?? '' ),
 				'grantControls'  => $controls,
+				// A custom strength can accept a single factor. The one nobody describes is not counted as MFA, here and in "Ataque e defesa".
+				'requiresMfa'    => in_array( 'mfa', $built_in, true ) || ( $strength && ! in_array( Signals::asked( (array) $g['authenticationStrength'] ), [ 'none', 'unknown' ], true ) ),
 				'sessionControls' => $session,
 			];
 			$rows[] = $row;
@@ -275,8 +305,7 @@ final class Conditional_Access extends Report_Base {
 			$summary['total']++;
 			$summary[ [ 'enabled' => 'enabled', 'disabled' => 'disabled', 'enabledForReportingButNotEnforced' => 'reportOnly' ][ $st ] ?? 'disabled' ]++;
 			if ( 'enabled' === $st ) {
-				// A custom strength can accept a single factor; Microsoft says which ones satisfy MFA.
-				if ( in_array( 'mfa', $built_in, true ) || ( $strength && 'none' !== ( $g['authenticationStrength']['requirementsSatisfied'] ?? 'mfa' ) ) ) {
+				if ( $row['requiresMfa'] ) {
 					$summary['requireMfa']++;
 				}
 				if ( $strength ) {
@@ -285,7 +314,7 @@ final class Conditional_Access extends Report_Base {
 				if ( in_array( 'compliantDevice', $built_in, true ) ) {
 					$summary['requireCompliant']++;
 				}
-				if ( empty( $row['excludeUsers'] ) && empty( $row['excludeGroups'] ) && empty( $row['excludeRoles'] ) && '' === $row['excludeGuests'] ) {
+				if ( empty( $row['excludeUsers'] ) && empty( $row['excludeGroups'] ) && empty( $row['excludeRoles'] ) && '' === $row['excludeGuests'] && empty( $row['excludeWorkloads'] ) ) {
 					$summary['noExclusions']++;
 				}
 			}
@@ -302,6 +331,11 @@ final class Conditional_Access extends Report_Base {
 
 	private function roles( array $ids, array $state ): array {
 		return array_map( fn( $id ) => $state['roles'][ strtolower( $id ) ] ?? $id, $ids );
+	}
+
+	/** Service principals of a policy for workload identities, by name. */
+	private function workloads( array $ids, array $state ): array {
+		return array_map( fn( $id ) => 'serviceprincipalsinmytenant' === strtolower( (string) $id ) ? 'Todas as entidades de serviço do tenant' : ( $state['names'][ strtolower( (string) $id ) ] ?? $id ), $ids );
 	}
 
 	private function apps( array $ids, array $state ): array {
@@ -328,7 +362,9 @@ final class Conditional_Access extends Report_Base {
 			'approvedApplication'          => 'Aplicativo cliente aprovado',
 			'compliantApplication'         => 'App protection policy',
 			'passwordChange'               => 'Troca de senha',
-			'unknownFutureValue'           => 'Desconhecido',
+			'riskRemediation'              => 'Exigir remediação de risco',
+			// What Microsoft sends for a control newer than the list it was asked with.
+			'unknownFutureValue'           => 'Controle não reconhecido',
 		][ $c ] ?? $c;
 	}
 

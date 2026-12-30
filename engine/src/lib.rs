@@ -186,7 +186,8 @@ fn tactics(checks: &[Checked], lang: Lang) -> Value {
             .iter()
             .map(|(tactic, name)| {
                 let (mut exposed, mut covered, mut unknown) = (0usize, 0usize, 0usize);
-                let mut list: Vec<(&str, &str, bool)> = Vec::new();
+                // For each technique: whether a rule that cites it is exposed, and whether one is in place.
+                let mut list: Vec<(&str, &str, bool, bool)> = Vec::new();
                 for c in checks {
                     let here: Vec<_> = c.rule.mitre.iter().filter_map(|id| TECHNIQUES.iter().find(|t| t.id == *id && t.tactic == *tactic)).collect();
                     if here.is_empty() {
@@ -199,14 +200,25 @@ fn tactics(checks: &[Checked], lang: Lang) -> Value {
                         Status::Skip => continue,
                     }
                     for t in here {
-                        let open = c.status == Status::Fail;
-                        match list.iter_mut().find(|(id, _, _)| *id == t.id) {
-                            Some(entry) => entry.2 |= open,
-                            None => list.push((t.id, t.name, open)),
+                        let (open, held) = (c.status == Status::Fail, c.status == Status::Pass);
+                        match list.iter_mut().find(|(id, _, _, _)| *id == t.id) {
+                            Some(entry) => {
+                                entry.2 |= open;
+                                entry.3 |= held;
+                            }
+                            None => list.push((t.id, t.name, open, held)),
                         }
                     }
                 }
-                let list: Vec<Value> = list.into_iter().map(|(id, name, open)| obj(vec![("id", id.into()), ("name", name.into()), ("exposed", open.into())])).collect();
+                // A technique whose rules were all left unanswered is neither exposed nor covered:
+                // it was not evaluated, and the page must not draw it as safe.
+                let list: Vec<Value> = list
+                    .into_iter()
+                    .map(|(id, name, open, held)| {
+                        let status = if open { "exposed" } else if held { "covered" } else { "unknown" };
+                        obj(vec![("id", id.into()), ("name", name.into()), ("exposed", open.into()), ("status", status.into())])
+                    })
+                    .collect();
                 obj(vec![
                     ("id", (*tactic).into()),
                     ("name", name.get(lang).into()),

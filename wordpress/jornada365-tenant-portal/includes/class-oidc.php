@@ -83,6 +83,12 @@ final class Oidc {
 		$error = sanitize_text_field( wp_unslash( $_GET['error'] ?? '' ) );
 		$desc  = sanitize_text_field( wp_unslash( $_GET['error_description'] ?? '' ) );
 
+		// Nothing to finish: Microsoft returns here after "Sair", and so does whoever opens this address by itself.
+		if ( '' === $state && '' === $code && '' === $error ) {
+			wp_safe_redirect( Request::portal_url() );
+			exit;
+		}
+
 		$stored = '' !== $state ? get_transient( 'j365tp_oidc_' . $state ) : false;
 		if ( is_array( $stored ) ) {
 			delete_transient( 'j365tp_oidc_' . $state ); // one-time use, also when Microsoft answers with an error
@@ -226,6 +232,7 @@ final class Oidc {
 				'graph_error'      => 'microsoft_unavailable',
 				'account_missing'  => 'account_missing',
 				'account_disabled' => 'account_disabled',
+				'access_expired'   => 'access_expired',
 			][ $auth['code'] ?? '' ] ?? 'role_missing';
 			Router::render_problem(
 				$problem,
@@ -239,8 +246,7 @@ final class Oidc {
 			);
 		}
 
-		Session::destroy();
-		Session::create( $tenant_id, $oid, $upn, $name, $auth['roles'], Org::lookup( $tenant_id ) );
+		Session::open( $tenant_id, $oid, $upn, $name, $auth['roles'], Org::lookup( $tenant_id ) );
 		Tenant_Repository::touch_login( $tenant_id );
 		delete_transient( Consent::wait_key( $tenant_id ) );
 		Audit::log( 'login_success', $tenant_id, $upn, [ 'roles' => array_column( $auth['roles'], 'name' ), 'consent' => $consent['state'] ] );
@@ -255,8 +261,10 @@ final class Oidc {
 			Audit::log( 'logout', $session['tenant_id'], $session['upn'] );
 		}
 		Session::destroy();
-		$post_logout = rawurlencode( Request::portal_url() );
-		wp_safe_redirect( 'https://login.microsoftonline.com/common/oauth2/v2.0/logout?post_logout_redirect_uri=' . $post_logout );
+		// Microsoft brings the person back only to an address registered in the application they signed in
+		// with. That is the address of the sign-in, which leads to the home when it has nothing to finish.
+		$back = Settings::per_tenant() ? Spa_Auth::redirect_uri() : Request::login_redirect_uri();
+		wp_safe_redirect( 'https://login.microsoftonline.com/common/oauth2/v2.0/logout?post_logout_redirect_uri=' . rawurlencode( $back ) );
 		exit;
 	}
 }

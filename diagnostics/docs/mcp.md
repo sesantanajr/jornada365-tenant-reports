@@ -156,8 +156,10 @@ O endereço continua protegido: sem a senha de aplicativo, o plugin recusa o ped
 | --- | --- |
 | O site não recebeu a senha: o servidor descarta o cabeçalho Authorization | No WordPress, abra **Configurações → Links permanentes** e clique em **Salvar**. Se continuar, peça à hospedagem `CGIPassAuth On` |
 | Usuário ou senha de aplicativo incorretos | Crie uma nova senha na aba **MCP e evidências** |
+| O WordPress não aceitou o usuário ou a senha de aplicativo | Confira `J365_USER` e `J365_APP_PASSWORD` e se o plugin de diagnóstico está ativo: quando ele é desinstalado, a conta do MCP é removida junto. Depois de reinstalar, crie um novo acesso na aba **MCP e evidências** |
 | O plugin não está ativo neste site, ou está desatualizado | Ative ou atualize o plugin de diagnóstico |
 | O site redirecionou para outro endereço | Corrija `J365_SITE_URL`. A senha não foi enviada ao outro endereço |
+| Em `verificar_portal`, uma linha diz "redireciona para" outro endereço | Aquela verificação não foi feita: nada é pedido a outro endereço. Se esse for o endereço certo do site, corrija `J365_SITE_URL` |
 | O certificado não é de uma autoridade que o Node.js reconhece | Em redes que trocam certificados, crie a variável de ambiente `NODE_USE_SYSTEM_CA` com o valor `1` e abra o programa de novo. Requer Node.js 22.19, 24.6 ou superior |
 | Um plugin de segurança desativou a API REST | Libere os endereços que começam com `/wp-json/wp-abilities/` |
 

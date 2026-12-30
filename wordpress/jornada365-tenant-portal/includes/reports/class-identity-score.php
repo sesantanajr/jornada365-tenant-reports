@@ -42,7 +42,7 @@ final class Identity_Score extends Report_Base {
 				];
 			} );
 		} catch ( Graph_Exception $error ) {
-			$this->optional_error( $state, 'Recomendações de identidade indisponíveis', $error );
+			$this->optional_error( $state, 'Recomendações de identidade', $error );
 			$state['recommendations_partial'] = true;
 			$done = true;
 		}

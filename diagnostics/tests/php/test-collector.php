@@ -78,6 +78,26 @@ test( 'a report adds up its steps and its calls', function () {
 	same( [ 'done', 4, 8, 37150, 7, 1, 410, 44, '2.1.0' ], [ $r['outcome'], $r['steps'], $r['pages'], $r['rows'], $r['calls'], $r['failed_calls'], $r['work_ms'], $r['peak_mb'], $r['version'] ] );
 } );
 
+test( 'a report that does not say how many rows it has is not said to have none', function () {
+	clean();
+	// The real portal announces "rows" as null for a report that is not one list, such as the managed apps.
+	foreach ( [ 'managed_apps' => [ RUN, null ], 'groups' => [ 'bbbbbbbbbbbb', 0 ], 'mfa' => [ 'cccccccccccc', '12' ] ] as $report => [ $run, $rows ] ) {
+		Telemetry::emit( 'job_start', [ 'report' => $report, 'run' => $run ] );
+		J365TD\Store::flush(); // the end comes in another request
+		Telemetry::emit( 'job_done', [ 'report' => $report, 'run' => $run, 'rows' => $rows, 'seconds' => 3 ] );
+	}
+	Telemetry::emit( 'job_start', [ 'report' => 'devices', 'run' => 'dddddddddddd' ] );
+	Telemetry::emit( 'job_error', [ 'report' => 'devices', 'run' => 'dddddddddddd', 'kind' => 'access', 'status' => 403, 'code' => 'Forbidden' ] );
+	$expected = [ 'devices' => null, 'groups' => 0, 'managed_apps' => null, 'mfa' => 12 ];
+	$rows     = array_column( runs(), 'rows', 'report' );
+	$largest  = array_column( J365TD\Store::by_report( 7 ), 'max_rows', 'report' );
+	ksort( $rows );
+	ksort( $largest );
+	same( $expected, $rows, 'of each report' );
+	same( $expected, $largest, 'the largest of each type' );
+	same( [ 'done', 'done', 'done', 'error' ], [ runs( 'managed_apps' )[0]['outcome'], runs( 'groups' )[0]['outcome'], runs( 'mfa' )[0]['outcome'], runs( 'devices' )[0]['outcome'] ] );
+} );
+
 test( 'failures of reports, of the browser and of the maintenance', function () {
 	clean();
 	Telemetry::emit( 'job_error', [ 'report' => 'risk', 'run' => RUN, 'kind' => 'license', 'status' => 403, 'code' => 'Authentication_RequestFromNonPremiumTenantOrB2CTenant' ] );
@@ -85,6 +105,7 @@ test( 'failures of reports, of the browser and of the maintenance', function () 
 	Telemetry::emit( 'job_crash', [ 'report' => 'devices', 'run' => 'cccccccccccc', 'reason' => 'memory', 'limit' => '128M' ] );
 	Telemetry::emit( 'client_error', [ 'class' => 'TypeError', 'where' => 'portal.js:120:15', 'view' => 'users' ] );
 	Telemetry::emit( 'maintenance_error', [ 'step' => 'brand', 'class' => 'Error', 'where' => 'class-brand.php:9' ] );
+	Telemetry::emit( 'request_error', [ 'class' => 'J365TP\\Reports\\TypeError', 'where' => 'class-rest-api.php:412' ] );
 	$seen = array_keys( occurrences() );
 	sort( $seen );
 	same( [
@@ -93,6 +114,7 @@ test( 'failures of reports, of the browser and of the maintenance', function () 
 		'job | risk | 403 Authentication_RequestFromNonPremiumTenantOrB2CTenant',
 		'job | usage | TypeError class-usage.php:60',
 		'js | portal.js:120:15 | TypeError',
+		'request | class-rest-api.php:412 | TypeError',
 	], $seen );
 	same( [ 'crash' => 'memory', 'error' => 'TypeError class-usage.php:60' ], array_column( array_filter( runs(), static fn( $r ) => 'risk' !== $r['report'] ), 'code', 'outcome' ) );
 	foreach ( J365TD\Evidence::failures( 7 ) as $f ) {
@@ -100,10 +122,42 @@ test( 'failures of reports, of the browser and of the maintenance', function () 
 	}
 } );
 
+test( 'a report the portal ended is explained by the code of the portal, and nothing promises another attempt', function () {
+	clean();
+	// As the portal announces them: in front of a code of its own, the number is not an answer of Microsoft.
+	$ended = [
+		[ 'health', 'host_limit', 503, 'host_budget', 'hospedagem' ],
+		[ 'defender', 'explained', 429, 'read_retries_exhausted', 'depois de várias tentativas' ],
+		[ 'posture', 'explained', 503, 'read_retries_exhausted', 'depois de várias tentativas' ],
+		[ 'identity', 'temporary', 0, 'network', 'A conexão com a Microsoft falhou' ],
+		[ 'act_sync', 'temporary', 503, 'action_unconfirmed', 'não confirmou o resultado' ],
+		[ 'act_archive', 'authorization', 401, 'action_token_expired', 'autoriza de novo' ],
+		[ 'usage', 'temporary', 502, 'bad_redirect', 'não esperava' ],
+		[ 'app_failures', 'temporary', 502, 'intune_report_schema', 'não esperava' ],
+		[ 'groups', 'temporary', 503, 'UnknownError', 'O relatório foi encerrado' ],
+		[ 'devices', 'temporary', 429, 'TooManyRequests', 'O relatório foi encerrado' ],
+	];
+	foreach ( $ended as $i => [ $report, $kind, $status, $code ] ) {
+		Telemetry::emit( 'job_error', [ 'report' => $report, 'kind' => $kind, 'status' => $status, 'code' => $code, 'run' => sprintf( '%012x', $i + 1 ) ] );
+	}
+	J365TD\Store::flush();
+	$failures = array_column( J365TD\Evidence::failures( 7 ), null, 'name' );
+	same( [], array_values( array_diff( array_column( $ended, 0 ), array_keys( $failures ) ) ), 'every one is a failure of its report' );
+	foreach ( $ended as [ $report, , , $code, $says ] ) {
+		$text = $failures[ $report ]['meaning'] . ' ' . $failures[ $report ]['advice'];
+		ok( str_contains( $text, $says ), $code . ': ' . $text );
+		ok( ! preg_match( '/tenta de novo sozinho|continua sozinho|erro interno/', $text ), $code . ': ' . $text );
+	}
+	same( [ 'Saúde dos serviços', 'Incidentes e alertas', 'Ataque e defesa' ], [ $failures['health']['label'], $failures['defender']['label'], $failures['posture']['label'] ], 'the names the portal gives to its reports' );
+	// A call that Microsoft refused is still tried again by the portal: that advice did not change.
+	ok( str_starts_with( J365TD\Hints::explain( 'graph', 'GET graph /v1.0/users', '503' )[1], 'O portal tenta de novo sozinho.' ) );
+	ok( str_starts_with( J365TD\Hints::explain( 'graph', 'GET graph /v1.0/users', '429 TooManyRequests' )[1], 'O portal espera e continua sozinho.' ) );
+} );
+
 test( 'strange data in an event is dropped', function () {
 	clean();
 	foreach ( [ 'maria.silva@contoso.example', [ 'maria' ], null, new stdClass(), '<b>maria</b>', "identity\nmaria" ] as $bad ) {
-		foreach ( [ 'job_start', 'job_step', 'job_done', 'job_error', 'job_crash', 'client_error', 'maintenance_error', 'unknown' ] as $event ) {
+		foreach ( [ 'job_start', 'job_step', 'job_done', 'job_error', 'job_crash', 'client_error', 'maintenance_error', 'request_error', 'unknown' ] as $event ) {
 			do_action( 'j365tp_event', $event, [ 'report' => $bad, 'run' => is_string( $bad ) ? $bad : 'x', 'code' => $bad, 'class' => $bad, 'where' => $bad, 'view' => $bad, 'reason' => $bad, 'limit' => $bad, 'step' => $bad, 'version' => $bad, 'ms' => $bad ] );
 		}
 	}

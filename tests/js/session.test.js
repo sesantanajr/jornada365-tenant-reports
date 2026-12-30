@@ -51,6 +51,12 @@ test('"Sair" leaves neither the e-mail nor the organization in the browser', asy
   assert.deepEqual([localStorage.getItem('j365.tenants.v1'), sessionStorage.getItem('j365.auth.v1')], [null, null]);
 });
 
+test('the foot of the page says when the session ends, and that it ends before without use', async () => {
+  const foot = async (session) => { const portal = boot(); Object.assign(portal.App.me.session, session); await portal.renderShell(true); return text(portal.root.querySelector('.app-foot')); };
+  assert.match(await foot({ idleMinutes: 60 }), /^Sessão expira em .+ ou após 60 minuto\(s\) sem uso/);
+  assert.doesNotMatch(await foot({}), /sem uso|undefined|NaN/, 'a server that does not say it yet');
+});
+
 test('an error in our scripts is reported once, with its place and without its message', async () => {
   const sent = [];
   const fetch = async (url, init) => { sent.push([String(url).split('/v1/')[1], JSON.parse(init.body)]); return { ok: true, status: 204, headers: new Headers(), async json() { throw new SyntaxError('empty'); } }; };
@@ -58,7 +64,7 @@ test('an error in our scripts is reported once, with its place and without its m
   const { J } = boot({ fetch, config: { telemetry: true } });
   globalThis.J365TP.authenticated = true;
   location.hash = '#licensing';
-  const maria = failure('Cannot read "Maria Silva"', 'portal.js?ver=3.0.0:4448:12');
+  const maria = failure('Cannot read "Maria Silva"', 'portal.js?ver=3.0.1:4448:12');
   assert.equal(J.scriptError(maria), true);
   assert.equal(J.scriptError(maria), true);
   assert.equal(J.scriptError(failure('Failed to fetch', 'core.js:10:5')), false, 'a lost connection is not a mistake');
@@ -102,5 +108,5 @@ test('the overview warns about credentials the portal never creates', async () =
 
 test('a label is translated with or without its colon', () => {
   const { J } = boot({ lang: 'en' });
-  assert.deepEqual(['Locais nomeados', 'Locais nomeados: HTTP 403', 'Usuários em risco indisponíveis: HTTP 403', 'Grupo Contoso: HTTP 403'].map((x) => J.t(x)), ['Named locations', 'Named locations: HTTP 403', 'Risky users unavailable: HTTP 403', 'Grupo Contoso: HTTP 403']);
+  assert.deepEqual(['Locais nomeados', 'Locais nomeados: HTTP 403', 'Usuários em risco: HTTP 403', 'Grupo Contoso: HTTP 403'].map((x) => J.t(x)), ['Named locations', 'Named locations: HTTP 403', 'Risky users: HTTP 403', 'Grupo Contoso: HTTP 403']);
 });

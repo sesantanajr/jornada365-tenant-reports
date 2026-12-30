@@ -150,7 +150,7 @@ test( 'a worker that ends late only saves a finished report', function () {
 	$cases = [
 		'progress' => [ $error( 400 ), 'running' ], // tries again without a field of the paid plan
 		'pause'    => [ $error( 429, [ 'retry-after' => '7' ] ), 'done' ],
-		'token'    => [ $error( 401 ), 'running' ],
+		'token'    => [ http( 401, [ 'error' => [ 'code' => 'InvalidAuthenticationToken', 'message' => 'no' ] ] ), 'running' ], // Microsoft names the token
 		'error'    => [ $error( 404 ), 'done' ],
 	];
 	foreach ( $cases + [ 'report' => [ [ 'value' => users( 0, 3 ) ], 'error' ] ] as $what => [ $answer, $status ] ) {

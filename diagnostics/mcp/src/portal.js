@@ -52,6 +52,10 @@ export function understand(r) {
     rest_disabled: 'Um plugin de segurança desativou a API REST do WordPress.',
   };
   if (reasons[code]) throw new Error(reasons[code]);
+  // WordPress itself refused the credentials: the diagnostics plugin, which answers in its own words, did not run.
+  if (r.status === 401 && ['invalid_username', 'invalid_email', 'incorrect_password', 'application_passwords_disabled_for_user'].includes(code)) {
+    throw new Error(`O WordPress não aceitou o usuário ou a senha de aplicativo (${code}). Confira J365_USER e J365_APP_PASSWORD, e se o plugin Tenant Jornada365 Diagnóstico está ativo: quando ele é desinstalado, a conta do MCP é removida junto. Um acesso novo se cria em ${PAGE}.`);
+  }
   if (code && data?.data?.status === 400) throw new Error(`O site recusou os parâmetros do pedido (${code}).`);
   if (r.status === 503) throw new Error('O site está em manutenção ou sobrecarregado (HTTP 503). Tente de novo em alguns minutos.');
   if (r.status >= 500) throw new Error(`O site teve um erro interno (HTTP ${r.status}). Veja o registro de erros do PHP no painel da hospedagem.`);

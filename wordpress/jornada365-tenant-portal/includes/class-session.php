@@ -20,7 +20,7 @@ final class Session {
 	public const COOKIE        = '__Host-j365s';
 	public const LEGACY_COOKIE = 'j365tp_session';
 	public const ROLE_RECHECK  = 900;  // seconds — Zero Trust: directory roles are re-verified every 15 minutes
-	public const ROLE_GRACE    = 1800; // if Graph can't confirm the roles for 30 minutes, the session ends (fail closed)
+	public const ROLE_GRACE    = 1800; // if Graph can't confirm the roles for 30 minutes, no call is served until it does (fail closed)
 
 	private static ?array $current = null;
 	private static bool $resolved  = false;
@@ -54,10 +54,65 @@ final class Session {
 		self::$resolved = true;
 	}
 
+	/**
+	 * The session of a sign-in that has just been verified.
+	 *
+	 * When this browser already holds a valid session of the same account in the same tenant, that
+	 * session goes on: its id (and with it the CSRF token and the jobs of the pages already open) and
+	 * its data key stay, and what the sign-in proved (name, roles, the moment) is written over it.
+	 * Anybody else, or nobody, gets a new session.
+	 */
+	public static function open( string $tenant_id, string $user_oid, string $upn, string $display_name, array $roles, array $org = [] ): void {
+		$kept = self::current() ? self::read() : null;
+		if ( ! $kept || strtolower( $tenant_id ) !== (string) $kept['tid'] || '' === $user_oid || ! hash_equals( (string) $kept['oid'], $user_oid ) ) {
+			self::destroy();
+			self::create( $tenant_id, $user_oid, $upn, $display_name, $roles, $org );
+			return;
+		}
+		$now     = time();
+		$ttl     = max( 1, (int) Settings::get( 'session_ttl_hours', 8 ) ) * HOUR_IN_SECONDS;
+		$payload = [
+			'upn'   => mb_substr( $upn, 0, 200 ),
+			'name'  => mb_substr( $display_name, 0, 120 ),
+			'roles' => self::compact_roles( $roles ),
+			'org'   => [ 'name' => mb_substr( (string) ( $org['name'] ?? '' ), 0, 120 ), 'domain' => mb_substr( (string) ( $org['domain'] ?? '' ), 0, 120 ) ],
+			'iat'   => $now,
+			'exp'   => $now + $ttl,
+			'seen'  => $now,
+			'rc'    => $now,
+			'rn'    => $now + self::ROLE_RECHECK,
+		] + $kept;
+		self::write( $payload );
+		$tenant                  = self::$current['tenant'] ?? null;
+		self::$current           = self::view( $payload );
+		self::$current['tenant'] = $tenant;
+	}
+
+	/**
+	 * The same value for every session of one account in one tenant, and nothing that tells which:
+	 * a page compares it with its own before it adopts the CSRF token of the session the browser has now.
+	 */
+	public static function person_key(): string {
+		$s = self::current();
+		return $s ? substr( hash_hmac( 'sha256', 'j365tp-person|' . $s['tenant_id'] . '|' . $s['user_oid'], Crypto::subkey( 'csrf' ) ), 0, 32 ) : '';
+	}
+
+	/** What the "Sair" link of this session carries: an address that somebody else wrote does not end it. */
+	public static function logout_key(): string {
+		$s = self::current();
+		return $s ? substr( hash_hmac( 'sha256', 'j365tp-logout|' . $s['sid'], Crypto::subkey( 'csrf' ) ), 0, 43 ) : '';
+	}
+
 	private static function compact_roles( array $roles ): array {
-		// Keep the cookie small (≤ 8 roles) without ever dropping a role that grants access or changes.
-		$key   = array_flip( array_merge( Rest_Api::MANAGE_ACCESS_ROLES, Rest_Api::MANAGE_APPS_ROLES, Settings::allowed_roles(), ...array_values( Action_Auth::CAP_ROLES ) ) );
-		$rank  = fn( $r ) => isset( $key[ strtolower( (string) ( $r['id'] ?? '' ) ) ] ) ? 0 : 1;
+		// Keep the cookie small (≤ 8 roles) and, when someone holds more, keep first the roles that decide
+		// who manages the access, then the ones that unlock a function, then the ones that only let in.
+		$first = array_flip( Rest_Api::MANAGE_ACCESS_ROLES );
+		$key   = array_flip( array_merge( Rest_Api::MANAGE_APPS_ROLES, Rest_Api::MANAGE_BRAND_ROLES, array_keys( Settings::CONNECT_ROLES ), ...array_values( Action_Auth::CAP_ROLES ) ) );
+		$entry = array_flip( Settings::allowed_roles() );
+		$rank  = static function ( $r ) use ( $first, $key, $entry ): int {
+			$id = strtolower( (string) ( $r['id'] ?? '' ) );
+			return isset( $first[ $id ] ) ? 0 : ( isset( $key[ $id ] ) ? 1 : ( isset( $entry[ $id ] ) ? 2 : 3 ) );
+		};
 		usort( $roles, fn( $a, $b ) => $rank( $a ) <=> $rank( $b ) );
 		$out = [];
 		foreach ( array_slice( $roles, 0, 8 ) as $r ) {
@@ -103,6 +158,11 @@ final class Session {
 		return $data;
 	}
 
+	/** Minutes without any request after which the session ends, whatever its own limit is. */
+	public static function idle_minutes(): int {
+		return max( 5, (int) Settings::get( 'session_idle_minutes', 60 ) );
+	}
+
 	/**
 	 * Current session view, or null. Enforces absolute expiry, idle timeout, browser binding
 	 * and the operator's tenant status (revocation takes effect on the next request).
@@ -118,7 +178,7 @@ final class Session {
 			return null;
 		}
 		$now  = time();
-		$idle = max( 5, (int) Settings::get( 'session_idle_minutes', 60 ) ) * MINUTE_IN_SECONDS;
+		$idle = self::idle_minutes() * MINUTE_IN_SECONDS;
 		if ( (int) $data['exp'] < $now || ( $now - (int) $data['seen'] ) > $idle || ! hash_equals( (string) $data['ua'], self::ua_hash() ) ) {
 			self::destroy();
 			return null;

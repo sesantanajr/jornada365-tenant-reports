@@ -26,7 +26,9 @@ Anote antes: **qual tela, que horas e o que apareceu**. Com isso, qualquer rotei
 
 ## Um número parece errado
 
-O diagnóstico não guarda o conteúdo dos relatórios, então não aponta números errados. Abra uma [issue no repositório do portal](https://github.com/sesantanajr/jornada365-tenant-reports/issues) com a tela, o número esperado e de onde ele vem. Não envie nomes nem capturas do tenant.
+Comece no portal, em **Geral → Verificação dos relatórios**: ela mostra se a Microsoft deixou de entregar uma parte e por quê. Veja [Verificação dos relatórios](Verificacao-dos-relatorios).
+
+Se o relatório veio completo e o número continua estranho, o diagnóstico não ajuda: ele não guarda o conteúdo dos relatórios. Abra uma [issue no repositório do portal](https://github.com/sesantanajr/jornada365-tenant-reports/issues) com a tela, o número esperado e de onde ele vem. Não envie nomes nem capturas do tenant.
 
 ## Depois de corrigir
 

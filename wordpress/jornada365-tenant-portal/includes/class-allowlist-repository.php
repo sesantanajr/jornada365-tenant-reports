@@ -29,13 +29,13 @@ final class Allowlist_Repository {
 		if ( ! isset( $platforms[ $platform ] ) ) {
 			throw new \InvalidArgumentException( 'Plataforma não reconhecida para esta regra.' );
 		}
-		$match_type = $data['match_type'] ?? 'exact';
+		$match_type = in_array( $data['match_type'] ?? '', self::MATCH_TYPES, true ) ? $data['match_type'] : 'exact';
 		$row = [
 			'tenant_id'  => strtolower( $tenant_id ),
-			'app_name'   => mb_substr( sanitize_text_field( $data['app_name'] ?? '' ), 0, 255 ),
-			'publisher'  => mb_substr( sanitize_text_field( $data['publisher'] ?? '' ), 0, 255 ),
+			'app_name'   => 'regex' === $match_type ? self::expression( $data['app_name'] ?? '' ) : self::stored( $data['app_name'] ?? '' ),
+			'publisher'  => self::stored( $data['publisher'] ?? '' ),
 			'platform'   => $platforms[ $platform ],
-			'match_type' => in_array( $match_type, self::MATCH_TYPES, true ) ? $match_type : 'exact',
+			'match_type' => $match_type,
 			'notes'      => mb_substr( sanitize_text_field( $data['notes'] ?? '' ), 0, 500 ),
 			'created_by' => Privacy::uid( $actor ), // pseudonym only
 			'created_at' => gmdate( 'Y-m-d H:i:s' ),
@@ -47,6 +47,17 @@ final class Allowlist_Repository {
 			throw new \InvalidArgumentException( 'Expressão regular inválida.' );
 		}
 		$table = Installer::table( 'app_allowlist' );
+		// Asking again for a rule that exists (a second click, two administrators) keeps the one rule:
+		// a copy approves nothing more and only takes the tenant closer to the limit.
+		$found = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$table} WHERE tenant_id = %s AND app_name = %s AND publisher = %s AND platform = %s AND match_type = %s ORDER BY id ASC", $row['tenant_id'], $row['app_name'], $row['publisher'], $row['platform'], $row['match_type'] ), ARRAY_A ) ?: [];
+		foreach ( $found as $same ) {
+			// The database compares as its collation says ("Café" is "Cafe" there) and match() does not:
+			// only the very same text is the same rule.
+			if ( $same['app_name'] === $row['app_name'] && $same['publisher'] === $row['publisher'] ) {
+				$same['id'] = (int) $same['id'];
+				return $same;
+			}
+		}
 		if ( (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$table} WHERE tenant_id = %s", $row['tenant_id'] ) ) >= self::MAX_RULES ) {
 			throw new \InvalidArgumentException( 'Este tenant chegou ao limite de 500 regras. Remova regras antigas para criar outras.' );
 		}
@@ -55,7 +66,6 @@ final class Allowlist_Repository {
 		}
 		$row['id'] = (int) $wpdb->insert_id;
 		Audit::log( 'allowlist_add', $tenant_id, $actor, $row );
-		Report_Cache::invalidate( $tenant_id, 'apps' );
 		return $row;
 	}
 
@@ -64,22 +74,45 @@ final class Allowlist_Repository {
 		$deleted = $wpdb->delete( Installer::table( 'app_allowlist' ), [ 'id' => $id, 'tenant_id' => strtolower( $tenant_id ) ] );
 		if ( $deleted ) {
 			Audit::log( 'allowlist_remove', $tenant_id, $actor, [ 'id' => $id ] );
-			Report_Cache::invalidate( $tenant_id, 'apps' );
 		}
 		return (bool) $deleted;
 	}
 
-	/** The match limit stops expressions such as (a+)+$ from holding the server for seconds per app. */
+	/**
+	 * A name as a rule keeps it. What the inventory reports goes through the same steps before it is
+	 * compared: Microsoft sends names with two spaces in a row, and a rule made from such a name would
+	 * never be equal to it again.
+	 */
+	private static function stored( $value ): string {
+		return mb_substr( sanitize_text_field( $value ), 0, 255 );
+	}
+
+	/**
+	 * An expression as it was written: the cleaning of WordPress takes "(?<name>" for an HTML tag. Only
+	 * control characters are left out, and pattern() counts on that.
+	 */
+	private static function expression( $value ): string {
+		return is_string( $value ) ? trim( (string) preg_replace( '/[\x00-\x1F\x7F]+/u', '', $value ) ) : '';
+	}
+
+	/**
+	 * The match limit stops expressions such as (a+)+$ from holding the server for seconds per app. The
+	 * delimiter is a character no expression has, so that a "/" in the rule needs no treatment.
+	 */
 	private static function pattern( string $rule ): string {
-		return '/(*LIMIT_MATCH=20000)' . str_replace( '/', '\/', $rule ) . '/iu';
+		return "\x01(*LIMIT_MATCH=20000)" . $rule . "\x01iu";
 	}
 
 	/**
 	 * @return string|null matching rule description, or null when not approved.
 	 */
 	public static function match( array $rules, string $name, string $publisher, string $platform ): ?string {
-		$n = mb_strtolower( trim( $name ) );
-		$p = mb_strtolower( trim( $publisher ) );
+		if ( ! $rules ) {
+			return null;
+		}
+		$name = self::stored( $name );
+		$n    = mb_strtolower( $name );
+		$p    = mb_strtolower( self::stored( $publisher ) );
 		foreach ( $rules as $rule ) {
 			if ( 'any' !== $rule['platform'] && strcasecmp( $rule['platform'], $platform ) !== 0 ) {
 				continue;

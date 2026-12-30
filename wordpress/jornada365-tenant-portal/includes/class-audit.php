@@ -14,8 +14,26 @@ if ( ! defined( 'ABSPATH' ) ) {
  */
 final class Audit {
 
+	/**
+	 * Rows without a tenant and without an actor come from the public pages, where anyone can cause
+	 * them. Those pages limit each address; this is the limit of the whole site, for one hour.
+	 */
+	public const ANONYMOUS_PER_HOUR = 300;
+
 	public static function log( string $action, string $tenant_id = '', string $actor = '', array $details = [] ): void {
 		global $wpdb;
+		if ( '' === $tenant_id && '' === $actor ) {
+			// From many addresses these rows would grow without end. Past the limit one row says that the
+			// log is incomplete, and nothing else of the kind is written until the hour has room again.
+			$recent = $wpdb->get_row( $wpdb->prepare( 'SELECT COUNT(*) AS n, SUM(CASE WHEN action = %s THEN 1 ELSE 0 END) AS told FROM ' . Installer::table( 'audit' ) . " WHERE tenant_id = '' AND actor = '' AND ts >= %s", 'audit_ceiling', gmdate( 'Y-m-d H:i:s', time() - HOUR_IN_SECONDS ) ), ARRAY_A );
+			if ( (int) ( $recent['n'] ?? 0 ) >= self::ANONYMOUS_PER_HOUR ) {
+				if ( (int) ( $recent['told'] ?? 0 ) > 0 ) {
+					return;
+				}
+				$action  = 'audit_ceiling';
+				$details = [ 'limit' => self::ANONYMOUS_PER_HOUR ];
+			}
+		}
 		$details = Privacy::scrub( $details );
 		$wpdb->insert(
 			Installer::table( 'audit' ),

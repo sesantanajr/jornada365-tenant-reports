@@ -11,7 +11,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  * Dictionaries are keyed by the Portuguese text (languages/{es,en}.json), shared by the PHP
  * pages and the front-end (the active dictionary is handed to the browser). Keys may contain
  * typed placeholders: {n} matches numbers/dates/counters, {s} matches any text. Keys that end
- * with ':' also translate as a prefix ("Intune indisponível: <detalhe da Microsoft>").
+ * with ':' also translate as a prefix ("Secure Score indisponível: <detalhe da Microsoft>").
  */
 final class I18n {
 
@@ -41,6 +41,11 @@ final class I18n {
 			return self::$current = $c;
 		}
 		return self::$current = self::from_accept( (string) ( $_SERVER['HTTP_ACCEPT_LANGUAGE'] ?? '' ) );
+	}
+
+	/** The language of the site itself: for a text inside a page every visitor gets the same copy of. */
+	public static function of_site(): string {
+		return self::normalize( (string) get_locale() ) ?: 'en';
 	}
 
 	public static function set( string $lang ): void {

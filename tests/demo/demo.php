@@ -54,6 +54,26 @@ add_action( 'template_redirect', static function (): void {
 	$scenario = (string) ( $_GET['scenario'] ?? 'complete' );
 	update_option( 'j365demo_scenario', in_array( $scenario, [ 'basic', 'empty' ], true ) ? $scenario : 'complete', false );
 	J365TP\Tenant_Repository::register_app( TENANT, APP_ID, guid( 'portal app' ), DEMO_UPN, 'auto' );
+	// People the fictional organization let in without a directory role, each with its own profile.
+	$tenant = J365TP\Tenant_Repository::get( TENANT ) ?? [];
+	if ( ! J365TP\Access::uids( $tenant ) ) {
+		foreach ( [
+			[ 'marta.novak@northwind.example', false, DEMO_UPN, [ 'areas' => [ 'overview', 'identity', 'directory' ], 'audit' => true ] ],
+			[ 'hugo.lima@northwind.example', false, 'outro.admin@northwind.example', [ 'areas' => [ 'overview', 'devices' ], 'actions' => true, 'until' => gmdate( 'Y-m-d', time() + 90 * DAY_IN_SECONDS ) ] ],
+			[ 'auditoria@fabrikam.example', true, DEMO_UPN, [ 'areas' => [ 'security', 'licensing' ], 'until' => gmdate( 'Y-m-d', time() + 14 * DAY_IN_SECONDS ) ] ],
+		] as [ $upn, $guest, $by, $profile ] ) {
+			$list   = J365TP\Access::change( $tenant, [ 'add' => [ [ 'oid' => guid( $upn ), 'upn' => $upn, 'guest' => $guest ] ], 'profile' => $profile, 'by' => $by ] );
+			J365TP\Tenant_Repository::update_settings( TENANT, [ 'extra_users' => $list['extra_users'], 'extra_access' => $list['extra_access'] ] );
+			$tenant = J365TP\Tenant_Repository::get( TENANT ) ?? [];
+		}
+	}
+	// The unit prices the fictional organization typed in "Preços e classificação": round numbers of its own, not a
+	// price list. Only the complete organization has them, so the other two show the screen before any price.
+	J365TP\Tenant_Repository::update_settings( TENANT, [ 'licensing' => 'complete' === $scenario ? [ 'currency' => 'BRL', 'prices' => [
+		'05e9a617-0261-4cee-bb44-138d3ef5d965' => 200.0, // Microsoft 365 E3
+		'4b9405b0-7788-4568-add1-99614e613b69' => 25.0,  // Exchange Online (Plan 1)
+		'e612d426-6bc3-4181-9658-91aa906b0ac0' => 150.0, // Dataverse database capacity, a product of the organization
+	], 'classes' => [] ] : [] ] );
 	J365TP\Session::create( TENANT, OID, DEMO_UPN, DEMO_NAME, [ [ 'id' => '62e90394-69f5-4237-9190-012177145e10', 'name' => 'Global Administrator' ] ], [ 'name' => 'Northwind Traders', 'domain' => 'northwind.example' ] );
 	$granted = J365TP\Settings::graph_scopes();
 	if ( ! empty( $_GET['upgrade'] ) ) {

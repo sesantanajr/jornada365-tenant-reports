@@ -28,6 +28,33 @@
   }
   compile();
 
+  /** The dictionary in an answer: an object of texts, or an error. */
+  async function dictionaryOf(res) {
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const dict = await res.json();
+    if (!dict || typeof dict !== 'object' || Array.isArray(dict)) throw new Error('invalid dictionary');
+    return dict;
+  }
+  /* The texts of the page's language. Portuguese needs none (the keys are the texts) and a page may
+     bring its dictionary inside (CFG.i18n). A page sent without it reads the versioned file of its
+     language once, and the browser keeps it. Whoever draws a first screen waits with whenReady(): a
+     text drawn before the dictionary arrived would stay in Portuguese. */
+  let ready = true; // or the promise of the dictionary on its way
+  if (!CFG.i18n && CFG.dictUrl && (CFG.lang || 'pt-BR') !== 'pt-BR') {
+    ready = withDeadline(15000, null, (signal) => fetch(CFG.dictUrl, { credentials: 'same-origin', signal }).then(dictionaryOf), new Error('timeout'))
+      .then((dict) => { DICT = dict; compile(); }, () => {
+        // Without its dictionary the page is in Portuguese and says so; the next visit asks for the file again.
+        CFG.lang = 'pt-BR'; CFG.intl = 'pt-BR'; INTL = 'pt-BR';
+        document.documentElement.lang = 'pt-BR';
+      })
+      .then(() => { ready = true; });
+  }
+  /** Calls fn when the texts of the page's language are in memory: at once when they already are. */
+  function whenReady(fn) {
+    if (ready === true) fn();
+    else ready.then(fn);
+  }
+
   const has = (key) => Object.prototype.hasOwnProperty.call(DICT, key);
   /** A label is the same text with or without its colon. */
   const label = (s) => (s.endsWith(':')
@@ -160,21 +187,37 @@
       try {
         let dict = {};
         if (code !== 'pt-BR') {
-          const r = await fetch((CFG.langBase || '') + code + '.json?ver=' + encodeURIComponent(CFG.assetVersion || CFG.version || ''), { credentials: 'same-origin', cache: 'force-cache' });
-          if (!r.ok) throw new Error('HTTP ' + r.status);
-          dict = await r.json();
-          if (!dict || typeof dict !== 'object' || Array.isArray(dict)) throw new Error('invalid dictionary');
+          dict = await dictionaryOf(await fetch((CFG.langBase || '') + code + '.json?ver=' + encodeURIComponent(CFG.assetVersion || CFG.version || ''), { credentials: 'same-origin', cache: 'force-cache' }));
         }
         DICT = dict; compile();
         CFG.lang = code; CFG.intl = LANG_META[code][0]; INTL = CFG.intl;
         // A later sign-in (expired session) must keep the language chosen here.
         if (CFG.loginUrl) { try { const lu = new URL(CFG.loginUrl, location.href); if (lu.searchParams.has('lang')) { lu.searchParams.set('lang', code); CFG.loginUrl = lu.toString(); } } catch (e) { /* ignore */ } }
         document.documentElement.lang = LANG_META[code][1];
+        pageTitle();
         window.J365Relang(code);
         return;
       } catch (e) { /* fall through to a full reload */ }
     }
     location.reload();
+  }
+
+  /* The title of the tab follows the screen, in the language of the page. */
+  const TAGLINE = 'Raio-X do seu tenant Microsoft 365';
+  let screenShown = '', orgShown = '';
+  /**
+   * pageTitle('Dispositivos') names a screen, and pageTitle('Dispositivos', 'Contoso') the organization
+   * it is of: two tenants open side by side are told apart. pageTitle('') is the home, and pageTitle()
+   * repeats the last one. The name of the organization is said as it came, never translated.
+   */
+  function pageTitle(screen, org = '') {
+    if (screen !== undefined) {
+      screenShown = String(screen ?? '');
+      orgShown = screenShown ? String(org ?? '') : '';
+    }
+    const base = CFG.brand || CFG.appName || 'Tenant Jornada365';
+    const title = screenShown ? [t(screenShown), orgShown, base].filter(Boolean).join(' · ') : `${base} · ${t(TAGLINE)}`;
+    if (document.title !== title) document.title = title;
   }
 
   const ICON_THEME = {
@@ -210,12 +253,13 @@
   const MS_LOGO = '<svg viewBox="0 0 21 21" aria-hidden="true"><rect x="1" y="1" width="9" height="9" fill="#f25022"/><rect x="11" y="1" width="9" height="9" fill="#7fba00"/><rect x="1" y="11" width="9" height="9" fill="#00a4ef"/><rect x="11" y="11" width="9" height="9" fill="#ffb900"/></svg>';
   const CLOUD_PATH = 'M31 76h63c13.3 0 24-10.4 24-23.4 0-12.2-9.6-22.2-21.8-23.3C93.4 15.8 81.1 6 66.5 6 51.6 6 39.1 16.4 36 30.3c-.8-.1-1.6-.1-2.4-.1C19.5 30.2 8 41 8 53.6 8 66.3 18.5 76 31 76z';
   const cloudSvg = (id = 'jc' + Math.random().toString(36).slice(2, 7)) => `<svg viewBox="0 0 126 84" aria-hidden="true"><defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#50d8f8"/><stop offset=".55" stop-color="#00b0ff"/><stop offset="1" stop-color="#0068b8"/></linearGradient></defs><path d="${CLOUD_PATH}" fill="none" stroke="url(#${id})" stroke-width="6" stroke-linejoin="round"/></svg>`;
-  /** Jornada 365 logo with light/dark variants (no plate). */
+  /** The logo the operator configured, with light/dark variants. Without one, the name given to the portal or the mark of Jornada 365. */
   function logo(cls = '') {
     const L = CFG.logo || {};
+    if (!L.light && CFG.brand && CFG.brand !== CFG.appName) return h('b', { class: 'brand-name ' + cls }, raw(CFG.brand));
     if (!L.light) return h('span', { class: 'logo logo-fallback ' + cls }, svg(cloudSvg()), h('b', null, raw('JORNADA')), h('em', null, raw('365')));
     return h('span', { class: 'logo ' + cls },
-      h('img', { class: 'logo-light', src: L.light, alt: 'Jornada 365', decoding: 'async' }),
+      h('img', { class: 'logo-light', src: L.light, alt: CFG.brand || 'Jornada 365', decoding: 'async' }),
       h('img', { class: 'logo-dark', src: L.dark || L.light, alt: '', 'aria-hidden': 'true', decoding: 'async' }));
   }
 
@@ -264,7 +308,44 @@
     return withDeadline(opts.timeout, opts.signal, (signal) => requestApi(path, opts, signal), error);
   }
 
-  async function requestApi(path, opts, signal, renewed = false) {
+  /**
+   * Which session this browser has now, when the portal refused the token this page holds. Another tab
+   * may have signed in again: the page takes the token of that session only when it belongs to the
+   * person the page was drawn for. The calls refused together share one question.
+   *   'same' (token taken) | 'other' (somebody else's session) | 'none' (nobody is signed in) | 'unknown'
+   */
+  let asking = null;
+  function sessionNow() {
+    if (!asking) {
+      const late = new Error('timeout');
+      asking = withDeadline(20000, null, (signal) => fetch(CFG.restUrl + 'auth/state', {
+        method: 'POST', credentials: 'same-origin', signal,
+        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+        body: '{}',
+      }).then((res) => res.json()), late).then((now) => {
+        if (!now || typeof now !== 'object') return 'unknown';
+        if (now.ok === true) {
+          if (!now.nonce || !now.person) return 'unknown';
+          if (!CFG.person || now.person !== CFG.person) return 'other';
+          CFG.nonce = String(now.nonce);
+          if (now.logoutUrl) CFG.logoutUrl = String(now.logoutUrl);
+          return 'same';
+        }
+        return now.code === 'signed_out' ? 'none' : 'unknown';
+      }).catch(() => 'unknown').finally(() => { asking = null; });
+    }
+    return asking;
+  }
+
+  /** The wait a failed answer asks for, in seconds: the Retry-After header, or the number the portal puts in the answer. */
+  function waitAsked(res, data) {
+    const asked = String(res.headers.get('Retry-After') || data?.data?.retry_after || '');
+    if (!asked) return 0;
+    const seconds = /^\d+$/.test(asked) ? Number(asked) : Math.ceil((Date.parse(asked) - Date.now()) / 1000);
+    return Number.isFinite(seconds) && seconds > 0 ? seconds : 0;
+  }
+
+  async function requestApi(path, opts, signal, renewed = false, asked = false) {
     signal?.throwIfAborted();
     const headers = { 'Content-Type': 'application/json', 'X-J365-Nonce': CFG.nonce || '', 'X-Requested-With': 'XMLHttpRequest', 'X-J365-Lang': CFG.lang || 'pt-BR' };
     if (opts.reportOnly) headers['X-J365-Report-Only'] = '1';
@@ -294,7 +375,7 @@
       headers,
       signal,
       body: opts.body ? JSON.stringify(opts.body) : undefined,
-    });
+    }).catch((e) => { throw unreachable(e); });
     let data = null;
     try { data = await res.json(); } catch (e) { /* non-JSON */ }
     signal?.throwIfAborted();
@@ -302,32 +383,67 @@
     if (res.status === 401 && opts.passive) throw Object.assign(new Error('unauthenticated'), { status: 401 });
     if (res.status === 401 && data && data.code === 'j365_token' && tokens) {
       if (!renewed) {
-        try { await A.token('graph', true); return requestApi(path, opts, signal, true); }
+        try { await A.token('graph', true); return requestApi(path, opts, signal, true, asked); }
         catch (e) { if (!e.reauth) throw e; }
       }
       signal?.throwIfAborted();
       A.resume();
       throw new Error('reauth');
     }
-    if (res.status === 401 && !opts.wp) { document.dispatchEvent(new CustomEvent('j365:unauth')); throw new Error('unauthenticated'); }
+    if (res.status === 401 && !opts.wp) { document.dispatchEvent(new CustomEvent('j365:unauth', { detail: { message: (data && data.message) || '' } })); throw new Error('unauthenticated'); }
+    // The token of this page belongs to a session the browser no longer has. With the token of the
+    // session it has now, the call is repeated once; a session of somebody else, or none, ends the page.
+    if (res.status === 403 && data && data.code === 'j365_csrf' && !asked && !opts.anon && CFG.authenticated) {
+      const now = await sessionNow();
+      signal?.throwIfAborted();
+      if (now === 'same') return requestApi(path, opts, signal, renewed, true);
+      if (now === 'none' || now === 'other') {
+        if (opts.passive) throw Object.assign(new Error('unauthenticated'), { status: 401 });
+        document.dispatchEvent(new CustomEvent('j365:unauth', { detail: { message: now === 'other' ? ENDED.other : ENDED.expired } }));
+        throw new Error('unauthenticated');
+      }
+    }
     if (res.ok && (!data || typeof data !== 'object')) {
       throw Object.assign(new Error(t('O servidor devolveu uma resposta inválida.')), { status: 502 });
     }
     if (!res.ok || (data && data.ok === false)) {
       const err = new Error(t((data && data.message) || `Erro HTTP ${res.status}`));
       err.data = data; err.status = res.status;
-      const retry = res.headers.get('Retry-After');
-      if (retry) {
-        const seconds = /^\d+$/.test(retry) ? Number(retry) : Math.ceil((Date.parse(retry) - Date.now()) / 1000);
-        if (Number.isFinite(seconds) && seconds > 0) err.retryAfter = seconds;
-      }
+      const wait = waitAsked(res, data);
+      if (wait) err.retryAfter = wait;
       throw err;
     }
     return data;
   }
+
+  /**
+   * Why a session ended, as the sign-in screen may say it. The texts are these and no other: what the
+   * portal answers is matched against them (notice()), and anything else becomes the last one.
+   */
+  const ENDED = {
+    expired: 'Sua sessão expirou. Entre novamente.',
+    session: 'Sessão expirada. Entre novamente.',
+    revoked: 'Suas sessões foram revogadas no Entra ID. Entre novamente.',
+    role: 'Sua conta ou função de diretório não permite mais o acesso. Entre novamente.',
+    access: 'O acesso adicional da sua conta a este portal terminou. Peça a um Global Administrator ou Privileged Role Administrator para renová-lo.',
+    refused: 'O Microsoft Graph recusou a leitura da sua conta e das suas funções. Entre novamente.',
+    renewal: 'Sua autorização da Microsoft expirou. Entre novamente.',
+    left: 'Você saiu do portal em outra aba deste navegador.',
+    other: 'Outra conta entrou no portal neste navegador. Entre novamente para continuar.',
+    over: 'Sua sessão terminou. Entre novamente.',
+  };
+  /** The fixed text for a code of ENDED, or for one of its texts in Portuguese or in the language of the page. */
+  function notice(given) {
+    const text = String(given ?? '').trim();
+    if (!text) return '';
+    if (Object.prototype.hasOwnProperty.call(ENDED, text)) return t(ENDED[text]);
+    for (const known of Object.values(ENDED)) if (text === known || text === t(known)) return t(known);
+    return t(ENDED.over);
+  }
+
   /* ------------------------------------------------------------ script errors */
   /** A request that did not leave the browser or lost its connection (each browser has its own text). */
-  const connectionLost = (e) => e instanceof TypeError && /fetch|network|load failed/i.test(e.message);
+  const connectionLost = (e) => !!e?.lost || (e instanceof TypeError && /fetch|network|load failed/i.test(e.message));
   const reportedErrors = new Set();
   /**
    * Is this a mistake in our scripts? When the site collects script errors, the portal is told the type of
@@ -335,7 +451,7 @@
    */
   function scriptError(error) {
     if (!/^(Type|Reference|Range|Syntax)Error$/.test(error?.name || '') || connectionLost(error)) return false;
-    const [, file, line, column] = String(error.stack || '').match(/\b(core|auth|landing|portal|security|xlsx)\.js[^\s:)]*:(\d+):(\d+)/) || [];
+    const [, file, line, column] = String(error.stack || '').match(/\b(core|auth|landing|portal|xlsx|overview|identity|devices|directory|licensing|scores|workloads|security|admin|selfcheck)\.js[^\s:)]*:(\d+):(\d+)/) || [];
     const where = file ? `${file}.js:${line}:${column}` : '';
     if (where && CFG.telemetry && CFG.authenticated && reportedErrors.size < 10 && !reportedErrors.has(where)) {
       reportedErrors.add(where);
@@ -346,76 +462,109 @@
   window.addEventListener('error', (e) => scriptError(e.error));
   window.addEventListener('unhandledrejection', (e) => scriptError(e.reason));
 
+  /** A request that did not reach the portal, in words of the page instead of the browser's. */
+  const unreachable = (e) => (connectionLost(e) ? Object.assign(new Error(t('Não foi possível falar com o portal. Tente novamente.')), { lost: true }) : e);
+
   /** WordPress-authenticated calls (portal operator only). */
   const wpApi = (path, body) => fetch(CFG.restUrl + path, {
     method: 'POST', credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json', 'X-WP-Nonce': (CFG.setup && CFG.setup.nonce) || '' },
     body: JSON.stringify(body || {}),
-  }).then(async (res) => {
+  }).catch((e) => { throw unreachable(e); }).then(async (res) => {
     let data = null; try { data = await res.json(); } catch (e) { /* */ }
     if (!res.ok || !data || data.ok === false) { const err = new Error(t((data && data.message) || `Erro HTTP ${res.status}`)); err.data = data; err.status = res.status; throw err; }
     return data;
   });
 
+  /** Copies, and says on the button whether the browser did it. Resolves to true when it did. */
   async function copyText(text, btn) {
+    let copied = true;
     try { await navigator.clipboard.writeText(text); } catch (e) {
-      const ta = h('textarea', { style: 'position:fixed;opacity:0' }); ta.value = text; document.body.append(ta); ta.select(); document.execCommand('copy'); ta.remove();
+      const ta = h('textarea', { style: 'position:fixed;opacity:0' }); ta.value = text; document.body.append(ta); ta.select();
+      try { copied = document.execCommand('copy') !== false; } catch (refused) { copied = false; }
+      ta.remove();
     }
-    if (!btn || btn.classList.contains('copied')) return;
+    if (!btn || btn.hasAttribute('data-said')) return copied;
     const face = [...btn.childNodes]; // icon and label come back after the notice
-    btn.replaceChildren(t('Copiado ✓'));
-    btn.classList.add('copied');
-    setTimeout(() => { btn.replaceChildren(...face); btn.classList.remove('copied'); }, 1800);
+    btn.setAttribute('data-said', '');
+    btn.replaceChildren(t(copied ? 'Copiado ✓' : 'Não foi possível copiar'));
+    if (copied) btn.classList.add('copied');
+    setTimeout(() => { btn.replaceChildren(...face); btn.classList.remove('copied'); btn.removeAttribute('data-said'); }, copied ? 1800 : 3200);
+    return copied;
   }
 
-  /* ------------------------------------------------------------ motion */
-  let io = null;
-  function reveal(scope = document) {
-    const els = scope.querySelectorAll('[data-reveal]:not(.in)');
-    if (RM || !('IntersectionObserver' in window)) { els.forEach((e) => e.classList.add('in')); return; }
-    if (!io) io = new IntersectionObserver((entries) => entries.forEach((en) => { if (en.isIntersecting) { en.target.classList.add('in'); io.unobserve(en.target); } }), { rootMargin: '0px 0px -8% 0px', threshold: 0.08 });
-    els.forEach((e) => io.observe(e));
-  }
-  /** Cursor-following light on cards (CSS vars --mx/--my). */
-  function spotlight(scope) {
-    scope.addEventListener('pointermove', (e) => {
-      const el = e.target.closest('.spot');
-      if (!el) return;
-      const r = el.getBoundingClientRect();
-      el.style.setProperty('--mx', `${e.clientX - r.left}px`);
-      el.style.setProperty('--my', `${e.clientY - r.top}px`);
-    }, { passive: true });
-  }
-  function countUp(el, value, ms = 1100) {
-    const target = Number(value);
-    if (!isFinite(target) || RM) { el.textContent = num(value); return; }
-    const t0 = performance.now();
-    const ease = (x) => 1 - Math.pow(1 - x, 4);
-    const step = (now) => { const p = Math.min(1, (now - t0) / ms); el.textContent = num(Math.round(target * ease(p))); if (p < 1) requestAnimationFrame(step); };
-    requestAnimationFrame(step);
-  }
-  /** Magnetic hover for primary CTAs. */
-  function magnet(el, strength = 10) {
-    if (RM) return el;
-    el.addEventListener('pointermove', (e) => { const r = el.getBoundingClientRect(); const x = (e.clientX - r.left) / r.width - 0.5; const y = (e.clientY - r.top) / r.height - 0.5; el.style.transform = `translate(${x * strength}px, ${y * strength * 0.6}px)`; });
-    el.addEventListener('pointerleave', () => { el.style.transform = ''; });
-    return el;
-  }
-
-  function toast(message, type = 'info', ms = 4200) {
+  /** Where the notices appear. It is on the page before the first of them, so that a screen reader says that one too. */
+  function toastHost() {
     let host = document.querySelector('.toasts');
-    if (!host) { host = h('div', { class: 'toasts', role: 'status', 'aria-live': 'polite' }); document.body.append(host); }
+    if (!host && document.body) { host = h('div', { class: 'toasts', role: 'status', 'aria-live': 'polite' }); document.body.append(host); }
+    return host;
+  }
+  toastHost();
+  function toast(message, type = 'info', ms = 4200) {
+    const host = toastHost();
+    if (!host) return;
     const el = h('div', { class: 'toast ' + type }, message);
     host.append(el);
     setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 400); }, ms);
   }
 
-  /** Accessible dialog with focus trap and Esc to close. A dialog can open another one over it. */
+  /* A group of options drawn with buttons (role="radio") answers the arrow keys as radios do: the next
+     option takes the focus and is chosen. Radios of the browser already do, and so does a group that
+     handles the key itself. */
+  document.addEventListener('keydown', (e) => {
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+    if (!step || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+    const option = e.target?.closest?.('[role="radio"]');
+    const group = option?.closest('[role="radiogroup"]');
+    if (!group) return;
+    const options = [...group.querySelectorAll('[role="radio"]')].filter((o) => !o.disabled && o.getAttribute('aria-disabled') !== 'true');
+    const next = options[(options.indexOf(option) + step + options.length) % options.length];
+    if (!next || next === option) return;
+    e.preventDefault();
+    next.click();
+    // A group may draw itself again when the choice changes: the focus goes to the option now chosen.
+    (group.querySelector('[role="radio"][aria-checked="true"]') || next).focus();
+  });
+
+  /* ------------------------------------------------------------ dialogs */
+  /** What the keyboard reaches inside an element, in the order of the page. */
+  const reachable = (scope) => [...scope.querySelectorAll('button,a[href],input,select,textarea,summary,[tabindex]')]
+    .filter((el) => !el.disabled && el.type !== 'hidden' && el.getAttribute('tabindex') !== '-1' && el.offsetParent !== null);
+  /**
+   * Puts the keyboard where a dialog, or a step of an assistant, starts: the element its author marked
+   * (data-autofocus), else `fallback` — the container, which a screen reader announces by its name.
+   * Nothing is chosen by guessing: Enter on a button could confirm something, and a field far down
+   * would scroll the content away from its beginning.
+   */
+  function focusInto(scope, fallback = scope) {
+    const marked = [...scope.querySelectorAll('[data-autofocus]')].find((el) => !el.disabled && el.offsetParent !== null);
+    if (marked) marked.focus();
+    else fallback?.focus({ preventScroll: true });
+  }
+
+  /* While a dialog is open nothing else on the page can be reached, by keyboard, pointer or screen
+     reader; with one dialog over another, only the one on top. What the dialogs made inert is kept,
+     so that only that is given back. The notices (.toasts) stay audible. */
   const openDialogs = [];
+  const hushed = new Set();
+  function hush() {
+    const top = openDialogs.length ? openDialogs[openDialogs.length - 1].bg : null;
+    for (const el of [...hushed]) if (!top || el === top || !el.isConnected) { el.inert = false; hushed.delete(el); }
+    if (!top) return;
+    for (const el of [...document.body.children]) {
+      if (el === top || el.inert || el.classList.contains('toasts')) continue;
+      el.inert = true;
+      hushed.add(el);
+    }
+  }
   let dialogCount = 0;
   const closeDialogs = () => { for (const close of [...openDialogs].reverse()) close(); };
+  /**
+   * Dialog over the page: the keyboard starts inside it (focusInto), stays inside while it is open and
+   * goes back to what opened it. Esc closes the one on top. A dialog can open another one over it.
+   */
   function dialog({ title, body, wide = false, onClose = null, dismissable = true, cls = '' }) {
-    const prev = document.activeElement;
+    const opener = document.activeElement;
     const titleId = 'dlg-t' + (++dialogCount);
     const bg = h('div', { class: 'dlg-bg', role: 'presentation' });
     const close = () => {
@@ -425,27 +574,45 @@
       bg.classList.add('out');
       setTimeout(() => bg.remove(), 220);
       document.removeEventListener('keydown', onKey);
-      if (prev && prev.isConnected && prev.focus) prev.focus();
+      hush();
+      bg.inert = true; // nothing is clicked in a dialog that is leaving
+      // Back to what opened it; when that is gone, to the dialog that is now on top.
+      const under = openDialogs.length ? openDialogs[openDialogs.length - 1].box : null;
+      if (opener && opener !== document.body && opener.isConnected && opener.focus) opener.focus();
+      else under?.focus({ preventScroll: true });
       if (onClose) onClose();
     };
-    openDialogs.push(close);
-    const head = h('div', { class: 'dlg-head' }, h('h2', { id: titleId }, title), dismissable ? h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Fechar', onclick: close, html: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>' }) : null);
+    const head = h('div', { class: 'dlg-head' }, h('h2', { id: titleId }, title), dismissable ? h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Fechar', onclick: close, html: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>' }) : null);
     const content = body && body.classList && body.classList.contains('dlg-body') ? body : h('div', { class: 'dlg-body' }, body);
-    const box = h('div', { class: 'dlg ' + (wide ? 'wide ' : '') + cls, role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': titleId }, head, content);
+    const box = h('div', { class: 'dlg ' + (wide ? 'wide ' : '') + cls, role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': titleId, tabindex: '-1' }, head, content);
     bg.append(box);
+    close.bg = bg;
+    close.box = box;
+    openDialogs.push(close);
     if (dismissable) bg.addEventListener('mousedown', (e) => { if (e.target === bg) close(); });
     const onKey = (e) => {
       if (openDialogs[openDialogs.length - 1] !== close) return; // only the dialog on top answers
       if (e.key === 'Escape' && dismissable) { e.stopImmediatePropagation?.(); close(); return; }
-      if (e.key === 'Tab') {
-        const f = [...box.querySelectorAll('button,a[href],input,select,textarea,[tabindex]:not([tabindex="-1"])')].filter((x) => !x.disabled && x.offsetParent !== null);
-        if (!f.length) return;
-        if (e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f[f.length - 1].focus(); } else if (!e.shiftKey && document.activeElement === f[f.length - 1]) { e.preventDefault(); f[0].focus(); }
+      if (e.key !== 'Tab') return;
+      // Tab turns around at both ends, and comes back when the focus was left on the page: a step of an
+      // assistant may remove the very button that had it. (Where the browser knows `inert`, it also holds.)
+      const stops = reachable(box);
+      const active = document.activeElement;
+      const at = stops.indexOf(active);
+      if (!stops.length) { e.preventDefault(); box.focus({ preventScroll: true }); return; }
+      if (!box.contains(active) || (e.shiftKey ? at === 0 || active === box : at === stops.length - 1)) {
+        e.preventDefault();
+        stops[e.shiftKey ? stops.length - 1 : 0].focus();
       }
     };
     document.addEventListener('keydown', onKey);
     document.body.append(bg);
-    requestAnimationFrame(() => { bg.classList.add('in'); if (openDialogs[openDialogs.length - 1] !== close) return; const first = box.querySelector('input,button.primary,a.primary,button'); if (first) first.focus({ preventScroll: true }); });
+    hush();
+    requestAnimationFrame(() => {
+      bg.classList.add('in');
+      // Whoever opened the dialog may already have put the focus where it wants it.
+      if (openDialogs[openDialogs.length - 1] === close && !box.contains(document.activeElement)) focusInto(content, box);
+    });
     return { el: box, close, body };
   }
 
@@ -470,5 +637,5 @@
     port2.postMessage(0);
   }));
 
-  window.J365 = { quoteCsvField, breathe, scriptError, connectionLost, CFG, RM, t, h, raw, svg, esc, fmtDate, fmtDay, num, sleep, cookie, theme, setLang, themeToggle, langSwitch, logo, cloudSvg, MS_LOGO, api, withDeadline, waitFor, wpApi, copyText, reveal, spotlight, countUp, magnet, toast, dialog, closeDialogs };
+  window.J365 = { quoteCsvField, breathe, scriptError, connectionLost, CFG, RM, t, h, raw, svg, esc, fmtDate, fmtDay, num, sleep, cookie, theme, setLang, themeToggle, langSwitch, logo, cloudSvg, MS_LOGO, api, withDeadline, waitFor, wpApi, copyText, toast, dialog, closeDialogs, focusInto, whenReady, pageTitle, notice, unreachable };
 })();

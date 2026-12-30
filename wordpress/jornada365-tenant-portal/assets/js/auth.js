@@ -15,6 +15,7 @@
   const KEY = 'j365.auth.v1';      // tokens of this tab
   const PEND = 'j365.auth.pending'; // one sign-in in flight
   const MEM = 'j365.tenants.v1';   // tenant → client ID and last e-mail (this browser, convenience only)
+  const BYE = 'j365.signout';      // written and removed at "Sair": the other tabs of this browser hear it
   const SKEW = 5 * 60 * 1000;      // renew access tokens 5 minutes before they expire
 
   /* ------------------------------------------------------------ storage (never throws) */
@@ -45,7 +46,21 @@
   const scp = (at) => String(claims(at).scp || '').split(' ').filter(Boolean);
 
   /* ------------------------------------------------------------ state */
-  const state = () => ss.get(KEY);
+  /**
+   * The tokens of this tab. On a signed-in page they count only when they are of the account the
+   * session belongs to: tokens of another tenant or person are deleted, never sent.
+   */
+  function state() {
+    const st = ss.get(KEY);
+    if (!st || typeof st !== 'object') return null;
+    const account = CFG.account;
+    if (account) {
+      const same = (a, b) => String(a || '').toLowerCase() === String(b || '').toLowerCase();
+      const upn = st.account && st.account.upn;
+      if (!same(st.tid, account.tenantId) || (upn && account.upn && !same(upn, account.upn))) { ss.del(KEY); return null; }
+    }
+    return st;
+  }
   const save = (st) => ss.set(KEY, st);
   const enabled = () => !!(SPA && CFG.tenancy === 'per_tenant');
   /** True when this tab holds tokens for the signed-in tenant. */
@@ -81,19 +96,19 @@
         method: 'POST', credentials: 'same-origin', signal,
         headers: Object.assign({ 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-J365-Lang': CFG.lang || 'pt-BR' }, extra || {}),
         body: JSON.stringify(body || {}),
-      });
+      }).catch((e) => { throw J.unreachable(e); });
       let data = null;
       try { data = await res.json(); } catch (e) { /* Non-JSON response from a host or proxy. */ }
       if (!data) throw new Error(t('Não foi possível falar com o portal. Tente novamente.'));
       return data;
     };
-    const limit = { 'auth/resolve': 25000, 'auth/begin': 25000, 'onboard/poll': 45000 }[path];
+    const limit = { 'auth/resolve': 25000, 'auth/begin': 25000, 'auth/session': 45000, 'auth/fail': 25000, 'onboard/poll': 45000 }[path];
     return limit ? J.withDeadline(limit, null, send, new Error(t('O servidor demorou para responder. Tente novamente.'))) : send();
   }
 
   /* ------------------------------------------------------------ sign-in (redirect) */
   /**
-   * Full-page redirect to Microsoft with the tenant's own app. purpose: login | resume | exo.
+   * Full-page redirect to Microsoft with the tenant's own app. purpose: login | resume.
    * prompt: '' | 'none' (silent) | 'select_account' | 'consent'.
    */
   async function signIn({ tenantId, clientId, loginHint = '', prompt = '', purpose = 'login', returnTo = '', named = prompt === 'consent' }) {
@@ -153,9 +168,14 @@
   }
 
   /* ------------------------------------------------------------ redirect page */
+  /**
+   * The page Microsoft returns to. Whatever happens it leaves for somewhere: the portal, the page
+   * that explains a problem, or the sign-in screen. It never stays waiting.
+   */
   async function completeRedirect() {
     const msg = document.getElementById('j365-spa-msg');
-    const say = (s) => { if (msg) msg.textContent = t(s); };
+    // The texts may still be on their way (J.whenReady); the sign-in does not wait for them.
+    const say = (s) => J.whenReady(() => { if (msg) msg.textContent = t(s); });
     const raw = location.hash.length > 1 ? location.hash.slice(1) : location.search.slice(1);
     const p = new URLSearchParams(raw);
     try { history.replaceState(null, '', location.pathname); } catch (e) { /* */ } // the code leaves the address bar
@@ -167,7 +187,10 @@
         location.replace(r.url || CFG.loginUrl);
       } catch (e) { location.replace(CFG.loginUrl); }
     };
+    try { await finishSignIn(p, pend, say, fail); } catch (e) { await fail('temporarily_unavailable', ''); }
+  }
 
+  async function finishSignIn(p, pend, say, fail) {
     if (p.get('error')) {
       const err = p.get('error');
       // A silent renewal that needs the user (MFA, account picker, new consent): go interactive.
@@ -177,13 +200,15 @@
         return;
       }
       // An app that Microsoft refuses to answer by ".default": ask once more, by name.
-      if (pend && !pend.named && pend.purpose !== 'exo' && pend.prompt !== 'none' && (err === 'invalid_scope' || /AADSTS(70011|650053|65005)\b/.test(p.get('error_description') || ''))) {
+      if (pend && !pend.named && pend.prompt !== 'none' && (err === 'invalid_scope' || /AADSTS(70011|650053|65005)\b/.test(p.get('error_description') || ''))) {
         await signIn({ tenantId: pend.tid, clientId: pend.clientId, loginHint: pend.loginHint, prompt: pend.prompt, purpose: pend.purpose, returnTo: pend.returnTo, named: true });
         return;
       }
       await fail(err, p.get('error_description'));
       return;
     }
+    // Nothing to finish: Microsoft returns here after "Sair", and so does whoever opens this address by itself.
+    if (!pend && !p.get('code')) { location.replace(CFG.loginUrl); return; }
     if (!pend || !p.get('code') || p.get('state') !== pend.st || Date.now() - pend.at > 15 * 60 * 1000) {
       await fail('state_expired', '');
       return;
@@ -202,21 +227,20 @@
 
     const idc = claims(tok.id_token);
     const st = { tid: String(idc.tid || pend.tid).toLowerCase(), clientId: pend.clientId, rt: '', tokens: {}, account: { upn: idc.preferred_username || '', name: idc.name || '', oid: idc.oid || '' }, rtExp: Date.now() + 23.5 * 3600 * 1000 };
-    keep(st, pend.purpose === 'exo' ? 'exo' : 'graph', tok);
-    if (!st.tokens.graph) {
-      const g = await tokenRequest(st.tid, { client_id: st.clientId, grant_type: 'refresh_token', refresh_token: st.rt, scope: scopesFor('login').join(' ') });
-      if (!g.access_token) { await fail(g.error || 'invalid_token', g.error_description); return; }
-      keep(st, 'graph', g);
-    }
-    save(st);
-    remember(st.tid, st.clientId, st.account.upn);
+    keep(st, 'graph', tok);
 
     say('Abrindo o portal…');
+    // The nonce names this attempt: the portal finds by it the cookie that auth/begin gave to this one.
     let r = null;
-    try { r = await post('auth/session', { id_token: tok.id_token, client_id: st.clientId }, { 'X-J365-Graph': st.tokens.graph.at }); } catch (e) { r = null; }
-    if (!r) { await fail('temporarily_unavailable', ''); return; }
-    if (!r.ok) { ss.del(KEY); location.replace(r.url || CFG.loginUrl); return; }
-    location.replace(pend.purpose === 'login' ? (r.redirect || CFG.loginUrl) : (pend.returnTo || r.redirect));
+    try { r = await post('auth/session', { id_token: tok.id_token, client_id: st.clientId, nonce: pend.nonce }, { 'X-J365-Graph': st.tokens.graph.at }); } catch (e) { r = null; }
+    // No answer, or a refusal with no page to explain it (too many requests): the page says "try again".
+    if (!r || (!r.ok && !r.url)) { await fail('temporarily_unavailable', ''); return; }
+    // The portal refused this person: no token stays in the tab, of this attempt or of an earlier one.
+    if (!r.ok) { ss.del(KEY); location.replace(r.url); return; }
+    // The tokens and the memory of this browser are kept only once the portal opened the session.
+    save(st);
+    remember(st.tid, st.clientId, st.account.upn);
+    location.replace(pend.purpose === 'login' ? (r.redirect || CFG.loginUrl) : (pend.returnTo || r.redirect || CFG.loginUrl));
   }
 
   /* ------------------------------------------------------------ tokens for API calls */
@@ -275,14 +299,25 @@
     return out;
   }
 
-  /** Silent renewal of this tab's tokens (new tab, 24-hour limit, revoked session). */
+  /**
+   * Silent renewal of this tab's tokens (new tab, 24-hour limit, revoked session). The calls that find
+   * no token together share one renewal. When it cannot even start, the page shows the sign-in screen
+   * and says why; the promise never rejects. A page that is still here a while later (the way to
+   * Microsoft was stopped) may start another.
+   */
+  let renewing = null;
+  let renewingSince = 0;
   function resume(returnTo) {
+    if (renewing && Date.now() - renewingSince < 15000) return renewing;
+    renewingSince = Date.now();
     const a = CFG.account || {};
     const m = memory();
     const tid = a.tenantId || '';
     const clientId = a.clientId || (m.tenants[tid] || {}).clientId || '';
-    if (!tid || !clientId) { location.assign(CFG.loginUrl); return new Promise(() => {}); }
-    return signIn({ tenantId: tid, clientId, loginHint: a.upn || '', prompt: 'none', purpose: 'resume', returnTo: returnTo || location.href });
+    if (!tid || !clientId) { location.assign(CFG.loginUrl); renewing = new Promise(() => {}); return renewing; }
+    renewing = signIn({ tenantId: tid, clientId, loginHint: a.upn || '', prompt: 'none', purpose: 'resume', returnTo: returnTo || location.href })
+      .catch(() => { renewing = null; ended('renewal'); });
+    return renewing;
   }
 
   /** The Graph scope of an action capability is in the tab's token; Exchange needs its own token. */
@@ -308,9 +343,22 @@
     return base + '?connect=1' + (tid ? '&t=' + encodeURIComponent(tid) : '');
   }
 
-  function clear() { ss.del(KEY); ss.del(PEND); }
-  /** "Sair": the next person at this browser finds neither the e-mail nor the organization. */
-  function signOut() { clear(); ls.del(MEM); }
+  /** The session of this page ended: the kernel draws the sign-in screen with the reason (a code of J.notice). */
+  const ended = (why) => document.dispatchEvent(new CustomEvent('j365:unauth', { detail: { message: J.notice(why) } }));
+
+  /** Forgets the tokens of this tab; a sign-in on its way to Microsoft is kept when asked. */
+  function clear(keepPending = false) { ss.del(KEY); if (!keepPending) ss.del(PEND); }
+  /** "Sair": the next person at this browser finds neither the e-mail nor the organization, in any tab. */
+  function signOut() {
+    clear(); ls.del(MEM);
+    ls.set(BYE, Date.now()); ls.del(BYE);
+  }
+  // The session belongs to the browser: when one tab leaves, the others forget their tokens and say so.
+  window.addEventListener('storage', (e) => {
+    if (e.key !== BYE || !e.newValue || !CFG.authenticated) return;
+    clear();
+    ended('left');
+  });
 
   window.J365Auth = { enabled, active, signIn, completeRedirect, token, headers, resume, ensureCap, clear, signOut, memory, remember, claims, connectUrl, post };
 

@@ -15,15 +15,27 @@ final class Installer {
 		return $wpdb->prefix . 'j365_' . $name;
 	}
 
+	/**
+	 * Let in by default since 3.0.1. The portal already gave each of these roles a function (managing
+	 * the additional access, updating the application of the tenant) and did not let them sign in.
+	 */
+	public const ROLES_SINCE_3_0_1 = [
+		'e8611ab8-c189-46e8-94e1-60213ab1f814', // Privileged Role Administrator
+		'158c047a-c907-4556-b7ef-446551a6b5f7', // Cloud Application Administrator
+	];
+
+	/** Characters of app_allowlist.platform since 3.0.1: the longest name did not fit before (create_tables()). */
+	private const PLATFORM_SIZE = 40;
+
+	/** While present, the tables are not asked of the database again. */
+	private const TABLES_RETRY = 'j365tp_db_retry';
+
 	public static function activate(): void {
-		self::create_tables();
+		delete_transient( self::TABLES_RETRY );
+		self::install_tables();
 		( new Router() )->add_rules();
 		flush_rewrite_rules();
-		update_option( 'j365tp_db_version', J365TP_DB_VERSION );
-
-		if ( ! wp_next_scheduled( 'j365tp_hourly_maintenance' ) ) {
-			wp_schedule_event( time() + 300, 'hourly', 'j365tp_hourly_maintenance' );
-		}
+		self::schedule_maintenance();
 
 		// Sensible defaults (never overwrite an existing configuration).
 		$defaults = Settings::defaults();
@@ -52,13 +64,75 @@ final class Installer {
 		return $missing;
 	}
 
+	/**
+	 * Columns that still have the size of an earlier version (Diagnóstico). dbDelta() asks for the change
+	 * and says nothing when the user of the database may not alter a table. An answer that cannot be read
+	 * is not taken as an old column.
+	 */
+	public static function outdated_columns(): array {
+		global $wpdb;
+		$table = self::table( 'app_allowlist' );
+		$row   = (array) $wpdb->get_row( $wpdb->prepare( "SHOW COLUMNS FROM {$table} LIKE %s", 'platform' ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL -- the name of the table is the plugin's own
+		return preg_match( '/^varchar\((\d+)\)/i', (string) ( $row['Type'] ?? '' ), $m ) && (int) $m[1] < self::PLATFORM_SIZE ? [ $table . '.platform' ] : [];
+	}
+
+	/**
+	 * Creates or changes the tables, and records their version only when all of them are there, with the
+	 * columns of this version. A database that refused is asked again a few minutes later, instead of
+	 * being taken as ready.
+	 */
+	public static function install_tables(): bool {
+		if ( false !== get_transient( self::TABLES_RETRY ) ) {
+			return false;
+		}
+		self::create_tables();
+		if ( self::missing_tables() || self::outdated_columns() ) {
+			set_transient( self::TABLES_RETRY, 1, 5 * MINUTE_IN_SECONDS );
+			return false;
+		}
+		update_option( 'j365tp_db_version', J365TP_DB_VERSION );
+		return true;
+	}
+
+	/** The hourly cleaning. An update does not pass through activate(): a schedule that was lost comes back. */
+	private static function schedule_maintenance(): void {
+		if ( ! wp_next_scheduled( 'j365tp_hourly_maintenance' ) ) {
+			wp_schedule_event( time() + 300, 'hourly', 'j365tp_hourly_maintenance' );
+		}
+	}
+
+	/**
+	 * 3.0.1: a site whose list of roles is still the one it was installed with gets the roles of
+	 * ROLES_SINCE_3_0_1. A list the operator chose stays as it is.
+	 */
+	public static function adopt_new_default_roles(): bool {
+		$saved = get_option( Settings::OPTION, [] );
+		if ( ! is_array( $saved ) || ! is_array( $saved['allowed_roles'] ?? null ) ) {
+			return false; // nothing was saved: the defaults answer
+		}
+		$has = array_map( 'strtolower', array_map( 'strval', $saved['allowed_roles'] ) );
+		$old = array_diff( array_keys( Settings::DEFAULT_ROLE_TEMPLATES ), self::ROLES_SINCE_3_0_1 );
+		if ( array_diff( $has, $old ) || array_diff( $old, $has ) ) {
+			return false;
+		}
+		$saved['allowed_roles'] = array_keys( Settings::DEFAULT_ROLE_TEMPLATES );
+		update_option( Settings::OPTION, $saved, 'no' );
+		return true;
+	}
+
 	public static function maybe_upgrade(): void {
 		if ( get_option( 'j365tp_db_version' ) !== J365TP_DB_VERSION ) {
-			self::create_tables();
-			update_option( 'j365tp_db_version', J365TP_DB_VERSION );
+			self::install_tables();
 		}
+		self::schedule_maintenance();
 		$rev = (int) get_option( 'j365tp_settings_rev', 0 );
 		if ( $rev < Settings::REVISION ) {
+			// 3.0.1: additional people have a profile. The ones already on a tenant's list get, in writing,
+			// what they always had; from here on an entry without a profile opens nothing. That is why the
+			// revision waits for it: a write the database refused is tried again at the next visit.
+			if ( $rev < 13 && ! Access::adopt_old_entries() ) {
+				return;
+			}
 			self::migrate_settings();
 			if ( $rev < 5 ) {
 				self::migrate_zero_storage();
@@ -106,6 +180,13 @@ final class Installer {
 					}
 				}
 				Page_Cache::schedule_purge();
+			}
+			if ( $rev < 13 ) {
+				// 3.0.1: new assets.
+				Page_Cache::schedule_purge();
+			}
+			if ( $rev < 14 ) {
+				self::adopt_new_default_roles();
 			}
 			update_option( 'j365tp_settings_rev', Settings::REVISION, false );
 		}
@@ -156,7 +237,7 @@ final class Installer {
 	public static function migrate_settings(): void {
 		global $wpdb;
 		// Reports still on the server were saved in the shape of the previous version. They start again.
-		$wpdb->query( 'DELETE FROM ' . self::table( 'jobs' ) . " WHERE job_type NOT IN ('act_sync','act_archive')" ); // phpcs:ignore WordPress.DB.PreparedSQL
+		$wpdb->query( 'DELETE FROM ' . self::table( 'jobs' ) . " WHERE SUBSTR( job_type, 1, 4 ) <> 'act_'" ); // phpcs:ignore WordPress.DB.PreparedSQL
 
 		$s       = get_option( Settings::OPTION, [] );
 		$s       = is_array( $s ) ? $s : [];
@@ -246,12 +327,14 @@ final class Installer {
 			KEY updated_at (updated_at)
 		) {$charset};";
 
+		// platform: the longest name Microsoft Graph sends has 31 characters (androidDedicatedAndFullyManaged).
+		// Database version 4 widened it from 30: WordPress refused to save a rule for such an app.
 		$sql[] = "CREATE TABLE {$allowlist} (
 			id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
 			tenant_id CHAR(36) NOT NULL,
 			app_name VARCHAR(255) NOT NULL,
 			publisher VARCHAR(255) NOT NULL DEFAULT '',
-			platform VARCHAR(30) NOT NULL DEFAULT 'any',
+			platform VARCHAR(40) NOT NULL DEFAULT 'any',
 			match_type VARCHAR(10) NOT NULL DEFAULT 'exact',
 			notes VARCHAR(500) NOT NULL DEFAULT '',
 			created_by VARCHAR(255) NOT NULL DEFAULT '',

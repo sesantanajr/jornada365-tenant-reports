@@ -13,7 +13,7 @@ final class Org {
 	/** @return array{name:string,domain:string} best effort; empty strings on failure */
 	public static function lookup( string $tenant_id ): array {
 		try {
-			$org   = ( new Graph_Client( $tenant_id ) )->get( '/v1.0/organization?$select=displayName,verifiedDomains' );
+			$org   = ( new Graph_Client( $tenant_id ) )->within( 6 )->get( '/v1.0/organization?$select=displayName,verifiedDomains' );
 			$first = $org['value'][0] ?? [];
 			$dom   = '';
 			foreach ( (array) ( $first['verifiedDomains'] ?? [] ) as $d ) {

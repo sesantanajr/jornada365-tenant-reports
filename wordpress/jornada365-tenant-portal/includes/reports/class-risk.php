@@ -34,7 +34,7 @@ final class Risk extends Report_Base {
 					throw $e;
 				}
 				// Risk detections have separate licensing and consent and may still be readable.
-				$this->optional_error( $state, 'Usuários em risco indisponíveis', $e );
+				$this->optional_error( $state, 'Usuários em risco', $e );
 				$state['usersIssue'] = $e->report_issue();
 				$done = true;
 			}
@@ -57,7 +57,7 @@ final class Risk extends Report_Base {
 					'detectionTiming' => (string) ( $d['detectionTimingType'] ?? '' ),
 				] );
 			} catch ( Graph_Exception $e ) {
-				$this->optional_error( $state, 'Detecções de risco indisponíveis (IdentityRiskEvent.Read.All)', $e );
+				$this->optional_error( $state, 'Detecções de risco (IdentityRiskEvent.Read.All)', $e );
 				$state['detectionsIncomplete'] = true;
 				if ( ! empty( $state['usersIssue'] ) && 0 === count( $state['users'] ) + count( $state['detections'] ) ) {
 					$issue = $state['usersIssue'];

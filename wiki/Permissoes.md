@@ -41,6 +41,8 @@ Sempre pedidas.
 
 ## Novas na versão 3.0.0
 
+A 3.0.1 não acrescentou nenhuma permissão.
+
 As oito são de leitura. Elas alimentam as telas [Ataque e defesa](Ataque-e-defesa), [Incidentes e alertas](Incidentes-e-alertas) e [Saúde dos serviços](Saude-dos-servicos).
 
 | Módulo | Permissão | O que libera |

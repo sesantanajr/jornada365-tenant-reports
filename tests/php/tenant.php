@@ -394,8 +394,11 @@ final class Fictional_Tenant {
 		$out   = [];
 		$event = function ( int $n, int $user, string $address, string $country, int $code, string $app ) use ( &$out ): void {
 			$u     = $this->users[ $user % $this->members ];
-			$out[] = [ 'id' => guid( "sign-in $code $n" ), 'createdDateTime' => days_ago( ( $n * 5 % 13 ) / 2 + 0.1 ), 'userId' => $u['id'], 'userPrincipalName' => $u['userPrincipalName'], 'ipAddress' => $address, 'appDisplayName' => $app, 'clientAppUsed' => 'Browser', 'location' => [ 'city' => null, 'countryOrRegion' => $country ], 'status' => [ 'errorCode' => $code, 'failureReason' => 'x' ] ];
+			$out[] = [ 'id' => guid( "sign-in $code $n" ), 'createdDateTime' => days_ago( ( $n * 5 % 13 ) * 0.45 + 0.1 ), 'userId' => $u['id'], 'userPrincipalName' => $u['userPrincipalName'], 'ipAddress' => $address, 'appDisplayName' => $app, 'clientAppUsed' => 'Browser', 'location' => [ 'city' => null, 'countryOrRegion' => $country ], 'status' => [ 'errorCode' => $code, 'failureReason' => 'x' ] ];
 		};
+		if ( str_contains( $url, 'errorCode eq 0' ) ) {
+			return [];
+		}
 		if ( str_contains( $url, 'errorCode eq 50053' ) ) {
 			foreach ( [ 3, 3, 3, 17, 17, 40 ] as $n => $user ) {
 				$event( $n, $user, '198.51.100.23', 'NL', 50053, 'Office 365 Exchange Online' );
@@ -507,6 +510,7 @@ final class Fictional_Tenant {
 			str_starts_with( $path, '/users' ) => str_contains( $url, "userType eq 'Guest'" ) ? array_filter( $this->users, static fn( $u ) => 'Guest' === $u['userType'] ) : ( str_contains( $url, 'assignedLicenses/$count' ) ? $licensed : $this->users ),
 			str_contains( $path, 'membersWithLicenseErrors' ) => $empty ? [] : [ [ 'licenseAssignmentStates' => [ [ 'skuId' => self::E5, 'assignedByGroup' => guid( 'group 4' ), 'state' => 'Error', 'error' => 'CountViolation', 'lastUpdatedDateTime' => days_ago( 3 ) ] ] ] + $this->users[9], [ 'licenseAssignmentStates' => [ [ 'skuId' => self::P1, 'assignedByGroup' => guid( 'group 4' ), 'state' => 'Error', 'error' => 'MutuallyExclusiveViolation', 'lastUpdatedDateTime' => days_ago( 8 ) ] ] ] + $this->users[12] ],
 			str_starts_with( $path, '/groups/' ) && str_ends_with( $path, '/members' ) => array_map( static fn( $u ) => [ '@odata.type' => '#microsoft.graph.user', 'id' => $u['id'], 'displayName' => $u['displayName'], 'userPrincipalName' => $u['userPrincipalName'] ], array_slice( $this->users, 6, 3 ) ),
+			str_starts_with( $path, '/groups/' ) && str_ends_with( $path, '/transitiveMembers/microsoft.graph.user' ) => in_array( $id, [ guid( 'group 6' ), guid( 'group 20' ) ], true ) ? [] : array_map( static fn( $u ) => [ 'id' => $u['id'], 'onPremisesSyncEnabled' => $u['onPremisesSyncEnabled'] ], array_slice( $this->users, 2, 4 ) ),
 			'/groups' === $path => str_contains( $url, 'hasMembersWithLicenseErrors' ) ? array_slice( $this->groups, 4, 1 ) : $this->groups,
 			'/subscribedSkus' === $path => $empty ? [] : $this->skus(), '/directory/subscriptions' === $path => $empty ? [] : $this->subscriptions(),
 			'/domains' === $path => [ [ 'id' => $this->domain, 'isDefault' => true, 'isInitial' => false, 'isVerified' => true, 'isRoot' => true, 'authenticationType' => 'Managed', 'supportedServices' => [ 'Email', 'OfficeCommunicationsOnline' ], 'isAdminManaged' => true, 'passwordValidityPeriodInDays' => 2147483647 ], [ 'id' => 'northwind.onmicrosoft.com', 'isInitial' => true, 'isVerified' => true, 'isRoot' => true, 'authenticationType' => 'Managed', 'supportedServices' => [], 'isAdminManaged' => true, 'passwordValidityPeriodInDays' => null ], [ 'id' => 'stores.northwind.example', 'isVerified' => true, 'authenticationType' => 'Federated', 'supportedServices' => [ 'Email' ], 'isAdminManaged' => true, 'passwordValidityPeriodInDays' => 90 ], [ 'id' => 'northwind-new.example', 'isVerified' => false, 'authenticationType' => 'Managed', 'supportedServices' => [] ] ],
@@ -516,7 +520,7 @@ final class Fictional_Tenant {
 			'/deviceAppManagement/mobileApps' === $path => $empty ? [] : $this->catalog(),
 			str_ends_with( $path, '/assignments' ) => $this->assignments( (int) array_search( strtolower( explode( '/', $path )[3] ), array_column( $this->catalog(), 'id' ), true ) ),
 			str_ends_with( $path, 'AnalyticsBaselines' ) => $empty ? [] : $this->baselines(), str_ends_with( $path, 'AnalyticsDeviceScores' ) => $empty ? [] : $this->device_scores(),
-			str_contains( $path, 'roleDefinitions' ) => str_contains( $url, '/beta/' ) ? array_map( static fn( $id ) => [ 'id' => $id, 'isPrivileged' => true ], array_slice( array_keys( self::ROLES ), 0, 5 ) ) : array_map( static fn( $id, $name ) => [ 'id' => $id, 'displayName' => $name, 'isBuiltIn' => true, 'templateId' => $id ], array_keys( self::ROLES ), self::ROLES ),
+			str_contains( $path, 'roleDefinitions' ) => array_map( static fn( $id, $name ) => [ 'id' => $id, 'displayName' => $name, 'isBuiltIn' => true, 'templateId' => $id, 'isPrivileged' => in_array( $id, array_slice( array_keys( self::ROLES ), 0, 5 ), true ) ], array_keys( self::ROLES ), self::ROLES ),
 			str_contains( $path, 'EligibilitySchedule' ) => $empty ? [] : $this->eligible_roles(), str_contains( $path, 'roleAssignment' ) => $empty ? [] : $this->active_roles(),
 			'/directoryRoles' === $path => [],
 			str_ends_with( $path, 'conditionalAccess/policies' ) => $empty ? [] : $this->policies(), str_ends_with( $path, 'namedLocations' ) => [ [ 'id' => guid( 'location 0' ), 'displayName' => $this->own( 'Head office' ) ] ],

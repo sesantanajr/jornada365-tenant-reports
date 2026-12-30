@@ -51,6 +51,9 @@ final class Action_Auth {
 		'reports'  => [ 'Entra: Global Administrator' ],
 	];
 
+	/** Actions a workload decides by its own RBAC. The report privacy setting has none: it is a Global Administrator's. */
+	private const WORKLOAD_RBAC = [ 'intune' => true, 'exchange' => true ];
+
 	private const STATE_TTL = 600;
 
 	/** Full scope URIs for a capability ('' when the actions module is off). */
@@ -77,10 +80,32 @@ final class Action_Auth {
 
 	public static function allowed( array $session, string $cap, ?string $mode = null ): bool {
 		$mode ??= self::mode( $session );
-		return isset( self::CAPS[ $cap ] ) && match ( $mode ) {
-			'off'   => false,
-			'rbac'  => true,
-			default => self::by_role( $session, $cap ),
+		if ( ! isset( self::CAPS[ $cap ] ) || 'off' === $mode ) {
+			return false;
+		}
+		// The profile of an additional person comes first: without actions in it, no role opens them
+		// here. It is the same rule each step of an action job is checked against.
+		if ( empty( Access::of( $session )['actions'] ) ) {
+			return false;
+		}
+		// An Entra role that includes the workload's RBAC, or "rbac", which hands the decision to that
+		// RBAC: only the Intune and Exchange actions have one.
+		return self::by_role( $session, $cap ) || ( 'rbac' === $mode && isset( self::WORKLOAD_RBAC[ $cap ] ) );
+	}
+
+	/**
+	 * Why this session may not use an action, as a code of MESSAGES, or '' when it may. What closes the
+	 * actions for everybody comes first, then the profile of an additional person: a role would not open
+	 * them to that person.
+	 */
+	public static function refusal( array $session, string $cap ): string {
+		$mode = self::mode( $session );
+		return match ( true ) {
+			! self::enabled( $cap )                     => 'disabled',
+			'off' === $mode                             => 'tenant_off',
+			empty( Access::of( $session )['actions'] )  => 'profile',
+			! self::allowed( $session, $cap, $mode )    => 'forbidden',
+			default                                     => '',
 		};
 	}
 
@@ -128,15 +153,9 @@ final class Action_Auth {
 			Audit::log( 'action_auth_rejected', $session['tenant_id'], $session['upn'], [ 'cap' => $cap, 'site' => mb_substr( $site, 0, 20 ) ] );
 			self::popup( $cap, false, 'invalid_request' );
 		}
-		if ( ! self::enabled( $cap ) ) {
-			self::popup( $cap, false, 'disabled' );
-		}
-		$mode = self::mode( $session );
-		if ( 'off' === $mode ) {
-			self::popup( $cap, false, 'tenant_off' );
-		}
-		if ( ! self::allowed( $session, $cap, $mode ) ) {
-			self::popup( $cap, false, 'forbidden' );
+		$refused = self::refusal( $session, $cap );
+		if ( '' !== $refused ) {
+			self::popup( $cap, false, $refused );
 		}
 		if ( ! Rate_Limiter::allow( 'action-auth:' . $session['tenant_id'], 30, 300 ) ) {
 			self::popup( $cap, false, 'rate' );
@@ -268,6 +287,7 @@ final class Action_Auth {
 		'invalid_request'     => 'Solicitação inválida. Abra a ação pelo próprio portal.',
 		'disabled'            => 'As ações estão desativadas neste portal.',
 		'tenant_off'          => 'As ações foram desativadas neste tenant por um administrador (Configurações → Ações).',
+		'profile'             => 'O seu acesso adicional a este portal não inclui ações. Um Global Administrator ou Privileged Role Administrator pode incluí-las em Configurações → Acesso adicional ao portal.',
 		'forbidden'           => 'Sua função não permite esta ação no portal.',
 		'rate'                => 'Muitas autorizações em sequência. Aguarde alguns minutos.',
 		'consent_needed'      => 'Esta ação precisa de uma aprovação única de um administrador para a permissão delegada.',

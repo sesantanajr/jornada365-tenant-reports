@@ -14,6 +14,15 @@ if ( ! defined( 'ABSPATH' ) ) {
  */
 final class Storage extends Report_Base {
 
+	/**
+	 * 25600 GB: the most SharePoint accepts as the limit of a site, and what every site gets while the
+	 * organization leaves the limits to SharePoint. A site at this value has no limit of its own: what
+	 * holds it is the storage of the whole organization, which the usage reports do not carry.
+	 */
+	private const SITE_MAX = 27487790694400.0;
+	/** From this share of the 25 TB on, the most a site can hold is a limit to look at. */
+	private const SITE_MAX_NEAR = 80;
+
 	public function initial_state( array $params ): array {
 		return [ 'phase' => 0, '_warnings' => [], 'od' => new Row_Store(), 'sp' => new Row_Store() ];
 	}
@@ -38,10 +47,10 @@ final class Storage extends Report_Base {
 			try {
 				$state['sp'] = $this->graph->get_report_csv(
 					"/v1.0/reports/getSharePointSiteUsageDetail(period='D7')",
-					[ 'siteUrl', 'siteURL', 'ownerDisplayName', 'ownerPrincipalName', 'isDeleted', 'lastActivityDate', 'fileCount', 'activeFileCount', 'pageViewCount', 'storageUsedByte', 'storageAllocatedByte', 'rootWebTemplate' ]
+					[ 'siteId', 'siteUrl', 'siteURL', 'ownerDisplayName', 'ownerPrincipalName', 'isDeleted', 'lastActivityDate', 'fileCount', 'activeFileCount', 'pageViewCount', 'storageUsedByte', 'storageAllocatedByte', 'rootWebTemplate' ]
 				);
 			} catch ( Graph_Exception $e ) {
-				$this->optional_error( $state, 'Armazenamento do SharePoint indisponível', $e );
+				$this->optional_error( $state, 'Armazenamento do SharePoint', $e );
 				$state['spIncomplete'] = true;
 			}
 			$state['phase'] = 2;
@@ -52,7 +61,7 @@ final class Storage extends Report_Base {
 	public function finalize( array $state, array $params ): array {
 		$concealed = false;
 		$refresh   = '';
-		$summary   = array_fill_keys( [ 'odAccounts', 'odUsed', 'odNear', 'odFull', 'odEmpty', 'spSites', 'spUsed', 'spNear', 'spInactive' ], 0 );
+		$summary   = array_fill_keys( [ 'odAccounts', 'odUsed', 'odNear', 'odFull', 'odEmpty', 'spSites', 'spUsed', 'spNear', 'spMaxed', 'spInactive' ], 0 );
 		$od        = new Row_Store();
 		foreach ( $state['od'] as $r ) {
 			if ( self::truthy( $r['isDeleted'] ?? null ) ) {
@@ -91,13 +100,20 @@ final class Storage extends Report_Base {
 			$used  = (float) ( $r['storageUsedByte'] ?? 0 );
 			$alloc = (float) ( $r['storageAllocatedByte'] ?? 0 );
 			$pct   = $alloc > 0 ? round( 100 * $used / $alloc, 1 ) : null;
+			if ( $alloc >= self::SITE_MAX && $pct < self::SITE_MAX_NEAR ) {
+				$pct = null;
+			}
 			$last  = (string) ( $r['lastActivityDate'] ?? '' );
 			$url   = self::site_url( $r );
+			// A tenant without OneDrive accounts still has its site owners concealed.
+			$concealed = $concealed || Usage::concealed_id( (string) ( $r['ownerPrincipalName'] ?? '' ) );
 			$summary['spSites']++;
 			$summary['spUsed']     += $used;
 			$summary['spNear']     += (int) ( null !== $pct && $pct >= 90 );
+			$summary['spMaxed']    += (int) ( $alloc >= self::SITE_MAX );
 			$summary['spInactive'] += (int) ( '' === $last || ( strtotime( $last ) ?: 0 ) < time() - 180 * DAY_IN_SECONDS );
 			$sp->add( [
+				'siteId'       => self::site_id( $r ),
 				'url'          => $url,
 				'owner'        => (string) ( $r['ownerDisplayName'] ?? '' ),
 				'ownerUpn'     => (string) ( $r['ownerPrincipalName'] ?? '' ),
@@ -112,7 +128,7 @@ final class Storage extends Report_Base {
 		}
 		$summary['refreshDate'] = $refresh;
 		if ( ! empty( $state['spIncomplete'] ) ) {
-			foreach ( [ 'spSites', 'spUsed', 'spNear', 'spInactive' ] as $metric ) {
+			foreach ( [ 'spSites', 'spUsed', 'spNear', 'spMaxed', 'spInactive' ] as $metric ) {
 				$summary[ $metric ] = null;
 			}
 		}
@@ -128,6 +144,15 @@ final class Storage extends Report_Base {
 	private static function site_url( array $r ): string {
 		$url = (string) ( $r['siteUrl'] ?? $r['siteURL'] ?? '' );
 		return preg_match( '#^https://#i', $url ) ? $url : '';
+	}
+
+	/**
+	 * "Site Id" tells one site from another when Microsoft sends no address (names concealed, or the
+	 * column simply empty). Only a real identifier counts: the same zeros in every row name no site.
+	 */
+	private static function site_id( array $r ): string {
+		$id = strtolower( trim( (string) ( $r['siteId'] ?? '' ) ) );
+		return preg_match( '/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/D', $id ) && '' !== trim( $id, '0-' ) ? $id : '';
 	}
 
 	private static function truthy( $v ): bool {

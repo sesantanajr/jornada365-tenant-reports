@@ -213,6 +213,7 @@ final class Device_Sync extends Report_Base {
 			$summary[ 'ok' === $r['s'] ? 'ok' : ( 'skipped' === $r['s'] ? 'skipped' : 'failed' ) ]++;
 			$summary['byStatus'][ $r['s'] ] = ( $summary['byStatus'][ $r['s'] ] ?? 0 ) + 1;
 		}
-		return [ 'rows' => $rows, 'summary' => $summary, '_meta' => [ 'rows' => count( $rows ), 'action' => (string) ( $params['action'] ?? 'sync' ) ] ];
+		$action = (string) ( $params['action'] ?? 'sync' );
+		return [ 'rows' => $rows, 'summary' => $summary, '_meta' => [ 'rows' => count( $rows ), 'action' => $action ] ];
 	}
 }

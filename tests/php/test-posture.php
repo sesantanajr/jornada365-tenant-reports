@@ -18,12 +18,14 @@ test( 'posture: the facts of every area arrive, with no name of a person', funct
 	$r = report( Posture::class );
 	$f = $r['facts'];
 	same( [ 'users' => 66, 'capable' => 54, 'admins' => 6, 'adminsCapable' => 5 ], $f['mfa'] );
-	same( [ 2, 3, 8 ], [ $f['roles']['globalAdminsSynced'], $f['roles']['privilegedEligible'], count( $f['ca'] ) ] );
-	ok( $f['roles']['globalAdmins'] > 2, 'the members of a group that holds the role are counted' );
-	same( [ 'tier0' => 1, 'tier0Names' => [ 'Payroll Sync' ], 'dataAccess' => 1, 'dataNames' => [ 'Backup 365' ], 'riskyGrants' => 1 ], $f['apps'] );
-	same( [ 'personalWindowsBlocked' => false, 'apnsDays' => 12, 'vppMinDays' => 21, 'depMinDays' => 140 ], $f['intune'] );
+	same( [ 4, 3, 8 ], [ $f['roles']['globalAdminsSynced'], $f['roles']['privilegedEligible'], count( $f['ca'] ) ] );
+	// two hold the role directly, four through a group (one of them is one of the two), one can activate it in PIM
+	same( [ 6, 1 ], [ $f['roles']['globalAdmins'], $f['roles']['globalAdminsEligible'] ], 'each account once, whoever can activate the role included' );
+	same( [ 'tier0' => 1, 'tier0Names' => [ 'Payroll Sync' ], 'dataAccess' => 1, 'dataNames' => [ 'Backup 365' ], 'riskyGrants' => 1, 'unidentified' => 0 ], $f['apps'] );
+	same( [ 'appleTokens' => 3, 'personalWindowsBlocked' => false, 'apnsDays' => 12, 'vppMinDays' => 21, 'vppInvalid' => 0, 'depMinDays' => 140 ], $f['intune'] );
 	same( [ 'guestRole' => 'guest', 'invites' => 'everyone', 'userConsent' => 'low', 'createApps' => true ], $f['authorization'] );
-	same( [ 'incidentsActive' => 4, 'incidentsHigh' => 2, 'incidentsUnassigned' => 3, 'incidentsStale' => 2 ], $f['defender'] );
+	// the same incidents the Defender screen calls open: active and in progress
+	same( [ 'incidentsOpen' => 6, 'incidentsHigh' => 2, 'incidentsUnassigned' => 3, 'incidentsStale' => 3, 'capped' => false ], $f['defender'] );
 	same( [ 'high' => 1, 'medium' => 1, 'low' => 1, 'compromised' => 1 ], $f['riskyUsers'] );
 	same( 'phishing-resistant', $f['ca'][0]['strength'], 'a strength made by the tenant is read by what it allows' );
 	same( [ true, false ], [ $f['sync']['passwordHashSync'], $f['sync']['blockHardMatch'] ] );
@@ -196,12 +198,14 @@ test( 'defender: what belongs to the tenant keeps a name the screens never trans
 
 test( 'the page loads every script that brings screens, and lets the analysis engine run', function () {
 	$plugin = dirname( __DIR__, 2 ) . '/wordpress/jornada365-tenant-portal';
-	ok( preg_match( "/foreach \( \[ ([^\]]+) \] as \\\$j365_js \)/", (string) file_get_contents( "$plugin/templates/app.php" ), $m ), 'the list of scripts of the page' );
-	$page = array_map( static fn( $s ) => trim( $s, " '" ), explode( ',', $m[1] ) );
+	ok( str_contains( (string) file_get_contents( "$plugin/templates/app.php" ), 'foreach ( Shortcode::scripts( (bool) $j365_session ) as $j365_js )' ), 'the page takes its scripts from one list' );
+	$page = J365TP\Shortcode::scripts( true );
 	// xlsx.js is fetched when a workbook is asked for; everything else must be on the page, portal.js last.
-	$files = array_map( static fn( $f ) => basename( $f, '.js' ), glob( "$plugin/assets/js/*.js" ) );
+	$files = array_map( static fn( $f ) => str_replace( [ "$plugin/assets/js/", '.js' ], '', $f ), array_merge( glob( "$plugin/assets/js/*.js" ), glob( "$plugin/assets/js/views/*.js" ) ) );
 	same( [], array_values( array_diff( $files, $page, [ 'xlsx' ] ) ), 'scripts of the plugin the page does not load' );
+	same( [], array_values( array_diff( $page, $files ) ), 'scripts the page asks for and the plugin does not have' );
 	same( 'portal', end( $page ), 'portal.js runs after the screens it installs' );
+	same( [ 'core', 'auth', 'landing' ], J365TP\Shortcode::scripts( false ), 'a visitor gets the public home alone' );
 	$shortcode = (string) file_get_contents( "$plugin/includes/class-shortcode.php" );
 	ok( str_contains( $shortcode, "script-src 'self' 'nonce-{\$n}' 'wasm-unsafe-eval'" ), 'the policy of the page allows WebAssembly, and nothing else new' );
 	ok( ! str_contains( $shortcode, "'unsafe-eval'" ), 'no eval of text' );

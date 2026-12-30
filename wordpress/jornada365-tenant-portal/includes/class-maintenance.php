@@ -24,7 +24,7 @@ final class Maintenance {
 
 	/** One step failing never stops the others; expired data goes first. */
 	public function run(): void {
-		self::mark( [ 'cron' => time(), 'purge' => time() ] );
+		self::mark( [ 'cron' => time(), 'purge' => time(), 'jobs' => time() ] );
 		self::steps( self::PURGE + [
 			'identity_schedule' => [ Identity_Score_Schedule::class, 'run' ],
 			'brand'             => [ self::class, 'retry_brand' ],
@@ -37,16 +37,37 @@ final class Maintenance {
 		'jobs'             => [ Jobs::class, 'purge_old' ],
 		'audit'            => [ Audit::class, 'purge' ],
 		'identity_history' => [ Identity_History::class, 'purge_expired' ],
+		'transients'       => [ self::class, 'expired_transients' ],
 	];
 
-	/** WP-Cron can be off or stuck. The first visit after two hours removes the expired data, once the page was sent. */
+	/**
+	 * WP-Cron can be off or stuck. The first visit after two hours removes the expired data, once the page
+	 * was sent. What a report left behind does not wait that long: it is promised to last Jobs::TTL.
+	 */
 	public static function purge_if_overdue(): void {
 		// The plugin can be deleted while it is loaded ("wp plugin uninstall --deactivate").
-		if ( time() - (int) ( self::last()['purge'] ?? 0 ) < self::OVERDUE || ! is_file( J365TP_FILE ) ) {
+		if ( ! is_file( J365TP_FILE ) ) {
 			return;
 		}
-		self::mark( [ 'purge' => time() ] );
-		self::steps( self::PURGE );
+		$last = self::last();
+		if ( time() - (int) ( $last['purge'] ?? 0 ) >= self::OVERDUE ) {
+			self::mark( [ 'purge' => time(), 'jobs' => time() ] );
+			self::steps( self::PURGE );
+		} elseif ( time() - (int) ( $last['jobs'] ?? $last['purge'] ?? 0 ) >= Jobs::TTL ) {
+			self::mark( [ 'jobs' => time() ] );
+			self::steps( [ 'jobs' => self::PURGE['jobs'] ] );
+		}
+	}
+
+	/**
+	 * Limits, ended sessions and single-use marks are transients. Without an object cache each one is two
+	 * rows of wp_options, and WordPress removes the expired ones once a day: with many visitors that is a
+	 * day of rows. This is the same cleanup of WordPress, done with the rest of the expired data.
+	 */
+	public static function expired_transients(): void {
+		if ( function_exists( 'delete_expired_transients' ) ) {
+			delete_expired_transients();
+		}
 	}
 
 	public static function last(): array {

@@ -28,6 +28,8 @@ final class Spa_Auth {
 
 	public const BIND_COOKIE = 'j365tp_spa';
 	private const BIND_TTL   = 900;
+	/** Sign-ins one browser may have under way at the same time (one per tab). */
+	private const BIND_MAX   = 6;
 	private const PROBLEM_TTL = 600;
 	private const GUID       = '/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/';
 	/** Microsoft's "consumers" tenant (personal accounts). */
@@ -41,6 +43,7 @@ final class Spa_Auth {
 		register_rest_route( Rest_Api::NS, '/auth/begin', [ 'methods' => 'POST', 'callback' => [ self::class, 'rest_begin' ], 'permission_callback' => $xhr ] );
 		register_rest_route( Rest_Api::NS, '/auth/session', [ 'methods' => 'POST', 'callback' => [ self::class, 'rest_session' ], 'permission_callback' => $xhr ] );
 		register_rest_route( Rest_Api::NS, '/auth/fail', [ 'methods' => 'POST', 'callback' => [ self::class, 'rest_fail' ], 'permission_callback' => $xhr ] );
+		register_rest_route( Rest_Api::NS, '/auth/state', [ 'methods' => 'POST', 'callback' => [ self::class, 'rest_state' ], 'permission_callback' => $xhr ] );
 	}
 
 	/** Public endpoints answer only the portal's own XHR (the custom header forces a CORS preflight elsewhere). */
@@ -114,6 +117,10 @@ final class Spa_Auth {
 		if ( is_string( $hit ) ) {
 			return [ 'tenant_id' => 'none' === $hit ? '' : $hit, 'domain' => $domain, 'error' => 'none' === $hit ? 'not_found' : '' ];
 		}
+		// Only a question that reaches Microsoft counts: whoever asks for a domain already known is answered.
+		if ( ! Rate_Limiter::allow_site( 'discover', 300, 300 ) ) {
+			return [ 'tenant_id' => '', 'domain' => $domain, 'error' => 'rate' ];
+		}
 		$res = wp_remote_get( Token_Service::AUTHORITY . '/' . rawurlencode( $in ) . '/v2.0/.well-known/openid-configuration', [ 'timeout' => 15 ] );
 		if ( is_wp_error( $res ) ) {
 			return [ 'tenant_id' => '', 'domain' => $domain, 'error' => 'network' ];
@@ -150,18 +157,18 @@ final class Spa_Auth {
 			'personal'  => 'Contas pessoais (Outlook.com, Gmail…) não têm tenant do Microsoft 365. Use o e-mail corporativo.',
 			'not_found' => 'Não encontramos um tenant do Microsoft 365 para este domínio.',
 			'network'   => 'Não foi possível consultar a Microsoft agora. Tente novamente.',
+			'rate'      => 'Muitas tentativas. Aguarde alguns minutos.',
 		];
 		if ( '' !== $res['error'] ) {
-			return self::reply( [ 'ok' => false, 'code' => $res['error'], 'message' => $msg[ $res['error'] ] ?? $msg['network'] ], 'network' === $res['error'] ? 502 : 200 );
+			return self::reply( [ 'ok' => false, 'code' => $res['error'], 'message' => $msg[ $res['error'] ] ?? $msg['network'] ], [ 'network' => 502, 'rate' => 429 ][ $res['error'] ] ?? 200 );
 		}
 		$tid = $res['tenant_id'];
 		if ( ! Settings::tenant_allowed( $tid ) ) {
 			return self::reply( [ 'ok' => false, 'code' => 'tenant_not_allowed', 'message' => 'Este portal está restrito a tenants específicos e o seu não está na lista.' ] );
 		}
+		// Whether the operator suspended a tenant is told to whoever signs in to it (rest_session()),
+		// not to whoever types its domain here.
 		$tenant = Tenant_Repository::get( $tid );
-		if ( $tenant && 'revoked' === (string) $tenant['status'] ) {
-			return self::reply( [ 'ok' => false, 'code' => 'tenant_suspended', 'message' => 'O acesso deste tenant ao portal foi suspenso pelo operador.' ] );
-		}
 		$client = Tenant_Repository::client_id( $tenant );
 		$hint   = is_email( $q ) ? strtolower( $q ) : '';
 		return self::reply(
@@ -182,11 +189,51 @@ final class Spa_Auth {
 		return substr( hash_hmac( 'sha256', 'spa-nonce|' . $binding, Crypto::subkey( 'spa-auth' ) ), 0, 43 );
 	}
 
-	private static function bind_cookie( string $value, int $expires ): void {
+	/**
+	 * Each sign-in has a cookie of its own, named after its nonce: two tabs signing in at the same time
+	 * finish each with its own.
+	 */
+	public static function bind_name( string $nonce ): string {
+		return preg_match( '/^[A-Za-z0-9_-]{20,64}$/D', $nonce ) ? self::BIND_COOKIE . '_' . substr( hash( 'sha256', $nonce ), 0, 16 ) : '';
+	}
+
+	private static function bind_cookie( string $name, string $value, int $expires ): void {
 		if ( headers_sent() ) {
 			return;
 		}
-		setcookie( self::BIND_COOKIE, $value, [ 'expires' => $expires, 'path' => '/', 'secure' => true, 'httponly' => true, 'samesite' => 'Lax' ] );
+		setcookie( $name, $value, [ 'expires' => $expires, 'path' => '/', 'secure' => true, 'httponly' => true, 'samesite' => 'Lax' ] );
+		// What the request set is what the rest of the request sees.
+		if ( $expires > time() ) {
+			$_COOKIE[ $name ] = $value;
+		} else {
+			unset( $_COOKIE[ $name ] );
+		}
+	}
+
+	/** When a binding value was made ("<time>.<random>"), or 0 when it is not one. */
+	private static function bind_time( string $bind ): int {
+		return preg_match( '/^(\d{9,11})\.[A-Za-z0-9_-]{20,}$/D', $bind, $m ) ? (int) $m[1] : 0;
+	}
+
+	/** Sign-ins that were abandoned leave: the browser carries a handful of these cookies, never a pile. */
+	private static function forget_old_attempts(): void {
+		$now  = time();
+		$open = [];
+		foreach ( $_COOKIE as $name => $value ) {
+			if ( ! is_string( $name ) || ! preg_match( '/^' . self::BIND_COOKIE . '_[0-9a-f]{16}$/D', $name ) ) {
+				continue;
+			}
+			$made = is_string( $value ) ? self::bind_time( $value ) : 0;
+			if ( $made <= 0 || $made > $now + 60 || $now - $made > self::BIND_TTL ) {
+				self::bind_cookie( $name, '', $now - 3600 );
+				continue;
+			}
+			$open[ $name ] = $made;
+		}
+		arsort( $open );
+		foreach ( array_slice( array_keys( $open ), self::BIND_MAX - 1 ) as $name ) {
+			self::bind_cookie( (string) $name, '', $now - 3600 );
+		}
 	}
 
 	/** Starts a sign-in: only this browser (cookie) can finish it, and only once (nonce in the ID token). */
@@ -194,9 +241,29 @@ final class Spa_Auth {
 		if ( ! Rate_Limiter::allow( 'spa-begin', 30, 300 ) ) {
 			return self::reply( [ 'ok' => false, 'code' => 'rate', 'message' => 'Muitas tentativas. Aguarde alguns minutos.' ], 429 );
 		}
-		$bind = Crypto::random_token( 24 );
-		self::bind_cookie( $bind, time() + self::BIND_TTL );
-		return self::reply( [ 'ok' => true, 'nonce' => self::nonce_for( $bind ), 'ttl' => self::BIND_TTL ] );
+		$bind  = time() . '.' . Crypto::random_token( 24 );
+		$nonce = self::nonce_for( $bind );
+		self::forget_old_attempts();
+		self::bind_cookie( self::bind_name( $nonce ), $bind, time() + self::BIND_TTL );
+		return self::reply( [ 'ok' => true, 'nonce' => $nonce, 'ttl' => self::BIND_TTL ] );
+	}
+
+	/**
+	 * A page that is already open asks which session this browser has now. It gets the CSRF token of
+	 * that session and the key of the person it belongs to (Session::person_key()), and adopts the token
+	 * only when the person is the one the page was drawn for. Only a page of the portal itself reads this.
+	 */
+	public static function rest_state( WP_REST_Request $request ): WP_REST_Response {
+		if ( ! Request::same_origin( (string) $request->get_header( 'origin' ) ) ) {
+			return self::reply( [ 'ok' => false, 'code' => 'origin' ], 403 );
+		}
+		if ( ! Rate_Limiter::allow( 'spa-state', 60, 300 ) ) {
+			return self::reply( [ 'ok' => false, 'code' => 'rate', 'message' => 'Muitas tentativas. Aguarde alguns minutos.' ], 429 );
+		}
+		if ( ! Session::current() ) {
+			return self::reply( [ 'ok' => false, 'code' => 'signed_out' ] );
+		}
+		return self::reply( [ 'ok' => true, 'nonce' => Session::csrf_token(), 'person' => Session::person_key(), 'logoutUrl' => Router::logout_url() ] );
 	}
 
 	/** Microsoft answered the redirect with an error: explain it on the portal's problem page. */
@@ -217,11 +284,24 @@ final class Spa_Auth {
 		// The tenant is only what the browser says. It helps to build the page, but it is not recorded:
 		// otherwise a visitor could write events in the audit of someone else's tenant.
 		Audit::log( 'login_error', '', '', [ 'problem' => $code, 'ms' => $ms['ms_code'], 'trace' => $ms['trace'] ] );
-		return self::problem( $code, $ms + [ 'tenant_id' => preg_match( self::GUID, $tid ) ? $tid : '', '_unverified' => true ], 'cancelled' === $code ? 200 : 403 );
+		return self::unproven_problem( $code, $ms + [ 'tenant_id' => preg_match( self::GUID, $tid ) ? $tid : '', '_unverified' => true ], 'cancelled' === $code ? 200 : 403 );
 	}
 
 	/**
-	 * Finishes the sign-in. Body: { id_token, client_id }; header X-J365-Graph: delegated Graph token.
+	 * What a visitor who has proven nothing makes the server keep has a ceiling for the whole site,
+	 * whatever the address of who asks: the pages that wait ten minutes to be shown, here, and the rows
+	 * of the audit, which Audit::log() bounds for every caller (Audit::ANONYMOUS_PER_HOUR).
+	 */
+	private static function unproven_problem( string $code, array $ctx, int $status ): WP_REST_Response {
+		if ( ! Rate_Limiter::allow_site( 'anon-problem', 300, self::PROBLEM_TTL ) ) {
+			return self::reply( [ 'ok' => false, 'code' => 'rate', 'message' => 'Muitas tentativas. Aguarde alguns minutos.' ], 429 );
+		}
+		return self::problem( $code, $ctx, $status );
+	}
+
+	/**
+	 * Finishes the sign-in. Body: { id_token, client_id, nonce }; header X-J365-Graph: delegated Graph
+	 * token. The nonce is the one rest_begin() gave to this attempt: it names the cookie that binds it.
 	 */
 	public static function rest_session( WP_REST_Request $request ): WP_REST_Response {
 		if ( ! Rate_Limiter::allow( 'spa-session', 30, 300 ) ) {
@@ -230,23 +310,27 @@ final class Spa_Auth {
 		$body     = (array) ( $request->get_json_params() ?: [] );
 		$id_token = (string) ( $body['id_token'] ?? '' );
 		$client   = strtolower( (string) ( $body['client_id'] ?? '' ) );
-		$bind     = (string) ( $_COOKIE[ self::BIND_COOKIE ] ?? '' );
-		self::bind_cookie( '', time() - 3600 ); // one-time use
+		$cookie   = self::bind_name( (string) ( $body['nonce'] ?? '' ) );
+		$bind     = '' !== $cookie && is_string( $_COOKIE[ $cookie ] ?? null ) ? $_COOKIE[ $cookie ] : '';
+		if ( '' !== $cookie ) {
+			self::bind_cookie( $cookie, '', time() - 3600 ); // one-time use
+		}
+		$age = time() - self::bind_time( $bind );
 
-		if ( '' === $bind || ! preg_match( self::GUID, $client ) || strlen( $id_token ) > 16000 ) {
-			return self::problem( 'state_expired', [], 400 );
+		if ( '' === $bind || $age < -60 || $age > self::BIND_TTL || ! preg_match( self::GUID, $client ) || strlen( $id_token ) > 16000 ) {
+			return self::unproven_problem( 'state_expired', [], 400 );
 		}
 		// Single use on the server too: the same cookie + ID token can never open a second session.
 		$used = 'j365tp_spa_used_' . substr( hash_hmac( 'sha256', $bind, Crypto::subkey( 'spa-auth' ) ), 0, 32 );
 		if ( false !== get_transient( $used ) ) {
-			return self::problem( 'state_expired', [], 400 );
+			return self::unproven_problem( 'state_expired', [], 400 );
 		}
 		set_transient( $used, 1, self::BIND_TTL );
 		try {
 			$verified = Jwt::verify_id_token( $id_token, $client, self::nonce_for( $bind ) );
 		} catch ( \Throwable $e ) {
 			Audit::log( 'login_error', '', '', [ 'stage' => 'jwt', 'description' => mb_substr( $e->getMessage(), 0, 200 ) ] );
-			return self::problem( 'generic', [ 'ms_code' => 'id_token' ], 400 );
+			return self::unproven_problem( 'generic', [ 'ms_code' => 'id_token' ], 400 );
 		}
 
 		$claims = $verified['claims'];
@@ -293,12 +377,19 @@ final class Spa_Auth {
 			}
 			// An app of another directory can never be bound to this tenant: it must exist here.
 			try {
-				$app = ( new Graph_Client( $tid ) )->get( "/v1.0/applications(appId='" . rawurlencode( $client ) . "')?\$select=id,appId,signInAudience" );
+				$app = ( new Graph_Client( $tid ) )->within( 10 )->get( "/v1.0/applications(appId='" . rawurlencode( $client ) . "')?\$select=id,appId,signInAudience" );
 			} catch ( Graph_Exception $e ) {
 				Audit::log( 'login_app_check_failed', $tid, $upn, [ 'status' => $e->getCode() ] );
 				return self::problem( 404 === $e->getCode() ? 'app_foreign' : 'consent_incomplete', $ctx + [ 'ms_code' => (string) $e->graph_code() ] );
+			} catch ( Graph_Throttled $e ) {
+				Audit::log( 'login_app_check_failed', $tid, $upn, [ 'status' => $e->getCode() ] );
+				return self::problem( 'microsoft_unavailable', $ctx + [ 'ms_code' => $e->reason ], 503 );
 			}
-			Tenant_Repository::register_app( $tid, $client, (string) ( $app['id'] ?? '' ), $upn, '' === $registered ? 'manual' : (string) ( $tenant['settings']['app_mode'] ?? 'manual' ) );
+			if ( ! Tenant_Repository::register_app( $tid, $client, (string) ( $app['id'] ?? '' ), $upn, '' === $registered ? 'manual' : (string) ( $tenant['settings']['app_mode'] ?? 'manual' ) ) ) {
+				// Without the app on record every call would be refused, and the browser would come back here.
+				Audit::log( 'login_error', $tid, $upn, [ 'problem' => 'not_recorded' ] );
+				return self::problem( 'not_recorded', $ctx, 503 );
+			}
 			Audit::log( 'tenant_app_registered', $tid, $upn, [ 'client_id' => $client, 'replaced' => '' !== $registered ] );
 			$tenant = Tenant_Repository::get( $tid );
 			if ( ! $auth['allowed'] ) {
@@ -319,6 +410,7 @@ final class Spa_Auth {
 				'graph_error'      => 'microsoft_unavailable',
 				'account_missing'  => 'account_missing',
 				'account_disabled' => 'account_disabled',
+				'access_expired'   => 'access_expired',
 			][ $auth['code'] ?? '' ] ?? 'role_missing';
 			return self::problem(
 				$problem,
@@ -331,8 +423,7 @@ final class Spa_Auth {
 			);
 		}
 
-		Session::destroy();
-		Session::create( $tid, $oid, $upn, $name, $auth['roles'], Org::lookup( $tid ) );
+		Session::open( $tid, $oid, $upn, $name, $auth['roles'], Org::lookup( $tid ) );
 		Tenant_Repository::touch_login( $tid );
 		Audit::log( 'login_success', $tid, $upn, [ 'roles' => array_column( $auth['roles'], 'name' ), 'consent' => $consent['state'], 'model' => 'per_tenant' ] );
 
@@ -379,6 +470,9 @@ final class Spa_Auth {
 		$css   = add_query_arg( 'ver', $ver, J365TP_URL . 'assets/css/portal.css' );
 		$theme = isset( $_COOKIE['j365_theme'] ) && 'dark' === $_COOKIE['j365_theme'] ? 'dark' : 'light';
 		$js    = static fn( string $f ) => '<script src="' . esc_url( add_query_arg( 'ver', $ver, J365TP_URL . 'assets/js/' . $f . '.js' ) ) . '" defer></script>';
+		$tags  = implode( '', array_map( $js, Shortcode::SIGN_IN_SCRIPTS ) );
+		// What this page says while it works waits for the texts (auth.js): they come from the file the browser keeps.
+		$dict  = Shortcode::late_dictionary( true );
 		// Diagnóstico: only a page built for this very request can repeat the value it was sent.
 		$probe = (string) wp_unslash( $_SERVER['HTTP_X_J365_PROBE'] ?? '' ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- strict format below
 		$probe = preg_match( '/^[a-f0-9]{16}$/D', $probe ) ? $probe : '';
@@ -393,8 +487,9 @@ final class Spa_Auth {
 			. '<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex,nofollow">'
 			. '<title>' . esc_html( I18n::t( 'Entrando…' ) . ' · ' . Settings::brand_name() ) . '</title>'
 			. '<link rel="stylesheet" href="' . esc_url( $css ) . '">'
-			. '<script nonce="' . esc_attr( $nonce ) . '">window.J365TP = ' . Shortcode::config_json() . ';</script>' // phpcs:ignore WordPress.Security.EscapeOutput -- JSON with HEX flags
-			. $js( 'core' ) . $js( 'auth' )
+			. ( '' !== $dict ? '<link rel="preload" href="' . esc_url( $dict ) . '" as="fetch" crossorigin>' : '' )
+			. '<script nonce="' . esc_attr( $nonce ) . '">window.J365TP = ' . Shortcode::config_json( $dict ) . ';</script>' // phpcs:ignore WordPress.Security.EscapeOutput -- JSON with HEX flags
+			. $tags
 			. '</head><body class="j365-body" data-j365-page="spa"' . ( '' !== $probe ? ' data-probe="' . esc_attr( $probe ) . '"' : '' ) . '><div class="j365tp">'
 			. '<div class="lx-bg" aria-hidden="true"><i class="blob b1"></i><i class="blob b2"></i><i class="blob b3"></i><div class="gridlines"></div><div class="grain"></div></div>'
 			. '<main class="sp"><article class="sp-card tone-info" id="j365-spa"><div class="sp-top">' . Router::brand_html() . '</div>'

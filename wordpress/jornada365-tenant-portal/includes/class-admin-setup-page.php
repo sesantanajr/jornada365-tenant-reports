@@ -273,7 +273,7 @@ final class Admin_Setup_Page {
 				<?php else : ?>
 					<p>Abra o portal neste navegador (você já está logado no WordPress) e clique em <strong>Entrar com Microsoft 365</strong>.</p>
 					<a class="cta" href="<?php echo esc_url( $setup ); ?>" target="_blank" rel="noopener">Abrir o portal e registrar</a>
-					<?php if ( Settings::client_secret() ) : ?><p style="color:#b32d2e">Há um client secret legado salvo; ao registrar pelo portal ele é substituído pelo certificado e os secrets <code>wordpress-*</code> são removidos do app.</p><?php endif; ?>
+					<?php if ( Settings::client_secret() ) : ?><p style="color:#b32d2e">Há um client secret legado salvo; ao registrar pelo portal ele é substituído pelo certificado, e os secrets e as credenciais federadas do app são removidos.</p><?php endif; ?>
 				<?php endif; ?>
 				<details style="margin-top:12px"><summary>Como o portal registra o aplicativo</summary>
 					<ul style="list-style:disc;margin-left:22px">

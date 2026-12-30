@@ -23,6 +23,28 @@ test( 'an address keeps the resource and loses IDs, names and parameters', funct
 	}
 } );
 
+test( 'two resources the portal reads never share one address', function () {
+	$id = '11111111-2222-3333-4444-555555555555';
+	foreach ( [
+		'https://graph.microsoft.com/v1.0/security/incidents?$top=50&$filter=status eq \'active\''   => 'graph /v1.0/security/incidents',
+		'https://graph.microsoft.com/v1.0/security/alerts_v2?$top=100'                              => 'graph /v1.0/security/alerts_v2',
+		'https://graph.microsoft.com/v1.0/security/attackSimulation/simulations'                    => 'graph /v1.0/security/attackSimulation/simulations',
+		'https://graph.microsoft.com/v1.0/admin/serviceAnnouncement/healthOverviews'                => 'graph /v1.0/admin/serviceAnnouncement/healthOverviews',
+		'https://graph.microsoft.com/v1.0/admin/serviceAnnouncement/issues?$filter=isResolved eq false' => 'graph /v1.0/admin/serviceAnnouncement/issues',
+		'https://graph.microsoft.com/v1.0/directory/deviceLocalCredentials?$select=id&$top=999'     => 'graph /v1.0/directory/deviceLocalCredentials',
+		'https://graph.microsoft.com/v1.0/directory/subscriptions'                                  => 'graph /v1.0/directory/subscriptions',
+		'https://graph.microsoft.com/beta/deviceManagement/depOnboardingSettings?$select=id'        => 'graph /beta/deviceManagement/depOnboardingSettings',
+		'https://graph.microsoft.com/v1.0/deviceManagement/userExperienceAnalyticsScoreHistory'     => 'graph /v1.0/deviceManagement/userExperienceAnalyticsScoreHistory',
+		'https://graph.microsoft.com/v1.0/deviceManagement/userExperienceAnalyticsAppHealthOverview' => 'graph /v1.0/deviceManagement/userExperienceAnalyticsAppHealthOverview',
+		// What comes after the name of a resource is still an ID.
+		"https://graph.microsoft.com/v1.0/security/incidents/$id"                                   => 'graph /v1.0/security/incidents/{…}',
+		"https://graph.microsoft.com/v1.0/directory/deviceLocalCredentials/$id?\$select=credentials" => 'graph /v1.0/directory/deviceLocalCredentials/{…}',
+		'https://graph.microsoft.com/v1.0/security/maria'                                           => 'graph /v1.0/security/{…}',
+	] as $url => $expected ) {
+		same( $expected, Scrubber::address( $url ), $url );
+	}
+} );
+
 test( 'an answer becomes its status and the code of the error, never its message', function () {
 	$graph = '{"error":{"code":"Authorization_RequestDenied","message":"Conta maria.silva@contoso.example"}}';
 	$login = '{"error":"invalid_grant","error_description":"AADSTS700082: The refresh token of maria expired. Trace ID: 1"}';

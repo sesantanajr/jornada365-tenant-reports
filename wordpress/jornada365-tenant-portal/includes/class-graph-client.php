@@ -45,6 +45,16 @@ final class Graph_Client {
 		$this->deadline = $deadline;
 	}
 
+	/**
+	 * For a call someone is waiting for (a sign-in, a click): Graph gets this many seconds in all. A
+	 * pause or an outage is then reported at once (Graph_Throttled) instead of being waited out with
+	 * the request, and the PHP worker, held for up to a minute.
+	 */
+	public function within( float $seconds ): self {
+		$this->deadline = microtime( true ) + max( 1.0, $seconds );
+		return $this;
+	}
+
 	private function can_wait( int $seconds ): bool {
 		return $this->deadline <= 0 || microtime( true ) + $seconds <= $this->deadline + 20;
 	}
@@ -87,6 +97,44 @@ final class Graph_Client {
 		$n           = array_values( array_unique( $this->notes ) );
 		$this->notes = [];
 		return $n;
+	}
+
+	/**
+	 * Without this preference Graph answers "unknownFutureValue" for every enum member added after the
+	 * API version was published. Preferences share one header, separated by commas.
+	 */
+	private static function prefer_enums( array $headers ): array {
+		foreach ( $headers as $name => $value ) {
+			if ( 0 === strcasecmp( (string) $name, 'Prefer' ) ) {
+				$value = trim( (string) $value );
+				if ( false === stripos( $value, 'include-unknown-enum-members' ) ) {
+					$headers[ $name ] = ( '' === $value ? '' : $value . ', ' ) . 'include-unknown-enum-members';
+				}
+				return $headers;
+			}
+		}
+		$headers['Prefer'] = 'include-unknown-enum-members';
+		return $headers;
+	}
+
+	/**
+	 * A 401 is about the token only when Microsoft says so: the error code InvalidAuthenticationToken, or
+	 * a WWW-Authenticate challenge with invalid_token or insufficient_claims (a session revoked under
+	 * Continuous Access Evaluation). A service that answers 401 for reasons of its own leaves the token
+	 * as good as it was: renewing it, or signing in again, would only repeat the refusal.
+	 *
+	 * @param mixed $error     The "error" object of the answer.
+	 * @param mixed $challenge The WWW-Authenticate header: one text, or a list of them.
+	 */
+	private static function token_refused( $error, $challenge ): bool {
+		for ( $depth = 0; is_array( $error ) && $depth < 5; $depth++ ) {
+			if ( is_string( $error['code'] ?? null ) && 0 === strcasecmp( $error['code'], 'InvalidAuthenticationToken' ) ) {
+				return true;
+			}
+			$error = $error['innerError'] ?? $error['innererror'] ?? null;
+		}
+		$challenge = implode( ', ', array_filter( (array) $challenge, 'is_string' ) );
+		return (bool) preg_match( '/\berror\s*=\s*"?(?:invalid_token|insufficient_claims)\b/i', $challenge );
 	}
 
 	/** Batch sub-request URLs are relative to the API version. */
@@ -181,10 +229,12 @@ final class Graph_Client {
 	public function batch( array $requests, bool $retry_throttled = true ): array {
 		$results = [];
 		foreach ( array_chunk( $requests, 20 ) as $chunk ) {
-			$payload = [ 'requests' => array_values( $chunk ) ];
+			// Each request of a batch carries its own headers: the preference goes in every one of them.
+			$payload = [ 'requests' => array_map( static fn( $req ) => array_merge( $req, [ 'headers' => self::prefer_enums( (array) ( $req['headers'] ?? [] ) ) ] ), array_values( $chunk ) ) ];
 			// A JSON batch submitted by POST is retryable as a read when it contains only GETs.
 			$read    = ! array_filter( $chunk, static fn( $req ) => 'GET' !== strtoupper( $req['method'] ?? 'GET' ) );
 			$data    = $this->request( 'POST', '/v1.0/$batch', $payload, [], $read );
+			$refused = false;
 			foreach ( $data['responses'] ?? [] as $resp ) {
 				$id             = (string) ( $resp['id'] ?? '' );
 				$results[ $id ] = [
@@ -196,10 +246,15 @@ final class Graph_Client {
 					$results[ $id ]['retryAfter'] = self::retry_interval( (array) ( $resp['headers'] ?? [] ) );
 					$results[ $id ]['retryReason'] = 429 === $status ? 'throttled' : 'network';
 				}
+				if ( 401 === $status && ! $refused ) {
+					$sent    = array_change_key_case( (array) ( $resp['headers'] ?? [] ), CASE_LOWER );
+					$refused = self::token_refused( is_array( $resp['body'] ?? null ) ? ( $resp['body']['error'] ?? null ) : null, $sent['www-authenticate'] ?? '' );
+				}
 			}
 			// One service refusing the token (Intune does it when it is not set up) must not discard the
-			// answers of the others. When every request is refused, the token itself is the problem.
-			if ( $read && Settings::per_tenant() && [ 401 ] === array_values( array_unique( array_column( $results, 'status' ) ) ) ) {
+			// answers of the others. When every request is refused and Microsoft names the token, the
+			// token itself is the problem.
+			if ( $read && $refused && Settings::per_tenant() && [ 401 ] === array_values( array_unique( array_column( $results, 'status' ) ) ) ) {
 				throw new Graph_Exception( 'A autorização da Microsoft expirou ou foi revogada. A página vai renová-la.', 401, 'j365_token' );
 			}
 			// Job reports save completed responses and retry the throttled subset in a later poll.
@@ -230,14 +285,14 @@ final class Graph_Client {
 				'method'      => $method,
 				'timeout'     => $this->http_timeout( $read ),
 				'redirection' => 0,
-				'headers' => array_merge(
+				'headers' => self::prefer_enums( array_merge(
 					[
 						'Authorization' => 'Bearer ' . $token,
 						'Accept'        => 'application/json',
 						'User-Agent'    => 'Jornada365-TenantPortal/' . J365TP_VERSION,
 					],
 					$headers
-				),
+				) ),
 			];
 			if ( null !== $body ) {
 				$args['headers']['Content-Type'] = 'application/json';
@@ -299,9 +354,11 @@ final class Graph_Client {
 			}
 			if ( 401 === $status && Settings::per_tenant() ) {
 				// Delegated token expired or revoked (CAE): the browser renews it and repeats the call.
-				throw new Graph_Exception( 'A autorização da Microsoft expirou ou foi revogada. A página vai renová-la.', 401, 'j365_token' );
-			}
-			if ( 401 === $status && $attempt <= 2 ) {
+				// Any other 401 is this service's own refusal and is reported as such, further down.
+				if ( self::token_refused( json_decode( $raw, true )['error'] ?? null, wp_remote_retrieve_header( $response, 'www-authenticate' ) ) ) {
+					throw new Graph_Exception( 'A autorização da Microsoft expirou ou foi revogada. A página vai renová-la.', 401, 'j365_token' );
+				}
+			} elseif ( 401 === $status && $attempt <= 2 ) {
 				$token = Token_Service::acquire( $this->tenant_id, true );
 				continue;
 			}
@@ -352,7 +409,7 @@ final class Graph_Client {
 		$ua      = 'Jornada365-TenantPortal/' . J365TP_VERSION;
 		while ( true ) {
 			$attempt++;
-			$res = wp_remote_get( $this->url( $path ), [ 'timeout' => $this->http_timeout(), 'redirection' => 0, 'headers' => [ 'Authorization' => 'Bearer ' . $token, 'User-Agent' => $ua ] ] );
+			$res = wp_remote_get( $this->url( $path ), [ 'timeout' => $this->http_timeout(), 'redirection' => 0, 'headers' => self::prefer_enums( [ 'Authorization' => 'Bearer ' . $token, 'User-Agent' => $ua ] ) ] );
 			if ( is_wp_error( $res ) ) {
 				if ( $this->deadline > 0 ) {
 					throw new Graph_Throttled( 'A conexão com o Microsoft Graph falhou. O relatório tentará novamente.', 2, 0, 'network' );
@@ -381,9 +438,10 @@ final class Graph_Client {
 				return self::parse_csv( $raw, $columns, $this->deadline > 0 );
 			}
 			if ( 401 === $status && Settings::per_tenant() ) {
-				throw new Graph_Exception( 'A autorização da Microsoft expirou ou foi revogada. A página vai renová-la.', 401, 'j365_token' );
-			}
-			if ( 401 === $status && $attempt <= 2 ) {
+				if ( self::token_refused( json_decode( $raw, true )['error'] ?? null, wp_remote_retrieve_header( $res, 'www-authenticate' ) ) ) {
+					throw new Graph_Exception( 'A autorização da Microsoft expirou ou foi revogada. A página vai renová-la.', 401, 'j365_token' );
+				}
+			} elseif ( 401 === $status && $attempt <= 2 ) {
 				$token = Token_Service::acquire( $this->tenant_id, true );
 				continue;
 			}
@@ -411,7 +469,9 @@ final class Graph_Client {
 			if ( ! preg_match( '#^https://[a-z0-9.-]+\.[a-z]{2,}(?::443)?/#i', $location ) ) {
 				break;
 			}
-			$response = wp_safe_remote_get( $location, [ 'timeout' => $this->http_timeout( true, 120 ), 'redirection' => 0, 'headers' => [ 'User-Agent' => $user_agent ] ] );
+			// The file comes in one piece and a new try starts from the first byte, so it gets the time a
+			// change gets (up to 40 s past the step, still under the job lock), not what is left of the step.
+			$response = wp_safe_remote_get( $location, [ 'timeout' => $this->http_timeout( false, 120 ), 'redirection' => 0, 'headers' => [ 'User-Agent' => $user_agent ] ] );
 			if ( is_wp_error( $response ) ) {
 				if ( $this->deadline > 0 ) {
 					throw new Graph_Throttled( 'A conexão foi interrompida ao baixar o relatório. Tentando novamente.', 2, 0, 'network' );

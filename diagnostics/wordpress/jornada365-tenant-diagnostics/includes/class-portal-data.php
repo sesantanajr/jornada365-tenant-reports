@@ -11,8 +11,15 @@ if ( ! defined( 'ABSPATH' ) ) {
  */
 final class Portal_Data {
 
-	/** Audit events that anybody on the internet can cause before the portal knows who is asking. */
-	private const UNVERIFIED = [ 'login_error', 'access_problem', 'login_denied_tenant', 'login_tenant_not_connected', 'onboard_error', 'bootstrap_error', 'consent_error' ];
+	/**
+	 * Audit events that anybody on the internet can cause without ever entering the portal: before the
+	 * portal knows who is asking, or with an account of a tenant that is not connected to it. The last
+	 * one is the row the portal writes when those events reached their ceiling for the hour.
+	 */
+	private const UNVERIFIED = [
+		'login_error', 'access_problem', 'login_denied_tenant', 'login_tenant_not_connected', 'login_app_unknown',
+		'onboard_start', 'onboard_error', 'bootstrap_error', 'consent_error', 'consent_denied_tenant', 'audit_ceiling',
+	];
 
 	private static function table( string $name ): string {
 		global $wpdb;

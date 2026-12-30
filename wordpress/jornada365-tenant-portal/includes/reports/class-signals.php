@@ -47,67 +47,163 @@ final class Signals {
 		'e00e864a-17c5-4a4b-9c06-f5b95a8d5bd8', // Partner Tier2 Support
 	];
 
-	/** Application permissions of Microsoft Graph that let an application make itself an administrator. */
-	public const TIER0 = [ 'rolemanagement.readwrite.directory', 'approleassignment.readwrite.all', 'application.readwrite.all' ];
-
-	/** Application permissions that read the mail or the files of everybody. */
-	public const DATA = [ 'mail.read', 'mail.readwrite', 'files.read.all', 'files.readwrite.all', 'sites.read.all', 'sites.readwrite.all', 'sites.fullcontrol.all' ];
-
-	/** What each source needs: the permission of the application, and the role or license of who reads. */
-	public const NEEDS = [
-		'ca'            => [ 'Policy.Read.All', 'Entra ID P1' ],
-		'mfa'           => [ 'AuditLog.Read.All', 'Reports Reader' ],
-		'authMethods'   => [ 'Policy.Read.All', '' ],
-		'roles'         => [ 'RoleManagement.Read.All', '' ],
-		'pim'           => [ 'RoleManagement.Read.All', 'Entra ID P2' ],
-		'riskyUsers'    => [ 'IdentityRiskyUser.Read.All', 'Entra ID P2' ],
-		'authorization' => [ 'Policy.Read.All', '' ],
-		'domains'       => [ 'Directory.Read.All', '' ],
-		'sync'          => [ 'OnPremDirectorySynchronization.Read.All', 'Global Administrator' ],
-		'apps'          => [ 'Application.Read.All', '' ],
-		'intune'        => [ 'DeviceManagementServiceConfig.Read.All', 'Intune Administrator' ],
-		'laps'          => [ 'DeviceLocalCredential.ReadBasic.All', 'Security Reader' ],
-		'sharepoint'    => [ 'SharePointTenantSettings.Read.All', 'Global Reader' ],
-		'defender'      => [ 'SecurityIncident.Read.All', 'Security Reader' ],
-		'alerts'        => [ 'SecurityAlert.Read.All', 'Security Reader' ],
-		'secureScore'   => [ 'SecurityEvents.Read.All', 'Security Reader' ],
-		'simulations'   => [ 'AttackSimulation.Read.All', 'Security Reader' ],
-		'signIns'       => [ 'AuditLog.Read.All', 'Entra ID P1' ],
-		'health'        => [ 'ServiceHealth.Read.All', 'Global Reader' ],
+	/**
+	 * Application permissions of Microsoft Graph that let an application make itself an administrator:
+	 * by assigning a role, by granting itself a permission, by taking over another application, or by
+	 * creating an assignment or an eligibility in PIM and changing the rules that would ask for approval.
+	 */
+	public const TIER0 = [
+		'rolemanagement.readwrite.directory',
+		'approleassignment.readwrite.all',
+		'application.readwrite.all',
+		'roleassignmentschedule.readwrite.directory',
+		'roleeligibilityschedule.readwrite.directory',
+		'rolemanagementpolicy.readwrite.directory',
 	];
+
+	/** Application permissions that read the mail or the files of everybody, in Microsoft Graph, Exchange Online and SharePoint Online. */
+	public const DATA = [
+		'mail.read', 'mail.readwrite', 'mail-advanced.readwrite.all', 'mailboxitem.read.all', 'mailboxitem.export.all', 'mailboxitem.importexport.all', 'full_access_as_app',
+		'files.read.all', 'files.readwrite.all', 'sites.read.all', 'sites.readwrite.all', 'sites.manage.all', 'sites.fullcontrol.all',
+	];
+
+	/** The role of the accounts that Microsoft Entra Connect uses, which Microsoft tells to leave out of the policies. */
+	private const SYNC_ACCOUNTS = 'd29b2b05-8046-44ba-8758-1e26182fcf32';
+
+	/** The kinds of guest and external user a Conditional Access policy can name. */
+	private const GUESTS = [ 'internalguest', 'b2bcollaborationguest', 'b2bcollaborationmember', 'b2bdirectconnectuser', 'otherexternaluser', 'serviceprovider' ];
+
+	/**
+	 * What each source needs, three different things that are never mixed: the permission of the
+	 * application, the least role of who reads, and the license of the tenant.
+	 */
+	public const NEEDS = [
+		'ca'            => [ 'Policy.Read.All', 'Security Reader', 'Microsoft Entra ID P1' ],
+		'mfa'           => [ 'AuditLog.Read.All', 'Reports Reader', 'Microsoft Entra ID P1' ],
+		'authMethods'   => [ 'Policy.Read.All', 'Global Reader', '' ],
+		'roles'         => [ 'RoleManagement.Read.All', '', '' ],
+		'pim'           => [ 'RoleManagement.Read.All', 'Security Reader', 'Microsoft Entra ID P2' ],
+		'directory'     => [ 'Directory.Read.All', '', '' ],
+		'riskyUsers'    => [ 'IdentityRiskyUser.Read.All', 'Security Reader', 'Microsoft Entra ID P2' ],
+		'authorization' => [ 'Policy.Read.All', '', '' ],
+		'domains'       => [ 'Directory.Read.All', '', '' ],
+		'sync'          => [ 'OnPremDirectorySynchronization.Read.All', 'Global Administrator', '' ],
+		'apps'          => [ 'Application.Read.All', '', '' ],
+		'intune'        => [ 'DeviceManagementServiceConfig.Read.All', 'Intune Administrator', 'Microsoft Intune' ],
+		'laps'          => [ 'DeviceLocalCredential.ReadBasic.All', 'Security Reader', '' ],
+		'sharepoint'    => [ 'SharePointTenantSettings.Read.All', 'Global Reader', '' ],
+		'defender'      => [ 'SecurityIncident.Read.All', 'Security Reader', '' ],
+		'alerts'        => [ 'SecurityAlert.Read.All', 'Security Reader', '' ],
+		'secureScore'   => [ 'SecurityEvents.Read.All', 'Security Reader', '' ],
+		'simulations'   => [ 'AttackSimulation.Read.All', 'Security Reader', 'Microsoft Defender for Office 365 Plan 2' ],
+		'offenders'     => [ 'AttackSimulation.Read.All', 'Security Reader', 'Microsoft Defender for Office 365 Plan 2' ],
+		'signIns'       => [ 'AuditLog.Read.All', 'Reports Reader', 'Microsoft Entra ID P1' ],
+		'health'        => [ 'ServiceHealth.Read.All', 'Global Reader', '' ],
+		'issues'        => [ 'ServiceHealth.Read.All', 'Global Reader', '' ],
+	];
+
+	/**
+	 * A read the page can do without is asked for twice, not for ever: a query Microsoft Graph keeps
+	 * failing would hold back everything that is read after it. Called when such a read has just
+	 * paused the report; true when that was its second failure, and then the pause is dropped and
+	 * the caller goes on without the answer. Running out of time and a pause Microsoft asked for
+	 * (429) are not failures: the read goes on in the next step, as any other.
+	 */
+	public static function gave_up( array &$state, string $read ): bool {
+		if ( 'network' !== ( $state['_retry_reason'] ?? '' ) ) {
+			return false;
+		}
+		$state['tries'][ $read ] = 1 + (int) ( $state['tries'][ $read ] ?? 0 );
+		if ( $state['tries'][ $read ] < 2 ) {
+			return false;
+		}
+		unset( $state['_retry_at'], $state['_retry_reason'], $state['tries'][ $read ] );
+		return true;
+	}
 
 	/** The sources as the page receives them: state, and what would unlock each one. */
 	public static function sources( array $read, array $expected ): array {
 		$out = [];
 		foreach ( $expected as $source ) {
-			$state          = (array) ( $read[ $source ] ?? [ 'kind' => 'unread' ] );
-			[ $scope, $who ] = self::NEEDS[ $source ] ?? [ '', '' ];
-			$out[ $source ] = [
+			$state                     = (array) ( $read[ $source ] ?? [ 'kind' => 'unread' ] );
+			[ $scope, $who, $license ] = self::NEEDS[ $source ] ?? [ '', '', '' ];
+			$out[ $source ]            = [
 				'kind'       => (string) ( $state['kind'] ?? 'unread' ),
 				'status'     => (int) ( $state['status'] ?? 0 ),
 				'code'       => (string) ( $state['code'] ?? '' ),
 				'permission' => $scope,
 				'requires'   => $who,
+				'license'    => $license,
 			];
 		}
 		return $out;
 	}
 
-	/** "mfa", "passwordless" or "phishing-resistant" for each strength, built-in or made by the tenant. */
+	/**
+	 * The kinds of guest and external user one side of a policy names ("include" or "exclude").
+	 * An inclusion counts only when it is for every tenant the guests come from; an exclusion
+	 * counts whatever it is for, since it leaves somebody out either way.
+	 */
+	private static function guests( array $users, string $side ): array {
+		$named = array_map( 'strtolower', array_map( 'strval', (array) ( $users[ $side . 'Users' ] ?? [] ) ) );
+		$out   = in_array( 'guestsorexternalusers', $named, true ) ? self::GUESTS : [];
+		$scope = (array) ( $users[ $side . 'GuestsOrExternalUsers' ] ?? [] );
+		$kinds = array_filter( array_map( 'trim', explode( ',', strtolower( (string) ( $scope['guestOrExternalUserTypes'] ?? '' ) ) ) ), static fn( $kind ) => '' !== $kind && 'none' !== $kind );
+		if ( 'include' === $side ) {
+			$tenants = (array) ( $scope['externalTenants'] ?? [] );
+			if ( $tenants && 'all' !== strtolower( (string) ( $tenants['membershipKind'] ?? '' ) ) ) {
+				// Some tenants only: the guests of the other tenants are not asked for anything.
+				$kinds = array_intersect( $kinds, [ 'internalguest' ] );
+			}
+			$kinds = array_intersect( $kinds, self::GUESTS );
+		} elseif ( $scope && ! $kinds ) {
+			$kinds = [ 'unknown' ];
+		}
+		return array_values( array_unique( array_merge( $out, $kinds ) ) );
+	}
+
+	/**
+	 * What one strength asks for. "none": a single factor satisfies it, so it is a strength and it
+	 * is not MFA. "phishing-resistant": every combination it allows is bound to the real site.
+	 * "mfa": Microsoft says it grants the MFA claim. Null when the strength does not say: a list
+	 * of combinations alone does not, since a tenant can allow a password or an SMS by itself.
+	 */
+	private static function level( array $strength ): ?string {
+		$satisfies = strtolower( (string) ( $strength['requirementsSatisfied'] ?? '' ) );
+		if ( 'none' === $satisfies ) {
+			return 'none';
+		}
+		$allowed = array_map( 'strtolower', array_map( 'strval', (array) ( $strength['allowedCombinations'] ?? [] ) ) );
+		if ( $allowed && ! array_diff( $allowed, self::PHISHING_RESISTANT ) ) {
+			return 'phishing-resistant';
+		}
+		return 'mfa' === $satisfies ? 'mfa' : null;
+	}
+
+	/** What the strength of a policy asks for, or "unknown" when nobody describes it: never taken for MFA. */
+	public static function asked( array $strength, array $known = self::STRENGTHS ): string {
+		return $known[ strtolower( (string) ( $strength['id'] ?? '' ) ) ] ?? self::level( $strength ) ?? 'unknown';
+	}
+
+	/** "mfa", "passwordless", "phishing-resistant" or "none" for each strength, built-in or made by the tenant. */
 	public static function strengths( array $policies ): array {
 		$out = self::STRENGTHS;
 		foreach ( $policies as $policy ) {
-			$id      = strtolower( (string) ( $policy['id'] ?? '' ) );
-			$allowed = array_map( 'strtolower', (array) ( $policy['allowedCombinations'] ?? [] ) );
-			if ( '' === $id || isset( $out[ $id ] ) || ! $allowed ) {
-				continue;
+			$id    = strtolower( (string) ( $policy['id'] ?? '' ) );
+			$level = self::level( (array) $policy );
+			if ( '' !== $id && ! isset( $out[ $id ] ) && null !== $level ) {
+				$out[ $id ] = $level;
 			}
-			$out[ $id ] = array_diff( $allowed, self::PHISHING_RESISTANT ) ? 'mfa' : 'phishing-resistant';
 		}
 		return $out;
 	}
 
-	/** A Conditional Access policy, reduced to what decides whether it protects. */
+	/**
+	 * A Conditional Access policy, reduced to what decides whether it protects.
+	 * $strengths: what each strength of the tenant asks for. A strength that is not there is read
+	 * from the policy itself, which usually repeats it; one that nobody describes is sent as
+	 * "unknown", never as MFA.
+	 */
 	public static function policy( array $policy, array $strengths ): array {
 		$conditions = (array) ( $policy['conditions'] ?? [] );
 		$users      = (array) ( $conditions['users'] ?? [] );
@@ -117,7 +213,10 @@ final class Signals {
 			$include = $lower( $condition[ 'include' . $what ] ?? [] );
 			return ( $include && ! in_array( 'all', $include, true ) ) || ! empty( $condition[ 'exclude' . $what ] );
 		};
-		$strength   = strtolower( (string) ( $grant['authenticationStrength']['id'] ?? '' ) );
+		$inline     = (array) ( $grant['authenticationStrength'] ?? [] );
+		// Microsoft's own advice is to leave the accounts of Microsoft Entra Connect out, so their role does not count.
+		$roles_out  = array_diff( $lower( $users['excludeRoles'] ?? [] ), [ self::SYNC_ACCOUNTS ] );
+		$users_out  = array_diff( $lower( $users['excludeUsers'] ?? [] ), [ 'guestsorexternalusers' ] );
 		return [
 			'state'      => match ( (string) ( $policy['state'] ?? '' ) ) {
 				'enabled'                           => 'enabled',
@@ -130,12 +229,29 @@ final class Signals {
 			'narrowed'   => ! empty( $conditions['devices']['deviceFilter'] ) || ! empty( $conditions['insiderRiskLevels'] )
 				|| $some_only( (array) ( $conditions['platforms'] ?? [] ), 'Platforms' ) || $some_only( (array) ( $conditions['locations'] ?? [] ), 'Locations' ),
 			'controls'   => array_values( array_map( 'strval', (array) ( $grant['builtInControls'] ?? [] ) ) ),
-			'strength'   => '' === $strength ? '' : ( $strengths[ $strength ] ?? 'mfa' ),
+			// AND: every control is required. OR: one of them is enough.
+			'operator'   => 'AND' === strtoupper( (string) ( $grant['operator'] ?? '' ) ) ? 'AND' : 'OR',
+			// Terms of use and custom controls: in an OR, each is one more way to satisfy the policy.
+			'extras'     => count( (array) ( $grant['termsOfUse'] ?? [] ) ) + count( (array) ( $grant['customAuthenticationFactors'] ?? [] ) ),
+			// "none": a strength that one factor satisfies. It is not MFA, and in an OR it is a way around the other controls.
+			'strength'   => $inline ? self::asked( $inline, $strengths ) : '',
 			'signInRisk' => array_values( array_map( 'strval', (array) ( $conditions['signInRiskLevels'] ?? [] ) ) ),
 			'userRisk'   => array_values( array_map( 'strval', (array) ( $conditions['userRiskLevels'] ?? [] ) ) ),
 			'clients'    => array_values( array_map( 'strval', (array) ( $conditions['clientAppTypes'] ?? [] ) ) ),
 			'flows'      => array_values( array_filter( array_map( 'trim', explode( ',', (string) ( $conditions['authenticationFlows']['transferMethods'] ?? '' ) ) ) ) ),
 			'roles'      => $lower( $users['includeRoles'] ?? [] ),
+			'guests'     => self::guests( $users, 'include' ),
+			// Who and what the policy leaves out, as numbers: a policy "for all users" that excludes a
+			// large group is not for all users. "members" is how many accounts the excluded groups
+			// hold besides those excluded by name, filled in by whoever can count them, and null until then.
+			'excluded'   => [
+				'users'   => count( $users_out ),
+				'groups'  => count( (array) ( $users['excludeGroups'] ?? [] ) ),
+				'roles'   => count( $roles_out ),
+				'guests'  => self::guests( $users, 'exclude' ),
+				'apps'    => count( (array) ( $conditions['applications']['excludeApplications'] ?? [] ) ),
+				'members' => empty( $users['excludeGroups'] ) ? 0 : null,
+			],
 		];
 	}
 

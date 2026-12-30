@@ -40,7 +40,8 @@ final class Plugin {
 	/**
 	 * Allow redirects to Microsoft identity platform for wp_safe_redirect().
 	 */
-	public function allowed_redirect_hosts( array $hosts ): array {
+	public function allowed_redirect_hosts( $hosts ): array {
+		$hosts   = is_array( $hosts ) ? $hosts : []; // a filter: another plugin may have handed over anything
 		$hosts[] = 'login.microsoftonline.com';
 		$hosts[] = 'login.microsoftonline.us';
 		return $hosts;

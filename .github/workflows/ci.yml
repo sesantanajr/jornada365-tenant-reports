@@ -153,12 +153,17 @@ jobs:
           set -euo pipefail
           archive=$(python3 scripts/package.py)
           slug=jornada365-tenant-portal
+          # Every file of screens in the repository must be inside the installer: a missing one is a blank screen.
+          mapfile -t screens < <(cd wordpress && ls "$slug"/assets/js/views/*.js)
+          test "${#screens[@]}" -ge 9
           unzip -tq "$archive" "$slug/LICENSE" \
             "$slug/assets/img/overview-glass.webp" \
             "$slug/assets/img/portal-share.jpg" \
-            "$slug/assets/js/security.js" \
+            "$slug/assets/js/core.js" \
+            "$slug/assets/js/portal.js" \
+            "${screens[@]}" \
             "$slug/assets/wasm/j365-engine.wasm"
-          printf 'Verified installer `%s` including the license, the analysis engine and the images.\n' "${archive##*/}" >> "$GITHUB_STEP_SUMMARY"
+          printf 'Verified installer `%s` including the license, the analysis engine, the images and %s files of screens.\n' "${archive##*/}" "${#screens[@]}" >> "$GITHUB_STEP_SUMMARY"
       - name: Build the diagnostics plugin and the MCP server
         working-directory: diagnostics
         run: |

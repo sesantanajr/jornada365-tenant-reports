@@ -36,6 +36,28 @@ final class Hints {
 		'60' => [ 'O servidor não reconheceu o certificado da Microsoft.', 'Peça à hospedagem que atualize a lista de autoridades certificadoras (CA) do servidor.' ],
 	];
 
+	/** An answer of Microsoft that the portal could not use: cut short, repeated, in another shape or from another place. */
+	private const UNEXPECTED = [ 'A Microsoft respondeu de um jeito que o portal não esperava.', 'Gere o relatório de novo. Se a falha se repetir, envie o pacote de evidências ao desenvolvedor do portal: pode ser uma mudança na API.' ];
+
+	/**
+	 * Codes the portal itself gives when it ends a report or an action, by the last word of the code
+	 * ("503 host_budget"). The number in front of them is not an answer of Microsoft.
+	 */
+	private const PORTAL = [
+		'host_budget'            => [ 'O relatório não avançou dentro do tempo de processamento que a hospedagem dá a cada pedido.', 'Confira com a hospedagem os limites de processamento do plano (CPU e tempo de execução do PHP) e gere o relatório de novo.' ],
+		'read_retries_exhausted' => [ 'A Microsoft não atendeu às consultas depois de várias tentativas, e o portal encerrou o relatório.', 'Gere o relatório de novo mais tarde. Se o código começa com 429, evite gerar vários relatórios grandes do mesmo tenant ao mesmo tempo.' ],
+		'network'                => [ 'A conexão com a Microsoft falhou.', 'Se for frequente, peça à hospedagem que confira a rede de saída do servidor.' ],
+		'action_unconfirmed'     => [ 'A Microsoft não confirmou o resultado de uma ação.', 'Confira o estado no Microsoft 365 antes de repetir: o portal nunca repete uma ação sozinho.' ],
+		'action_token_expired'   => [ 'A autorização para executar ações venceu.', 'A pessoa autoriza de novo na tela da ação e repete.' ],
+		'no_credential'          => [ 'O portal está sem a credencial do aplicativo.', 'Conclua o Assistente de configuração do Tenant Jornada365 no painel do WordPress.' ],
+		'invalid_response'       => self::UNEXPECTED,
+		'paging_loop'            => self::UNEXPECTED,
+		'bad_nextlink'           => self::UNEXPECTED,
+		'bad_redirect'           => self::UNEXPECTED,
+		'intune_report_page'     => self::UNEXPECTED,
+		'intune_report_schema'   => self::UNEXPECTED,
+	];
+
 	/** Is this answer of Microsoft a problem? A tenant without its own branding answers 404, and that is fine. */
 	public static function is_failure( string $call, string $code ): bool {
 		return ! preg_match( '/^[123]\d\d$/D', $code ) && ! ( str_starts_with( $code, '404' ) && preg_match( '#/(branding|logo|\$value)(/|$)#', $call ) );
@@ -52,6 +74,9 @@ final class Hints {
 		if ( 'js' === $kind ) {
 			return [ 'Um script do portal falhou no navegador de alguém.', 'Abra a tela indicada e repita a ação com o console do navegador aberto. Se o arquivo for antigo, limpe o cache do site e do Cloudflare.' ];
 		}
+		if ( 'request' === $kind ) {
+			return [ 'O portal falhou ao atender um pedido de uma tela.', 'A pessoa viu um aviso para tentar de novo. Se a falha se repetir, envie o pacote de evidências ao desenvolvedor do portal: ele traz o arquivo e a linha.' ];
+		}
 		if ( 'cron' === $kind ) {
 			return [ 'Uma etapa da manutenção automática do portal falhou.', 'As outras etapas continuam. Se a falha se repetir por mais de um dia, envie o pacote de evidências ao desenvolvedor.' ];
 		}
@@ -65,6 +90,12 @@ final class Hints {
 		if ( 'rede' === $code || preg_match( '/^cURL (\d+)$/D', $code, $m ) ) {
 			return self::CURL[ $m[1] ?? '' ] ?? [ 'A conexão com a Microsoft falhou.', 'Se for frequente, peça à hospedagem que confira a rede de saída do servidor.' ];
 		}
+		$own = 'job' === $kind ? self::PORTAL[ substr( (string) strrchr( ' ' . $code, ' ' ), 1 ) ] ?? null : null;
+		if ( $own ) {
+			return $own;
+		}
+		// A report that ended is not tried again: before giving up, the portal had already waited and repeated.
+		$over   = 'job' === $kind ? 'O relatório foi encerrado: gere de novo mais tarde.' : '';
 		$status = (int) $code;
 		if ( str_contains( $code, 'NonPremiumTenant' ) ) {
 			return [ 'O dado exige Microsoft Entra ID P1 ou P2, e o tenant não tem essa licença.', 'Sem ação: o portal mostra o restante do relatório.' ];
@@ -73,8 +104,8 @@ final class Hints {
 			401 === $status => [ 'A autorização venceu ou foi revogada durante a consulta.', 'Normal quando pontual: a página renova e repete a etapa. Se todas as consultas falharem, a pessoa entra novamente.' ],
 			403 === $status => [ 'A Microsoft recusou o acesso ao dado.', 'Falta uma permissão no aplicativo do tenant ou uma função na conta de quem consultou. Um administrador usa "Atualizar o aplicativo" no portal.' ],
 			404 === $status => [ 'O item consultado não existe mais ou o serviço não está ativo no tenant.', 'Normal para serviços sem licença, como o Intune.' ],
-			408 === $status, 502 === $status, 503 === $status, 504 === $status, 500 === $status => [ 'A Microsoft teve uma falha temporária.', 'O portal tenta de novo sozinho. Se durar horas, veja a Integridade do serviço no Centro de administração do Microsoft 365.' ],
-			429 === $status => [ 'A Microsoft limitou a quantidade de consultas.', 'O portal espera e continua sozinho. Evite gerar vários relatórios grandes do mesmo tenant ao mesmo tempo.' ],
+			408 === $status, 502 === $status, 503 === $status, 504 === $status, 500 === $status => [ 'A Microsoft teve uma falha temporária.', ( $over ?: 'O portal tenta de novo sozinho.' ) . ' Se durar horas, veja a Integridade do serviço no Centro de administração do Microsoft 365.' ],
+			429 === $status => [ 'A Microsoft limitou a quantidade de consultas.', ( $over ?: 'O portal espera e continua sozinho.' ) . ' Evite gerar vários relatórios grandes do mesmo tenant ao mesmo tempo.' ],
 			$status >= 400  => [ 'A Microsoft recusou a consulta.', 'Pode ser uma mudança na API. Envie o pacote de evidências ao desenvolvedor do portal.' ],
 			'' !== $code && 0 === $status && 'job' === $kind => [ 'O portal encontrou um erro interno.', 'Envie o pacote de evidências ao desenvolvedor do portal: ele traz o arquivo e a linha.' ],
 			default => [ '', '' ],
@@ -102,6 +133,7 @@ final class Hints {
 			'managed_apps' => 'Apps gerenciados', 'app_assignments' => 'Atribuições de um app', 'app_failures' => 'Falhas de um app', 'intune_assignments' => 'Atribuições do catálogo',
 			'ca' => 'Acesso Condicional', 'authpolicies' => 'Políticas de autenticação', 'appsec' => 'Apps e consentimentos', 'securescore' => 'Secure Score', 'identityscore' => 'Identity Score',
 			'licensing' => 'Licenciamento', 'usage' => 'Uso do M365', 'mailboxes' => 'Caixas de correio', 'storage' => 'OneDrive e SharePoint', 'groups' => 'Grupos', 'domains' => 'Domínios',
+			'posture' => 'Ataque e defesa', 'defender' => 'Incidentes e alertas', 'health' => 'Saúde dos serviços',
 			'act_sync' => 'Ação em dispositivos', 'act_archive' => 'Ação em caixas de correio',
 		][ $type ] ?? $type;
 	}

@@ -15,7 +15,9 @@ Depois disso, as outras pessoas entram normalmente com a conta corporativa.
 
 ## Quem pode usar o portal
 
-Por padrão, entram as pessoas com uma destas funções no Microsoft Entra: Global Administrator, Global Reader, Security Administrator, Security Reader, Intune Administrator, Reports Reader, Cloud Device Administrator, Conditional Access Administrator, User Administrator, Application Administrator, Exchange Administrator e Exchange Recipient Administrator. Quem hospeda o portal pode mudar essa lista no WordPress.
+Por padrão, entram as pessoas com uma destas funções no Microsoft Entra: Global Administrator, Global Reader, Privileged Role Administrator, Security Administrator, Security Reader, Intune Administrator, Reports Reader, Cloud Device Administrator, Conditional Access Administrator, User Administrator, Application Administrator, Cloud Application Administrator, Exchange Administrator e Exchange Recipient Administrator. Quem hospeda o portal pode mudar essa lista no WordPress, por exemplo para deixar entrar o Organizational Branding Administrator, que só troca o logotipo.
+
+Para dar acesso a uma pessoa que não tem nenhuma dessas funções, use o [acesso adicional](Acesso-adicional). Ele define as áreas que ela abre e até quando.
 
 ## Quando uma versão nova pede mais permissões
 

@@ -181,7 +181,7 @@
     constructor(book, name, opts = {}) {
       this.book = book; this.name = name; this.opts = opts;
       this.cells = new Map(); this.bodies = []; this.widths = {}; this.heights = {}; this.merges = [];
-      this.cfs = []; this.tables = []; this.charts = []; this.pics = []; this.links = []; this.pane = null; this.titles = null; this.maxR = 0; this.maxC = 0;
+      this.cfs = []; this.tables = []; this.charts = []; this.pics = []; this.links = []; this.pane = null; this.titles = null; this.breaks = []; this.maxR = 0; this.maxC = 0;
     }
     /** v: number | string | boolean | Date | null | { f: 'FORMULA', v?: cached }; style: cellXfs index */
     set(r, c, v, style = 0) {
@@ -199,6 +199,8 @@
     link(r, c, sheetName, display, cell = 'A1') { this.links.push({ ref: ref(r, c), location: quoteSheet(sheetName) + '!' + (/^[A-Z]{1,3}\d{1,7}$/.test(cell) ? cell : 'A1'), display }); return this; }
     /** Rows repeated at the top of every printed page (e.g. the table header). */
     printTitles(r1, r2 = r1) { this.titles = [r1, r2]; return this; }
+    /** On paper, a page starts at this row. */
+    breakBefore(r) { if (r > 0) this.breaks.push(r); return this; }
     /**
      * Picture over the grid. img: from Workbook.image(); at: { col, row, dx, dy } (px offsets inside the cell);
      * size: [width, height] in px (aspect ratio is the caller's choice; Workbook.image keeps the natural size).
@@ -322,8 +324,9 @@
       for (const cf of this.cfs) parts.push(`<conditionalFormatting sqref="${cf.sqref}">${cf.rule(prio++)}</conditionalFormatting>`);
       if (this.links.length) parts.push(`<hyperlinks>${this.links.map((l) => `<hyperlink ref="${l.ref}" location="${esc(l.location)}"${l.display ? ` display="${esc(l.display)}"` : ''}/>`).join('')}</hyperlinks>`);
       parts.push('<pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/>');
-      parts.push(`<pageSetup orientation="${o.portrait ? 'portrait' : 'landscape'}" fitToWidth="1" fitToHeight="0"/>`);
+      parts.push(`<pageSetup paperSize="9" orientation="${o.portrait ? 'portrait' : 'landscape'}" fitToWidth="1" fitToHeight="0"/>`); // paperSize 9: A4
       if (o.footer || o.header) parts.push(`<headerFooter>${o.header ? `<oddHeader>${esc(o.header)}</oddHeader>` : ''}${o.footer ? `<oddFooter>${esc(o.footer)}</oddFooter>` : ''}</headerFooter>`);
+      if (this.breaks.length) parts.push(`<rowBreaks count="${this.breaks.length}" manualBreakCount="${this.breaks.length}">${this.breaks.map((r) => `<brk id="${r}" max="16383" man="1"/>`).join('')}</rowBreaks>`);
       if (this.charts.length || this.pics.length) parts.push('<drawing r:id="rIdDr"/>');
       if (this.tables.length) parts.push(`<tableParts count="${this.tables.length}">${this.tables.map((t, i) => `<tablePart r:id="rIdT${i + 1}"/>`).join('')}</tableParts>`);
       parts.push('</worksheet>');
@@ -350,11 +353,15 @@
       const dir = ch.type === 'col' ? 'col' : 'bar';
       const many = colors.length > 1 && ch.labels.length > 1;
       const pts = many ? ch.labels.map((_, i) => `<c:dPt><c:idx val="${i}"/><c:invertIfNegative val="0"/><c:bubble3D val="0"/>${fill(colors[i % colors.length])}</c:dPt>`).join('') : '';
-      plot = `<c:barChart><c:barDir val="${dir}"/><c:grouping val="clustered"/><c:varyColors val="0"/><c:ser><c:idx val="0"/><c:order val="0"/><c:tx><c:v>${esc(ch.title || '')}</c:v></c:tx>${fill(colors[0])}<c:invertIfNegative val="0"/>${pts}${dLbls('outEnd', false)}${cat}${val}</c:ser><c:gapWidth val="55"/><c:axId val="5001"/><c:axId val="5002"/></c:barChart>`
+      // Other series of the same chart (ch.more): the same categories, each with its values, its colour and its name.
+      const more = (ch.more || []).map((s, i) => `<c:ser><c:idx val="${i + 1}"/><c:order val="${i + 1}"/><c:tx><c:v>${esc(s.name || '')}</c:v></c:tx>${fill(s.color || colors[(i + 1) % colors.length])}<c:invertIfNegative val="0"/>${cat}<c:val><c:numRef><c:f>${esc(absRange(sheetName, ...s.vals))}</c:f>${numCache(s.values)}</c:numRef></c:val></c:ser>`).join('');
+      // With several series the numbers over each column would cover one another: the table beside the chart has them.
+      plot = `<c:barChart><c:barDir val="${dir}"/><c:grouping val="clustered"/><c:varyColors val="0"/><c:ser><c:idx val="0"/><c:order val="0"/><c:tx><c:v>${esc(more ? ch.name || ch.title || '' : ch.title || '')}</c:v></c:tx>${fill(colors[0])}<c:invertIfNegative val="0"/>${more ? '' : pts}${more ? '' : dLbls('outEnd', false)}${cat}${val}</c:ser>${more}<c:gapWidth val="55"/><c:axId val="5001"/><c:axId val="5002"/></c:barChart>`
         + `<c:catAx><c:axId val="5001"/><c:scaling><c:orientation val="${dir === 'bar' ? 'maxMin' : 'minMax'}"/></c:scaling><c:delete val="0"/><c:axPos val="${dir === 'bar' ? 'l' : 'b'}"/><c:numFmt formatCode="General" sourceLinked="0"/><c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:spPr><a:ln><a:solidFill><a:srgbClr val="D9E2EC"/></a:solidFill></a:ln></c:spPr>${txPr(900)}<c:crossAx val="5002"/><c:crosses val="autoZero"/><c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/><c:noMultiLvlLbl val="0"/></c:catAx>`
         + `<c:valAx><c:axId val="5002"/><c:scaling><c:orientation val="minMax"/>${ch.percentScale ? '<c:max val="100"/><c:min val="0"/>' : ''}</c:scaling><c:delete val="1"/><c:axPos val="${dir === 'bar' ? 'b' : 'l'}"/><c:numFmt formatCode="${esc(ch.fmt || 'General')}" sourceLinked="0"/><c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:crossAx val="5001"/><c:crosses val="autoZero"/><c:crossBetween val="between"/></c:valAx>`;
     }
-    const legend = ch.type === 'doughnut' ? `<c:legend><c:legendPos val="r"/><c:overlay val="0"/>${txPr(900)}</c:legend>` : '';
+    const legend = ch.type === 'doughnut' ? `<c:legend><c:legendPos val="r"/><c:overlay val="0"/>${txPr(900)}</c:legend>`
+      : (ch.more || []).length ? `<c:legend><c:legendPos val="b"/><c:overlay val="0"/>${txPr(900)}</c:legend>` : '';
     return XML + `<c:chartSpace xmlns:c="${NS_C}" xmlns:a="${NS_A}" xmlns:r="${NS_R}"><c:roundedCorners val="0"/><c:chart>`
       + (ch.title ? `<c:title><c:tx>${rich(ch.title, 1100, true)}</c:tx><c:overlay val="0"/></c:title><c:autoTitleDeleted val="0"/>` : '<c:autoTitleDeleted val="1"/>')
       + `<c:plotArea><c:layout/>${plot}<c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr></c:plotArea>${legend}<c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart>`
@@ -365,7 +372,7 @@
     let id = 1;
     const anchors = charts.map((ch, i) => {
       const [c1, r1] = ch.from, [c2, r2] = ch.to;
-      return `<xdr:twoCellAnchor editAs="oneCell"><xdr:from><xdr:col>${c1}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${r1}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>${c2}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${r2}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>`
+      return `<xdr:twoCellAnchor editAs="oneCell"><xdr:from><xdr:col>${c1}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${r1}</xdr:row><xdr:rowOff>${3 * EMU}</xdr:rowOff></xdr:from><xdr:to><xdr:col>${c2}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${r2}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>`
         + `<xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="${++id}" name="${esc('Chart ' + (i + 1))}"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm>`
         + `<a:graphic><a:graphicData uri="${NS_C}"><c:chart xmlns:c="${NS_C}" xmlns:r="${NS_R}" r:id="rIdC${i + 1}"/></a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/></xdr:twoCellAnchor>`;
     }).join('') + pics.map((p, i) => {

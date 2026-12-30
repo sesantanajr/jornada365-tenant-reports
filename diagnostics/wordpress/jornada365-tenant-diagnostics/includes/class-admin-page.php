@@ -11,7 +11,7 @@ final class Admin_Page {
 	private const CAP      = 'manage_options';
 	private const SLUG     = 'j365td';
 	private const TABS     = [ 'resumo' => 'Visão geral', 'falhas' => 'Falhas', 'microsoft' => 'Consultas à Microsoft', 'mcp' => 'MCP e evidências', 'config' => 'Configurações' ];
-	private const KINDS    = [ 'job' => 'Relatório', 'graph' => 'Microsoft', 'php' => 'PHP', 'js' => 'Tela', 'cron' => 'Tarefa automática' ];
+	private const KINDS    = [ 'job' => 'Relatório', 'graph' => 'Microsoft', 'php' => 'PHP', 'js' => 'Tela', 'request' => 'Pedido da tela', 'cron' => 'Tarefa automática' ];
 	private const OUTCOMES = [ 'done' => [ 'Concluído', 'good' ], 'error' => [ 'Erro', 'critical' ], 'crash' => [ 'Interrompido', 'critical' ], 'abandoned' => [ 'Abandonado', 'warning' ], 'running' => [ 'Em andamento', 'info' ] ];
 	private const STATES   = [ 'critical' => 'Corrigir', 'warning' => 'Atenção', 'info' => 'Informação', 'good' => 'Certo' ];
 	private const RANK     = [ 'critical' => 0, 'warning' => 1, 'info' => 2 ];
@@ -197,7 +197,7 @@ final class Admin_Page {
 					self::seconds( $r['median_s'] ),
 					self::seconds( $r['p95_s'] ),
 					$r['max_peak_mb'] ? self::n( $r['max_peak_mb'] ) . ' MB' : '—',
-					self::n( $r['max_rows'] ) . ( 1 === $r['max_rows'] ? ' linha' : ' linhas' ),
+					null === $r['max_rows'] ? '—' : self::n( $r['max_rows'] ) . ( 1 === $r['max_rows'] ? ' linha' : ' linhas' ),
 				],
 				$reports
 			),

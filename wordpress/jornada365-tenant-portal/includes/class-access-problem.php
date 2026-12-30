@@ -299,6 +299,20 @@ final class Access_Problem {
 				$vm['actions']    = [ [ 'kind' => 'link', 'label' => 'Abrir o PIM (minhas funções)', 'href' => self::PIM_URL, 'style' => 'solid', 'target' => '_blank' ], $other, $home ];
 				break;
 
+			case 'access_expired':
+				$vm['icon']    = 'user';
+				$vm['eyebrow'] = 'Acesso negado';
+				$vm['title']   = 'O prazo do seu acesso ao portal terminou';
+				$vm['summary'] = 'Um administrador do tenant {domain} liberou esta conta no portal por tempo determinado, e o prazo acabou.';
+				$vm['checks']  = array_values( array_filter( [ $account, [ 'state' => 'ok', 'label' => 'Aprovação do aplicativo no tenant', 'detail' => 'Aprovado.' ], [ 'state' => 'fail', 'label' => 'Acesso adicional ao portal', 'detail' => 'O prazo definido pelo administrador terminou.' ] ] ) );
+				$vm['steps']   = [
+					'Peça a um Global Administrator ou Privileged Role Administrator para renovar o prazo no portal: Configurações → Acesso adicional.',
+					'Depois da renovação, entre novamente.',
+				];
+				$vm['who']     = self::CONSENT_WHO;
+				$vm['actions'] = [ $other, $home ];
+				break;
+
 			case 'account_disabled':
 			case 'account_missing':
 				$vm['icon']    = 'user';
@@ -394,6 +408,16 @@ final class Access_Problem {
 				$vm['actions'] = [ $home ];
 				break;
 
+			case 'not_recorded':
+				$vm['tone']    = 'warn';
+				$vm['icon']    = 'alert';
+				$vm['eyebrow'] = 'Problema no portal';
+				$vm['title']   = 'O portal não gravou a conexão do seu tenant';
+				$vm['summary'] = 'A sua conta e o aplicativo foram conferidos na Microsoft, mas o banco de dados do portal recusou a gravação. Nada mudou no seu tenant.';
+				$vm['steps']   = [ 'Aguarde um minuto e entre novamente.', 'Se persistir, avise o operador do portal: o banco de dados do WordPress não está aceitando gravações.' ];
+				$vm['actions'] = [ $retry, $home ];
+				break;
+
 			case 'tenant_suspended':
 				$vm['icon']    = 'lock';
 				$vm['title']   = 'Acesso suspenso';
@@ -445,7 +469,6 @@ final class Access_Problem {
 		return $vm;
 	}
 
-	/** Maps an OAuth/Entra error to a problem code. */
 	/**
 	 * Codes and IDs from Microsoft's redirect back to the portal. The query string can be crafted by
 	 * anyone, so its free text (error_description) is never shown: only a validated AADSTS / OAuth error

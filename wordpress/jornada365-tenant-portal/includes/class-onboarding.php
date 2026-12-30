@@ -40,6 +40,8 @@ final class Onboarding {
 	public const TAG    = 'J365TenantApp';
 	private const TTL   = HOUR_IN_SECONDS;
 	private const READY_MAX = 30;
+	/** Return addresses one connection may be given before it has to start again. */
+	private const CODE_TRIES = 5;
 
 	public const STEPS = [
 		'resolve'  => 'Lendo as permissões do Microsoft Graph no seu tenant',
@@ -126,9 +128,22 @@ final class Onboarding {
 
 	/* ------------------------------------------------------------ Microsoft sign-in */
 
+	/** Calls accepted in 15 minutes: from one visitor, and from the whole site whatever their addresses. */
+	private const LIMITS = [ 'start' => [ 10, 200 ], 'poll' => [ 400, 6000 ], 'code' => [ 20, 300 ], 'step' => [ 240, 5000 ] ];
+
+	/** Null while there is room; else the answer that asks to wait. */
+	private static function too_many( string $call, array $more = [] ): ?WP_REST_Response {
+		[ $visitor, $site ] = self::LIMITS[ $call ];
+		if ( Rate_Limiter::allow( 'onb-' . $call, $visitor, 900 ) && Rate_Limiter::allow_site( 'onb-' . $call, $site, 900 ) ) {
+			return null;
+		}
+		return self::fail( 'Muitas tentativas. Aguarde alguns minutos.', 429, [ 'code' => 'rate' ] + $more );
+	}
+
 	public static function rest_start( WP_REST_Request $request ): WP_REST_Response {
-		if ( ! Rate_Limiter::allow( 'onb-start', 10, 900 ) ) {
-			return self::fail( 'Muitas tentativas. Aguarde alguns minutos.', 429, [ 'code' => 'rate' ] );
+		$busy = self::too_many( 'start' );
+		if ( $busy ) {
+			return $busy;
 		}
 		$method    = 'browser' === $request->get_param( 'method' ) ? 'browser' : 'device';
 		$directory = Settings::company_tenant_id() ?: 'organizations';
@@ -195,8 +210,9 @@ final class Onboarding {
 
 	/** Device code: one poll of the token endpoint per call (the browser paces the calls). */
 	public static function rest_poll(): WP_REST_Response {
-		if ( ! Rate_Limiter::allow( 'onb-poll', 400, 900 ) ) {
-			return self::fail( 'Muitas tentativas. Aguarde alguns minutos.', 429, [ 'code' => 'rate' ] );
+		$busy = self::too_many( 'poll' );
+		if ( $busy ) {
+			return $busy;
 		}
 		$s = self::state();
 		if ( ! empty( $s['token'] ) ) {
@@ -240,6 +256,10 @@ final class Onboarding {
 
 	/** Browser + PKCE: the administrator pastes the http://localhost/?code=… address. */
 	public static function rest_code( WP_REST_Request $request ): WP_REST_Response {
+		$busy = self::too_many( 'code' );
+		if ( $busy ) {
+			return $busy;
+		}
 		$s = self::state();
 		if ( ( $s['method'] ?? '' ) !== 'browser' || empty( $s['verifier'] ) ) {
 			return self::fail( 'Nenhuma conexão em andamento. Comece novamente.', 409, [ 'code' => 'none' ] );
@@ -247,10 +267,10 @@ final class Onboarding {
 		$query = (string) wp_parse_url( trim( (string) $request->get_param( 'url' ) ), PHP_URL_QUERY );
 		parse_str( $query, $q );
 		if ( ! empty( $q['error'] ) ) {
-			return self::fail( Bootstrap::humanize( (string) $q['error'], (string) ( $q['error_description'] ?? '' ) ) );
+			return self::wrong_code( $s, Bootstrap::humanize( (string) $q['error'], (string) ( $q['error_description'] ?? '' ) ) );
 		}
-		if ( empty( $q['code'] ) || empty( $q['state'] ) || ! hash_equals( (string) $s['oauth_state'], (string) $q['state'] ) ) {
-			return self::fail( 'Endereço inválido. Copie o endereço completo da barra do navegador (começa com http://localhost/?code=).' );
+		if ( empty( $q['code'] ) || empty( $q['state'] ) || ! is_string( $q['code'] ) || ! is_string( $q['state'] ) || ! hash_equals( (string) $s['oauth_state'], $q['state'] ) ) {
+			return self::wrong_code( $s, 'Endereço inválido. Copie o endereço completo da barra do navegador (começa com http://localhost/?code=).' );
 		}
 		$body = self::token_post(
 			[
@@ -264,9 +284,20 @@ final class Onboarding {
 			(string) ( $s['directory'] ?? 'organizations' )
 		);
 		if ( empty( $body['access_token'] ) ) {
-			return self::fail( Bootstrap::humanize( (string) ( $body['error'] ?? '' ), (string) ( $body['error_description'] ?? '' ) ) );
+			return self::wrong_code( $s, Bootstrap::humanize( (string) ( $body['error'] ?? '' ), (string) ( $body['error_description'] ?? '' ) ) );
 		}
 		return self::accept_token( $s, $body );
+	}
+
+	/** An address that did not work counts: after a few of them the connection starts again. */
+	private static function wrong_code( array $s, string $message ): WP_REST_Response {
+		$s['misses'] = (int) ( $s['misses'] ?? 0 ) + 1;
+		if ( $s['misses'] >= self::CODE_TRIES ) {
+			self::wipe();
+			return self::fail( 'Muitas tentativas sem sucesso. Comece a conexão novamente.', 409, [ 'code' => 'none' ] );
+		}
+		self::save( $s );
+		return self::fail( $message );
 	}
 
 	private static function accept_token( array $s, array $body ): WP_REST_Response {
@@ -325,6 +356,11 @@ final class Onboarding {
 	/* ------------------------------------------------------------ provisioning */
 
 	public static function rest_step(): WP_REST_Response {
+		// A connection takes a few dozen calls (its steps, and the wait for Microsoft to serve the new app).
+		$busy = self::too_many( 'step', [ 'retryable' => true ] );
+		if ( $busy ) {
+			return $busy;
+		}
 		$s = self::state();
 		if ( empty( $s['token'] ) ) {
 			return self::fail( 'Entre na Microsoft antes de continuar.', 409, [ 'code' => 'none' ] );
@@ -345,9 +381,13 @@ final class Onboarding {
 		try {
 			$result = self::{'step_' . $id}( $s );
 		} catch ( \Throwable $e ) {
-			Audit::log( 'onboard_error', (string) $s['tid'], (string) $s['upn'], [ 'step' => $id, 'error' => mb_substr( $e->getMessage(), 0, 300 ) ] );
+			// A step explains its own failures (RuntimeException). Anything else is a fault of the portal:
+			// its text is for nobody, and what is kept is where it happened.
+			$said = $e instanceof \RuntimeException ? $e->getMessage() : 'Não foi possível concluir este passo. Tente novamente.';
+			$kept = $e instanceof \RuntimeException ? mb_substr( $said, 0, 300 ) : implode( ' ', Telemetry::trace( $e ) );
+			Audit::log( 'onboard_error', (string) $s['tid'], (string) $s['upn'], [ 'step' => $id, 'error' => $kept ] );
 			self::save( $s );
-			return self::fail( $e->getMessage(), 502, [ 'step' => $id, 'index' => $index, 'retryable' => true ] );
+			return self::fail( $said, 502, [ 'step' => $id, 'index' => $index, 'retryable' => true ] );
 		}
 		$retry = (int) ( $result['retry'] ?? 0 );
 		if ( ! $retry ) {
@@ -476,7 +516,7 @@ final class Onboarding {
 			if ( ! in_array( $rr['status'], [ 200, 204 ], true ) ) {
 				throw new \RuntimeException( self::graph_error( $rr, 'Falha ao atualizar o aplicativo' ) );
 			}
-			self::drop_credentials( $s, $app );
+			self::drop_credentials( $app, static fn( string $method, string $path, ?array $body ) => self::graph( $s, $method, $path, $body ), self::graph_error( ... ) );
 			$detail = 'Aplicativo atualizado';
 		} else {
 			$rr = self::graph( $s, 'POST', '/v1.0/applications', $def );
@@ -516,22 +556,32 @@ final class Onboarding {
 		return 200 === $r['status'] && ! empty( $r['body']['value'][0]['id'] ) ? $r['body']['value'][0] : null;
 	}
 
-	/** The app has no secret, certificate or federated credential: whoever held one could act as the app. */
-	private static function drop_credentials( array $s, array $app ): void {
-		$base = '/v1.0/applications/' . rawurlencode( (string) $app['id'] );
-		foreach ( (array) ( $app['passwordCredentials'] ?? [] ) as $c ) {
-			$r = self::graph( $s, 'POST', $base . '/removePassword', [ 'keyId' => (string) ( $c['keyId'] ?? '' ) ] );
+	/**
+	 * Removes the secrets and the federated credentials of an app registration: whoever held one could
+	 * act as the app. The classic model (Bootstrap) does the same with the app it adopts.
+	 *
+	 * @param \Closure $call   (method, path, body) → answer of Microsoft Graph, as graph() gives it
+	 * @param \Closure $refuse (answer, prefix) → the text of a refusal
+	 * @return int how many were removed
+	 */
+	public static function drop_credentials( array $app, \Closure $call, \Closure $refuse ): int {
+		$base   = '/v1.0/applications/' . rawurlencode( (string) $app['id'] );
+		$count  = 0;
+		$remove = static function ( string $method, string $path, ?array $body = null ) use ( $call, $refuse, &$count ): void {
+			$r = $call( $method, $path, $body );
 			if ( ! in_array( $r['status'], [ 200, 204, 404 ], true ) ) {
-				throw new \RuntimeException( self::graph_error( $r, 'Falha ao remover um segredo do aplicativo' ) );
+				throw new \RuntimeException( $refuse( $r, 'Falha ao remover um segredo do aplicativo' ) );
 			}
+			$count++;
+		};
+		foreach ( (array) ( $app['passwordCredentials'] ?? [] ) as $c ) {
+			$remove( 'POST', $base . '/removePassword', [ 'keyId' => (string) ( $c['keyId'] ?? '' ) ] );
 		}
-		$r = self::graph( $s, 'GET', $base . '/federatedIdentityCredentials?$select=id' );
+		$r = $call( 'GET', $base . '/federatedIdentityCredentials?$select=id', null );
 		foreach ( 200 === $r['status'] ? (array) ( $r['body']['value'] ?? [] ) : [] as $c ) {
-			$d = self::graph( $s, 'DELETE', $base . '/federatedIdentityCredentials/' . rawurlencode( (string) ( $c['id'] ?? '' ) ) );
-			if ( ! in_array( $d['status'], [ 200, 204, 404 ], true ) ) {
-				throw new \RuntimeException( self::graph_error( $d, 'Falha ao remover um segredo do aplicativo' ) );
-			}
+			$remove( 'DELETE', $base . '/federatedIdentityCredentials/' . rawurlencode( (string) ( $c['id'] ?? '' ) ) );
 		}
+		return $count;
 	}
 
 	/** Another app carrying the portal's tag is not used, but the administrator should know about it. */
@@ -629,7 +679,9 @@ final class Onboarding {
 	}
 
 	private static function step_register( array &$s ): array {
-		Tenant_Repository::register_app( (string) $s['tid'], (string) $s['app']['appId'], (string) $s['app']['id'], (string) $s['upn'], 'auto' );
+		if ( ! Tenant_Repository::register_app( (string) $s['tid'], (string) $s['app']['appId'], (string) $s['app']['id'], (string) $s['upn'], 'auto' ) ) {
+			throw new \RuntimeException( 'Não foi possível gravar a conexão deste tenant no portal. Tente este passo novamente.' );
+		}
 		return [ 'detail' => 'Tenant conectado' ];
 	}
 

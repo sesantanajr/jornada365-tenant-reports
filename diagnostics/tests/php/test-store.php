@@ -25,9 +25,35 @@ test( 'reports are summed up by type, the ones with failures first', function ()
 	same( [ 'usage', 4, 1, 1, 1, 1 ], [ $usage['report'], $usage['runs'], $usage['done'], $usage['crash'], $usage['abandoned'], $usage['running'] ] );
 	same( [ 'crash', 'memory' ], [ $usage['last_failure']['outcome'], $usage['last_failure']['code'] ] );
 	same( [ 20, 10, 19, 20, 200, null ], [ $identity['runs'], $identity['median_s'], $identity['p95_s'], $identity['max_peak_mb'], $identity['max_rows'], $identity['last_failure'] ] );
+	same( null, $usage['max_rows'], 'nobody said how many rows these had' );
 	same( [ 'aaaaaaaaaaa3' ], array_column( Store::runs( 7, 50, '', 'abandoned' ), 'run' ) );
 	same( 2, count( Store::runs( 7, 2, 'identity' ) ) );
 	same( [ 4, 1, 1 ], [ Evidence::status( 7 )['reports']['runs'] - 20, Evidence::status( 7 )['reports']['crash'], Evidence::status( 7 )['reports']['abandoned'] ] );
+} );
+
+test( 'tables of version 1 are brought up to date: rows nobody said stop being zero', function () {
+	global $wpdb;
+	clean();
+	$runs = Installer::table( 'runs' );
+	$rows = static function () use ( $wpdb, $runs ): array {
+		$out = array_column( Store::runs( 7 ), 'rows', 'report' );
+		ksort( $out );
+		return $out;
+	};
+	// The column as version 1 created it, with what version 1 wrote: zero for a report without the number.
+	$wpdb->query( "ALTER TABLE {$runs} MODIFY result_rows INT UNSIGNED NOT NULL DEFAULT 0" );
+	past( 'aaaaaaaaaaa1', 'managed_apps', 'done', 60, 5 );
+	past( 'aaaaaaaaaaa2', 'identity', 'done', 60, 5, [ 'result_rows' => 40 ] );
+	same( [ 'identity' => 40, 'managed_apps' => 0 ], $rows(), 'as version 1 kept them' );
+	update_option( 'j365td_db', '1' );
+	Installer::maybe_upgrade();
+	ok( '1' !== get_option( 'j365td_db' ), 'the tables have a new version' );
+	same( [ 'identity' => 40, 'managed_apps' => null ], $rows(), 'after the update' );
+	same( 'YES', $wpdb->get_row( "SHOW COLUMNS FROM {$runs} LIKE 'result_rows'" )->Null, 'the column accepts "not said"' );
+	// From then on a zero is a zero: running the installer again does not touch it.
+	past( 'aaaaaaaaaaa3', 'groups', 'done', 60, 5, [ 'result_rows' => 0 ] );
+	Installer::activate();
+	same( [ 'groups' => 0, 'identity' => 40, 'managed_apps' => null ], $rows() );
 } );
 
 test( 'a version of PHP is good only while it receives security fixes', function () {

@@ -38,7 +38,37 @@ test( 'licensing: only accounts without a successful sign-in are inactive', func
 	same( 3, $r['summary']['wasteSeats'] );
 } );
 
-test( 'licensing: free, trial, capacity and unknown products are not paid licenses', function () {
+test( 'licensing: an organization with only trials and the developer pack still has its numbers', function () use ( $people ) {
+	$dev = guid( 'developer pack' );
+	$license = static fn( array $u, string $sku ) => [ 'assignedLicenses' => [ [ 'skuId' => $sku, 'disabledPlans' => [] ] ] ] + $u;
+	graph( [
+		'subscribedSkus'           => [ 'value' => [ sku( $dev, 'DEVELOPERPACK_E5', 3, 25 ), sku( E5, 'SPE_E5', 2, 25 ), sku( STREAM, 'STREAM', 17, 1000000 ) ] ],
+		'/directory/subscriptions' => [ 'value' => [ [ 'id' => 'b', 'skuId' => E5, 'skuPartNumber' => 'SPE_E5', 'isTrial' => true, 'status' => 'Enabled', 'totalLicenses' => 25, 'createdDateTime' => days_ago( 10 ), 'nextLifecycleDateTime' => days_ago( -20 ) ] ] ],
+		'/v1.0/users'              => [ 'value' => [ $license( $people[0], $dev ), $license( $people[3], $dev ), $license( $people[4], E5 ) ] ],
+	] );
+	$r    = report( Licensing::class );
+	$s    = $r['summary'];
+	$rows = by( $r['rows'], 'skuId' );
+	same( [ 'dev', 'trial', 'free' ], array_map( static fn( $id ) => $rows[ $id ]['kind'], [ $dev, E5, STREAM ] ) );
+	same( [ true, true, false ], array_map( static fn( $id ) => $rows[ $id ]['seat'], [ $dev, E5, STREAM ] ) );
+	same( [ 2, 0, 2, 1 ], [ $s['skus'], $s['paidSkus'], $s['trialSkus'], $s['freeSkus'] ] );
+	same( [ 50, 5, 45, 0, 0 ], [ $s['totalEnabled'], $s['totalConsumed'], $s['totalAvailable'], $s['paidEnabled'], $s['paidConsumed'] ] );
+	same( [ 2, 0, 2 ], [ $s['wasteSeats'], $s['paidWasteSeats'], $s['inactiveLicensed'] ], 'the accounts that left still hold a license' );
+	same( [ 'gone@contoso.example', 'never@contoso.example' ], array_column( $r['waste'], 'upn' ) );
+} );
+
+test( 'licensing: a trial that includes a paid product is no reason to remove the paid one', function () use ( $people ) {
+	$both = [ 'assignedLicenses' => [ [ 'skuId' => E3, 'disabledPlans' => [] ], [ 'skuId' => E5, 'disabledPlans' => [] ] ] ] + $people[0];
+	$subscription = static fn( bool $trial ) => [ 'value' => [ [ 'id' => 'b', 'skuId' => E5, 'skuPartNumber' => 'SPE_E5', 'isTrial' => $trial, 'status' => 'Enabled', 'totalLicenses' => 25, 'createdDateTime' => days_ago( 10 ), 'nextLifecycleDateTime' => days_ago( -20 ) ] ] ];
+	$skus = [ 'value' => [ sku( E3, 'SPE_E3', 1, 10 ), sku( E5, 'SPE_E5', 1, 25 ) ] ];
+	graph( [ 'subscribedSkus' => $skus, '/directory/subscriptions' => $subscription( true ), '/v1.0/users' => [ 'value' => [ $both ] ] ] );
+	same( 0, report( Licensing::class )['summary']['overlapSeats'] );
+	graph( [ 'subscribedSkus' => $skus, '/directory/subscriptions' => $subscription( false ), '/v1.0/users' => [ 'value' => [ $both ] ] ] );
+	$r = report( Licensing::class );
+	same( [ 1, [ 'Microsoft 365 E3' ], [ 'Microsoft 365 E5' ] ], [ $r['summary']['overlapSeats'], $r['overlaps'][0]['redundant'], $r['overlaps'][0]['coveredBy'] ] );
+} );
+
+test( 'licensing: free and capacity products are not seats, a trial is not a paid license, and an unknown product is a seat until it is classed', function () {
 	$trial = guid( 'trial of a paid product' );
 	graph( [
 		'subscribedSkus'          => [ 'value' => [
@@ -55,11 +85,13 @@ test( 'licensing: free, trial, capacity and unknown products are not paid licens
 	] );
 	$r    = report( Licensing::class );
 	$rows = by( $r['rows'], 'skuId' );
-	same( [ 'paid', 'trial', 'free', 'nonseat', 'review' ], array_map( static fn( $id ) => $rows[ $id ]['kind'], [ E3, E5, STREAM, CAPACITY, $trial ] ) );
+	same( [ 'paid', 'trial', 'free', 'nonseat', 'paid' ], array_map( static fn( $id ) => $rows[ $id ]['kind'], [ E3, E5, STREAM, CAPACITY, $trial ] ) );
 	same( 97, $rows[ E3 ]['available'], 'the grace period still counts' );
 	same( 3, $rows[ E3 ]['pctUsed'] );
-	same( [ 1, 100, 3, 97, 0 ], [ $r['summary']['skus'], $r['summary']['totalEnabled'], $r['summary']['totalConsumed'], $r['summary']['totalAvailable'], $r['summary']['overAssigned'] ] );
-	same( 1, $r['summary']['reviewSkus'] );
+	same( [ 3, 175, 6, 169, 0 ], [ $r['summary']['skus'], $r['summary']['totalEnabled'], $r['summary']['totalConsumed'], $r['summary']['totalAvailable'], $r['summary']['overAssigned'] ] );
+	same( [ 2, 1, 150, 4 ], [ $r['summary']['paidSkus'], $r['summary']['trialSkus'], $r['summary']['paidEnabled'], $r['summary']['paidConsumed'] ] );
+	same( [ 'catalog', 'subscription', 'name', 'name', 'unknown' ], array_map( static fn( $id ) => $rows[ $id ]['why'], [ E3, E5, STREAM, CAPACITY, $trial ] ) );
+	same( [ 1, 2, true ], [ $r['summary']['reviewSkus'], $r['summary']['freeSkus'], $rows[ $trial ]['unclassed'] ], 'fifty units assigned to people are seats: counted, and flagged as not classed yet' );
 	same( [ [ 'SPE_E3', 12 ], [ 'SPE_E5', 20 ] ], array_map( static fn( $s ) => [ $s['part'], $s['days'] ], $r['subscriptions'] ) );
 	same( [ 'Em aviso (expirando)', false ], [ $r['subscriptions'][0]['statusLabel'], $r['subscriptions'][0]['trial'] ] );
 	same( true, $r['subscriptions'][1]['trial'] );
@@ -194,13 +226,16 @@ test( 'conditional access: names of the locations and MFA required by an authent
 	graph( [ 'conditionalAccess/policies' => [ 'value' => [
 		$policy( 'strong', [ 'builtInControls' => [], 'authenticationStrength' => [ 'id' => guid( 's' ), 'displayName' => 'Phishing-resistant MFA', 'requirementsSatisfied' => 'mfa' ] ] ),
 		$policy( 'password', [ 'builtInControls' => [], 'authenticationStrength' => [ 'id' => guid( 'p' ), 'displayName' => 'Password only', 'requirementsSatisfied' => 'none' ] ] ),
+		$policy( 'described by nobody', [ 'builtInControls' => [], 'authenticationStrength' => [ 'id' => guid( 'x' ) ] ] ),
+		$policy( 'built in', [ 'builtInControls' => [], 'authenticationStrength' => [ 'id' => '00000000-0000-0000-0000-000000000002' ] ] ),
 		$policy( 'classic', [ 'builtInControls' => [ 'mfa' ] ] ),
 		$policy( 'guests out', [ 'builtInControls' => [ 'mfa' ] ], [ 'users' => [ 'includeUsers' => [ 'All' ], 'excludeGuestsOrExternalUsers' => [ 'guestOrExternalUserTypes' => 'b2bCollaborationGuest' ] ] ] ),
 	] ], '/v1.0/' => [ 'value' => [] ], '/beta/' => [ 'value' => [] ] ] );
 	$r    = report( Conditional_Access::class );
 	$rows = by( $r['rows'], 'name' );
 	same( [ [ 'Todos os locais' ], 1 ], [ $rows['strong']['locationsInc'], count( $rows['strong']['locationsExc'] ) ], '"All" in a location is not "all users"' );
-	same( [ 3, 2, 3 ], [ $r['summary']['requireMfa'], $r['summary']['authStrength'], $r['summary']['noExclusions'] ] );
+	same( [ 4, 4, 5 ], [ $r['summary']['requireMfa'], $r['summary']['authStrength'], $r['summary']['noExclusions'] ] );
+	same( [ false, false, true ], [ $rows['password']['requiresMfa'], $rows['described by nobody']['requiresMfa'], $rows['built in']['requiresMfa'] ], 'one factor, or a strength nobody describes, is not told as MFA' );
 } );
 
 test( 'overview: security defaults protect an organization without policies', function () {
@@ -317,7 +352,7 @@ test( 'overview: a refusal from Intune does not end the page', function () {
 	] );
 	$r = report( Overview::class );
 	same( [ 'Contoso', 42, null ], [ $r['org']['name'], $r['counts']['users'], $r['counts']['intuneDevices'] ] );
-	same( [ [ 'SPE_E3', 'paid' ], [ 'STREAM', 'free' ], [ 'SPE_E5', 'trial' ] ], array_map( static fn( $l ) => [ $l['part'], $l['kind'] ], $r['licenses'] ) );
+	same( [ [ 'SPE_E3', 'paid' ], [ 'SPE_E5', 'trial' ], [ 'STREAM', 'free' ] ], array_map( static fn( $l ) => [ $l['part'], $l['kind'] ], $r['licenses'] ) );
 	same( [ [ 'Microsoft 365 E5', true, 7 ] ], array_map( static fn( $x ) => [ $x['name'], $x['trial'], $x['days'] ], $r['renewals'] ), 'what ends in the next 30 days' );
 	ok( count( $GLOBALS['calls'] ) <= 14, 'one organization request and one batch' );
 } );

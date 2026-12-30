@@ -110,7 +110,7 @@ final class Device_Score extends Report_Base {
 		try {
 			$responses = $this->fetch_batch( $state, 'baseline_detail', $requests );
 		} catch ( Graph_Exception $error ) {
-			$this->optional_error( $state, 'Detalhes da referência indisponíveis', $error );
+			$this->optional_error( $state, 'Detalhes da referência', $error );
 			return true;
 		}
 		if ( null === $responses ) {
@@ -119,7 +119,7 @@ final class Device_Score extends Report_Base {
 		foreach ( $responses as $key => $response ) {
 			$body = (array) ( $response['body'] ?? [] );
 			if ( 200 !== $response['status'] ) {
-				$this->optional_error( $state, 'Detalhes da referência indisponíveis', new Graph_Exception( '', $response['status'], (string) ( $body['error']['code'] ?? '' ) ) );
+				$this->optional_error( $state, 'Detalhes da referência', new Graph_Exception( '', $response['status'], (string) ( $body['error']['code'] ?? '' ) ) );
 				continue;
 			}
 			$body = Graph_Client::entity( $body );
@@ -149,7 +149,7 @@ final class Device_Score extends Report_Base {
 				return false;
 			} catch ( Graph_Exception $error ) {
 				if ( ! $beta && ! $error->resource_missing() ) {
-					$this->optional_error( $state, 'Pontuação do tenant indisponível', $error );
+					$this->optional_error( $state, 'Pontuação do tenant', $error );
 					$state['overview_error'] = $error->report_issue();
 					return true;
 				}
@@ -160,8 +160,8 @@ final class Device_Score extends Report_Base {
 				continue;
 			}
 			$first = $state['overview_error'];
-			$this->optional_error( $state, 'Pontuação do tenant indisponível', new Graph_Exception( '', $first['status'], $first['code'] ) );
-			$this->optional_error( $state, 'Resumo alternativo do Intune indisponível', $error );
+			$this->optional_error( $state, 'Pontuação do tenant', new Graph_Exception( '', $first['status'], $first['code'] ) );
+			$this->optional_error( $state, 'Resumo alternativo do Intune', $error );
 			$state['use_history'] = true;
 			$state['try_app_category'] = $error->resource_missing() || 'NoScoreFields' === $error->graph_code();
 			return true;
@@ -226,11 +226,11 @@ final class Device_Score extends Report_Base {
 				throw $error;
 			}
 			if ( $expand && empty( $state['rows'] ) && empty( $state['rows_next'] ) && in_array( $error->getCode(), [ 400, 501 ], true ) ) {
-				$this->optional_error( $state, 'Categorias das referências indisponíveis', $error );
+				$this->optional_error( $state, 'Categorias das referências', $error );
 				$state['plain_baselines'] = true;
 				return [ 'state' => $state, 'done' => false, 'progress' => 0, 'total' => 0, 'message' => 'Consultando referências do Endpoint Analytics…' ];
 			}
-			$this->optional_error( $state, $devices ? 'Lista de dispositivos incompleta' : 'Referências de comparação indisponíveis', $error );
+			$this->optional_error( $state, $devices ? 'Lista de dispositivos incompleta' : 'Referências de comparação', $error );
 			if ( ! $devices && empty( $state['use_history'] ) && empty( $state['overview'] ) && ! empty( $state['overview_error'] ) && empty( $state['rows'] ) ) {
 				$first = $state['overview_error'];
 				throw new Graph_Exception( 'O Intune não disponibilizou o resumo do Endpoint Analytics.', $first['status'], $first['code'] );
@@ -253,7 +253,7 @@ final class Device_Score extends Report_Base {
 				$done = $this->fetch_collection( $state, 'history', self::ROOT . 'ScoreHistory', $deadline, [], null, self::observe_history(...) );
 				$state['history_status'] = $done ? ( isset( $state['historical'] ) ? 'ok' : 'empty' ) : 'loading';
 			} catch ( Graph_Exception $error ) {
-				$this->optional_error( $state, 'Histórico de experiência indisponível', $error );
+				$this->optional_error( $state, 'Histórico de experiência', $error );
 				$state['history_status'] = isset( $state['historical'] ) ? 'partial' : 'unavailable';
 				$state['history_done'] = true;
 				$state['try_app_category'] = ! empty( $state['try_app_category'] ) && $error->resource_missing();
@@ -273,7 +273,7 @@ final class Device_Score extends Report_Base {
 				$this->pause_read( $state, $pause->retry_after, $pause->reason );
 				$done = false;
 			} catch ( Graph_Exception $error ) {
-				$this->optional_error( $state, 'Categoria de confiabilidade indisponível', $error );
+				$this->optional_error( $state, 'Categoria de confiabilidade', $error );
 			}
 		}
 		return [ 'state' => $state, 'done' => $done, 'progress' => count( $state['rows'] ?? [] ) + ( $state['history_count'] ?? 0 ), 'total' => 0,

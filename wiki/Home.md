@@ -24,13 +24,29 @@ As quatro peças têm o mesmo número de versão e saem no mesmo [lançamento](h
 | Usar o portal gratuito | [tenant.jornada365.cloud](https://tenant.jornada365.cloud/) e depois [Conectar o tenant](Conectar-o-tenant) |
 | Hospedar o portal na sua empresa | [Instalar e atualizar o portal](Portal-Instalar-e-atualizar) |
 | Saber o que o portal lê no seu tenant | [Permissões](Permissoes) |
+| Dar acesso a quem não tem função de administrador | [Acesso adicional](Acesso-adicional) |
+| Saber quanto as licenças custam e o que dá para recuperar | [Licenças e custo](Licencas-e-custo) |
+| Conferir se todos os relatórios funcionam no seu tenant | [Verificação dos relatórios](Verificacao-dos-relatorios) |
 | Ver por onde um invasor entraria | [Ataque e defesa](Ataque-e-defesa) |
 | Acompanhar a fila do Defender XDR | [Incidentes e alertas](Incidentes-e-alertas) |
 | Achar o que vence ou falha em silêncio | [Saúde dos serviços](Saude-dos-servicos) |
 | Entender onde ficam os dados | [Como funciona](Como-funciona) |
 | Descobrir por que um relatório falhou | [Diagnóstico](Diagnostico) |
 
-## Novidades da versão 3.0.0
+## Novidades da versão 3.0.1
+
+Todos os relatórios da 3.0.0 foram revistos. Esta versão corrige o que não funcionava ou podia enganar e não pede permissão nova.
+
+- **Licenciamento** conta todos os lugares, inclusive os de avaliação e do Microsoft 365 Developer Program, e mostra o custo a partir dos preços que a empresa registra. Veja [Licenças e custo](Licencas-e-custo).
+- **Acesso adicional** com perfil: áreas, ações, auditoria e validade para cada pessoa. Veja [Acesso adicional](Acesso-adicional).
+- **Verificação dos relatórios**: uma tela que confere, um a um, o que a Microsoft entrega. Veja [Verificação dos relatórios](Verificacao-dos-relatorios).
+- O que não foi lido aparece como um traço, com o motivo, e nunca como zero ou como seguro.
+- Todas as telas seguem um só desenho, com gráficos conferidos para daltonismo, mais contraste, e impressão com todas as colunas.
+- As telas viraram arquivos por área, carregados só depois da entrada. Veja [Organização do código](Organizacao-do-codigo).
+
+A [avaliação da versão 3.0.1](https://github.com/sesantanajr/jornada365-tenant-reports/blob/main/docs/avaliacao-3.0.1.md) conta o que foi encontrado, o que mudou e o que ainda não foi verificado. A lista completa de mudanças está no [lançamento](https://github.com/sesantanajr/jornada365-tenant-reports/releases/latest).
+
+## Versão 3.0.0
 
 - Tela **Ataque e defesa**: 43 controles, 8 caminhos de ataque, cobertura do MITRE ATT&CK e telemetria de entradas.
 - Tela **Incidentes e alertas**, com os dados do Microsoft Defender XDR.

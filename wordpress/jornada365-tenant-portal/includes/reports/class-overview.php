@@ -3,6 +3,7 @@ namespace J365TP\Reports;
 
 use J365TP\Graph_Client;
 use J365TP\Graph_Exception;
+use J365TP\License_Pricing;
 use J365TP\Settings;
 use J365TP\Sku_Catalog;
 use J365TP\Spa_Auth;
@@ -132,33 +133,49 @@ final class Overview extends Report_Base {
 			$this->source_error( $state, 'Licenças', $sk );
 		}
 		if ( 'unavailable' !== $sku_status ) {
-			// Optional: without the subscriptions a trial of a paid product looks like a purchase.
-			$subscriptions = 200 === ( $res['subscriptions']['status'] ?? 0 ) ? (array) ( $res['subscriptions']['body']['value'] ?? [] ) : [];
-			$subscriptions = array_map( [ Sku_Catalog::class, 'subscription' ], $subscriptions );
-			$trials        = Sku_Catalog::trials( $subscriptions );
+			// The same reading as the licensing report (Report_Base::fetch_skus()): without the whole list of
+			// subscriptions nobody knows which products are trials nor what ends soon, and half a list would
+			// turn a purchase into a trial. The products then say that their type was not read.
+			$sb   = (array) ( $res['subscriptions'] ?? [] );
+			$read = 'ok' === self::collection_status( $sb );
+			if ( ! $read ) {
+				$this->source_error( $state, 'Tipo e datas das assinaturas', $sb );
+			}
+			$subscriptions = $read ? array_map( [ Sku_Catalog::class, 'subscription' ], $sb['body']['value'] ) : [];
+			$trials        = $read ? Sku_Catalog::trials( $subscriptions ) : null;
+			$classes       = License_Pricing::classes( $this->tenant_id );
 			$kinds         = [];
 			foreach ( $sk['body']['value'] ?? [] as $s ) {
-				$sku                     = Sku_Catalog::describe( $s, $trials );
+				$sku                     = Sku_Catalog::describe( $s, $trials, $classes );
+				// No seat is in force once the subscription of a product ended.
+				$ended                   = Sku_Catalog::ended( $sku );
 				$kinds[ $sku['skuId'] ]  = $sku['kind'];
 				$out['licenses'][]       = [
-					'sku'      => $sku['name'],
-					'part'     => $sku['part'],
-					'kind'     => $sku['kind'],
-					'consumed' => $sku['consumed'],
-					'enabled'  => $sku['enabled'] + $sku['warning'], // the grace period still counts
-					'status'   => $sku['status'],
+					'sku'       => $sku['name'],
+					'part'      => $sku['part'],
+					'kind'      => $sku['kind'],
+					'why'       => $sku['why'],
+					'unclassed' => $sku['unclassed'],
+					'seat'      => Sku_Catalog::seat( $sku['kind'] ) && ! $ended,
+					'state'     => $ended ? 'ended' : 'active',
+					'consumed'  => $sku['consumed'],
+					'enabled'   => $sku['enabled'] + $sku['warning'], // the grace period still counts
+					'status'    => $sku['status'],
 				];
 			}
-			usort( $out['licenses'], static fn( $a, $b ) => [ 'paid' !== $a['kind'], -$a['consumed'] ] <=> [ 'paid' !== $b['kind'], -$b['consumed'] ] );
+			usort( $out['licenses'], static fn( $a, $b ) => [ ! $a['seat'], 'paid' !== $a['kind'], -$a['consumed'] ] <=> [ ! $b['seat'], 'paid' !== $b['kind'], -$b['consumed'] ] );
 
-			$out['renewals'] = [];
+			// Not read is not "nothing ends in the next 30 days".
+			$out['renewals'] = $read ? [] : null;
 			foreach ( $subscriptions as $s ) {
 				$days = '' !== $s['next'] ? (int) ceil( ( strtotime( $s['next'] ) - time() ) / DAY_IN_SECONDS ) : null;
-				if ( null !== $days && $days >= 0 && $days <= 30 && in_array( $s['status'], [ 'Enabled', 'Warning' ], true ) && in_array( $kinds[ $s['skuId'] ] ?? '', [ 'paid', 'trial', 'review' ], true ) ) {
+				if ( null !== $days && $days >= 0 && $days <= 30 && in_array( $s['status'], [ 'Enabled', 'Warning' ], true ) && in_array( $kinds[ $s['skuId'] ] ?? '', [ 'paid', 'trial', 'dev', 'review' ], true ) ) {
 					$out['renewals'][] = [ 'name' => Sku_Catalog::name( $s['skuId'], $s['part'] ), 'trial' => $s['trial'], 'units' => $s['units'], 'next' => $s['next'], 'days' => $days ];
 				}
 			}
-			usort( $out['renewals'], static fn( $a, $b ) => $a['days'] <=> $b['days'] );
+			if ( $read ) {
+				usort( $out['renewals'], static fn( $a, $b ) => $a['days'] <=> $b['days'] );
+			}
 		}
 
 		$state['out'] = $out;
@@ -193,7 +210,8 @@ final class Overview extends Report_Base {
 		if ( $status >= 400 ) {
 			$this->optional_error( $state, $label, new Graph_Exception( $label, $status, (string) ( $response['body']['error']['code'] ?? '' ) ) );
 		} else {
-			$this->warn( $state, $label . ': Microsoft Graph' );
+			// No error to quote: the answer came without what was asked for, or did not come at all.
+			$this->warn( $state, $label . ': a Microsoft não devolveu os dados esperados.' );
 		}
 	}
 

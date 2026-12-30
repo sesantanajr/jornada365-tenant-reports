@@ -20,7 +20,7 @@ final class Store {
 	/** Report left behind: nobody worked on it for this long (the portal gives up after 15 minutes). */
 	private const ABANDONED = 15 * MINUTE_IN_SECONDS;
 
-	/** @param string $kind graph, php, js, cron or job. */
+	/** @param string $kind graph, php, js, request, cron or job. */
 	public static function event( string $kind, string $name, string $code = '', int $ms = 0, array $detail = [], int $hits = 1 ): void {
 		$name = mb_substr( $name, 0, 190 );
 		$code = mb_substr( $code, 0, 80 );
@@ -121,7 +121,7 @@ final class Store {
 			$update[] = "{$f} = {$f} + VALUES({$f})";
 		}
 		foreach ( array_keys( $r['max'] ) as $f ) {
-			$update[] = "{$f} = GREATEST({$f}, VALUES({$f}))";
+			$update[] = "{$f} = GREATEST(COALESCE({$f}, 0), VALUES({$f}))"; // result_rows is NULL until the portal says it
 		}
 		$types = array_map( static fn( $v ): string => is_int( $v ) ? '%d' : '%s', $fields );
 		// The field names come from this plugin (see Collector); only the values are data.
@@ -198,7 +198,7 @@ final class Store {
 				'seconds'      => (int) strtotime( $r['updated_at'] ) - (int) strtotime( $r['started_at'] ),
 				'steps'        => (int) $r['steps'],
 				'pages'        => (int) $r['pages'],
-				'rows'         => (int) $r['result_rows'],
+				'rows'         => null === $r['result_rows'] ? null : (int) $r['result_rows'], // null: the portal did not say
 				'calls'        => (int) $r['calls'],
 				'throttled'    => (int) $r['throttled'],
 				'failed_calls' => (int) $r['failed_calls'],
@@ -227,6 +227,7 @@ final class Store {
 			$done   = array_values( array_filter( $runs, static fn( array $r ): bool => 'done' === $r['outcome'] ) );
 			$bad    = array_values( array_filter( $runs, static fn( array $r ): bool => in_array( $r['outcome'], [ 'error', 'crash' ], true ) ) );
 			$counts = array_count_values( array_column( $runs, 'outcome' ) );
+			$rows   = array_filter( array_column( $runs, 'rows' ), 'is_int' );
 			$out[]  = [
 				'report'       => (string) $report,
 				'label'        => Hints::report( (string) $report ),
@@ -238,7 +239,7 @@ final class Store {
 				'running'      => $counts['running'] ?? 0,
 				'median_s'     => self::percentile( array_column( $done, 'seconds' ), 50 ),
 				'p95_s'        => self::percentile( array_column( $done, 'seconds' ), 95 ),
-				'max_rows'     => max( array_column( $runs, 'rows' ) ),
+				'max_rows'     => $rows ? max( $rows ) : null,
 				'max_peak_mb'  => max( array_column( $runs, 'peak_mb' ) ),
 				'throttled'    => array_sum( array_column( $runs, 'throttled' ) ),
 				'last_failure' => $bad ? [ 'outcome' => $bad[0]['outcome'], 'code' => $bad[0]['code'], 'at' => $bad[0]['updated_at'] ] : null,

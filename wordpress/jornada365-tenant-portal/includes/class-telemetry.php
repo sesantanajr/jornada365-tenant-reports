@@ -45,7 +45,7 @@ final class Telemetry {
 		$name  = (string) $request->get_param( 'name' );
 		$where = (string) $request->get_param( 'where' );
 		$view  = (string) $request->get_param( 'view' );
-		if ( self::active() && preg_match( '/^[A-Za-z]{1,40}$/D', $name ) && preg_match( '/^(core|auth|landing|portal|xlsx)\.js:\d{1,6}:\d{1,6}$/D', $where )
+		if ( self::active() && preg_match( '/^[A-Za-z]{1,40}$/D', $name ) && preg_match( '/^(core|auth|landing|portal|xlsx|' . implode( '|', Shortcode::VIEWS ) . ')\.js:\d{1,6}:\d{1,6}$/D', $where )
 			&& Rate_Limiter::allow( 'client-error', 20, 600 ) ) {
 			self::emit( 'client_error', [ 'class' => $name, 'where' => $where, 'view' => preg_match( '/^[a-z_-]{1,40}$/D', $view ) ? $view : '' ] );
 		}

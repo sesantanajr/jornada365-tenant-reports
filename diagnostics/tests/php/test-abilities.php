@@ -97,6 +97,27 @@ test( 'filters and limits', function () {
 	delete_option( 'j365td_settings' );
 } );
 
+test( 'what any visitor can cause is marked as not verified, in both ways of connecting a tenant', function () {
+	global $wpdb;
+	wp_set_current_user( account( 'administrator' ) );
+	$audit    = $wpdb->prefix . 'j365_audit';
+	$stranger = '99999999-2222-3333-4444-555555555555';
+	// As the portal writes them: starting to connect a tenant identifies nobody; the others come with an account of a tenant that is not connected.
+	$events = [ 'onboard_start' => '', 'audit_ceiling' => '', 'login_app_unknown' => $stranger, 'consent_denied_tenant' => $stranger, 'login_denied_role' => '11111111-2222-3333-4444-555555555555' ];
+	foreach ( $events as $action => $tenant ) {
+		$wpdb->insert( $audit, [ 'ts' => gmdate( 'Y-m-d H:i:s' ), 'tenant_id' => $tenant, 'actor' => '' === $tenant ? '' : 'maria.silva@contoso.example', 'action' => $action, 'details' => '{}', 'ip' => '203.0.113.9' ] );
+	}
+	$answer = rest( 'audit' )->get_data();
+	$counts = array_column( $answer['counts'], 'unverified', 'action' );
+	$recent = array_column( $answer['recent'], null, 'action' );
+	$wpdb->query( "DELETE FROM {$audit} WHERE action IN ('" . implode( "','", array_keys( $events ) ) . "')" );
+	foreach ( [ 'onboard_start' => true, 'audit_ceiling' => true, 'login_app_unknown' => true, 'consent_denied_tenant' => true, 'login_denied_role' => false, 'login_error' => true, 'report_done' => false ] as $action => $marked ) {
+		same( $marked, $counts[ $action ], $action . ' in the totals' );
+		same( $marked, $recent[ $action ]['unverified'] ?? false, $action . ' in the list' );
+	}
+	no_secrets( json_encode( $answer, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES ) );
+} );
+
 test( 'the account of the MCP opens nothing else', function () {
 	$id = account( 'j365td_reader' );
 	wp_set_current_user( $id );

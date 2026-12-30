@@ -1,11 +1,12 @@
 /** Turns the answers of the site into Markdown: tables cost a model far fewer tokens than JSON. */
 
-const KINDS = { job: 'Relatório', graph: 'Microsoft', php: 'PHP', js: 'Tela', cron: 'Tarefa automática' };
+const KINDS = { job: 'Relatório', graph: 'Microsoft', php: 'PHP', js: 'Tela', request: 'Pedido da tela', cron: 'Tarefa automática' };
 const OUTCOMES = { done: 'concluído', error: 'erro', crash: 'interrompido', abandoned: 'abandonado', running: 'em andamento' };
 const STATES = { critical: 'CORRIGIR', warning: 'atenção', info: 'informação', good: 'certo' };
 const REASONS = { memory: 'faltou memória', time: 'passou do tempo do PHP', killed: 'o servidor encerrou o processo' };
 
-const TENANTS = { active: 'ativos', pending: 'pendentes', blocked: 'bloqueados', revoked: 'removidos' };
+// "revogado" is the word of the portal: a revoked tenant is still there and can be reactivated.
+const TENANTS = { active: 'ativos', pending: 'pendentes', blocked: 'bloqueados', revoked: 'revogados' };
 
 export const reason = (code) => REASONS[code] ?? String(code ?? '').replace(/^interrompido (\w+)$/, (all, why) => (REASONS[why] ? `interrompido: ${REASONS[why]}` : all));
 const totals = (parts) => parts.map(([name, n]) => `${name} ${n ?? 0}`).join(' · ');

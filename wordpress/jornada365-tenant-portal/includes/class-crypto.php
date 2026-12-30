@@ -72,6 +72,14 @@ final class Crypto {
 	}
 
 	/**
+	 * A short print of the key everything here is derived from, to tell that it is no longer the same
+	 * one: 32 bits of a keyed hash of a fixed word, which say nothing about the key.
+	 */
+	public static function key_print(): string {
+		return substr( hash_hmac( 'sha256', 'print', self::subkey( 'key-print' ) ), 0, 8 );
+	}
+
+	/**
 	 * Encrypts with a caller-provided 32-byte key (e.g. the per-session data key that only the
 	 * user's browser holds). Returns base64url(nonce || ciphertext).
 	 */

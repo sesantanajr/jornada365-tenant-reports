@@ -17,19 +17,38 @@ if ( ! defined( 'ABSPATH' ) ) {
 final class Router {
 
 	public const QUERY_VAR = 'j365_route';
+	private const RULE     = '^j365/(auth|consent)/([a-z]+)/?$';
 
 	public function register(): void {
 		add_action( 'init', [ $this, 'add_rules' ] );
+		add_action( 'wp_loaded', [ self::class, 'keep_rules' ] );
 		add_filter( 'query_vars', [ $this, 'query_vars' ] );
 		add_action( 'template_redirect', [ $this, 'dispatch' ], 0 );
 		add_action( 'send_headers', [ $this, 'security_headers' ] );
 	}
 
 	public function add_rules(): void {
-		add_rewrite_rule( '^j365/(auth|consent)/([a-z]+)/?$', 'index.php?' . self::QUERY_VAR . '=$matches[1]/$matches[2]', 'top' );
+		add_rewrite_rule( self::RULE, 'index.php?' . self::QUERY_VAR . '=$matches[1]/$matches[2]', 'top' );
 	}
 
-	public function query_vars( array $vars ): array {
+	/**
+	 * The rules WordPress keeps are written when the plugin is activated. On a site where that did not
+	 * happen (another site of a network, files copied over), or where they were rebuilt without this
+	 * plugin, the addresses of the sign-in answer "not found". They are written again once every plugin
+	 * has registered its own rules, and at most once an hour.
+	 */
+	public static function keep_rules(): void {
+		$kept = get_option( 'rewrite_rules' );
+		if ( ! is_array( $kept ) || ! $kept || isset( $kept[ self::RULE ] ) || false !== get_transient( 'j365tp_rules_retry' ) ) {
+			return;
+		}
+		set_transient( 'j365tp_rules_retry', 1, HOUR_IN_SECONDS );
+		flush_rewrite_rules( false );
+	}
+
+	/** A filter: what arrives is whatever the plugin before this one returned. */
+	public function query_vars( $vars ): array {
+		$vars   = is_array( $vars ) ? $vars : [];
 		$vars[] = self::QUERY_VAR;
 		return $vars;
 	}
@@ -100,6 +119,11 @@ final class Router {
 				Oidc::callback();
 				break;
 			case 'auth/logout':
+				// "Sair" carries the key of its session. An address without it, wherever it came from, ends
+				// nothing: the person is asked.
+				if ( Session::current() && ! self::may_sign_out( wp_unslash( $_GET['k'] ?? '' ) ) ) { // phpcs:ignore WordPress.Security.NonceVerification, WordPress.Security.ValidatedSanitizedInput -- compared with the key of the session
+					self::send( self::sign_out_html(), 200 );
+				}
 				Oidc::logout();
 				break;
 			case 'auth/action':
@@ -151,9 +175,10 @@ final class Router {
 	public static function brand_html(): string {
 		$light = Brand::wordmark_url();
 		$dark  = Brand::wordmark_dark_url() ?: $light;
+		$name  = Settings::brand_name();
 		$logo  = '' !== $light
-			? '<span class="logo sp-logo"><img class="logo-light" src="' . esc_url( $light ) . '" alt="Jornada 365"><img class="logo-dark" src="' . esc_url( $dark ) . '" alt="" aria-hidden="true"></span>'
-			: '<span class="logo logo-fallback sp-logo"><b>JORNADA</b><em>365</em></span>';
+			? '<span class="logo sp-logo"><img class="logo-light" src="' . esc_url( $light ) . '" alt="' . esc_attr( $name ) . '"><img class="logo-dark" src="' . esc_url( $dark ) . '" alt="" aria-hidden="true"></span>'
+			: '<span class="logo logo-fallback sp-logo">' . ( Settings::APP_NAME === $name ? '<b>JORNADA</b><em>365</em>' : '<b>' . esc_html( $name ) . '</b>' ) . '</span>';
 		return '<a class="brand" href="' . esc_url( Request::portal_url() ) . '">' . $logo . '<span class="brand-chip">Tenant</span></a>';
 	}
 
@@ -171,6 +196,25 @@ final class Router {
 	}
 
 	/* ---------------- public renderers (send + exit) ---------------- */
+
+	/** The address of "Sair" for the session of this request. */
+	public static function logout_url(): string {
+		$key = Session::logout_key();
+		return '' === $key ? Request::route_url( 'auth/logout' ) : add_query_arg( 'k', $key, Request::route_url( 'auth/logout' ) );
+	}
+
+	/** Does this request to sign out carry the key of the session it would end? */
+	public static function may_sign_out( $key ): bool {
+		$expected = Session::logout_key();
+		return '' !== $expected && is_string( $key ) && hash_equals( $expected, $key );
+	}
+
+	/** Shown when the address of "Sair" did not come from a page of this session. */
+	public static function sign_out_html(): string {
+		$actions = '<a class="btn-solid" href="' . esc_url( self::logout_url() ) . '">' . esc_html( self::t( 'Sair' ) ) . '</a>'
+			. '<a class="btn-ghost" href="' . esc_url( Request::portal_url() ) . '">' . esc_html( self::t( 'Voltar ao portal' ) ) . '</a>';
+		return self::layout( self::t( 'Sair do portal?' ), 'lock', 'info', '<p class="lead">' . esc_html( self::t( 'Confirme para encerrar a sua sessão neste navegador.' ) ) . '</p>', $actions );
+	}
 
 	public static function render_message( string $title, string $message, string $type = 'info', int $status = 200 ): void {
 		self::send( self::message_html( $title, $message, $type ), $status );
@@ -388,7 +432,11 @@ final class Router {
 			. '<span>' . esc_html( self::t( 'Projeto criado por' ) ) . ' <b>' . esc_html( Settings::CREATOR_NAME ) . '</b></span></a>';
 
 		$script = "(function(d){try{var m=d.cookie.match(/(?:^|; )j365_theme=(light|dark)/);d.documentElement.dataset.theme=m&&m[1]==='dark'?'dark':'light';}catch(e){}"
-			. "d.addEventListener('click',function(e){var b=e.target.closest('[data-copy]');if(!b)return;var i=d.getElementById(b.getAttribute('data-copy'));if(!i)return;i.select();(navigator.clipboard?navigator.clipboard.writeText(i.value):Promise.reject()).catch(function(){d.execCommand('copy');});var o=b.textContent;b.textContent=b.getAttribute('data-done')||'✓';setTimeout(function(){b.textContent=o;},1800);});"
+			// The button says whether the browser copied, then gets its icon and its label back.
+			. 'var F=' . wp_json_encode( self::t( 'Não foi possível copiar' ), JSON_HEX_TAG | JSON_HEX_AMP ) . ';'
+			. "d.addEventListener('click',function(e){var b=e.target.closest('[data-copy]');if(!b||b.hasAttribute('data-said'))return;var i=d.getElementById(b.getAttribute('data-copy'));if(!i)return;"
+			. "var f=[].slice.call(b.childNodes),say=function(ok){b.setAttribute('data-said','');b.textContent=ok?(b.getAttribute('data-done')||'✓'):F;setTimeout(function(){b.textContent='';f.forEach(function(n){b.appendChild(n);});b.removeAttribute('data-said');},ok?1800:3200);};"
+			. "i.select();(navigator.clipboard?navigator.clipboard.writeText(i.value):Promise.reject()).then(function(){say(true);},function(){var ok=false;try{ok=d.execCommand('copy');}catch(x){}say(ok);});});"
 			. "var c=d.getElementById('j365-countdown');if(c){var s=+c.getAttribute('data-seconds'),u=c.getAttribute('data-url');var t=setInterval(function(){s--;c.textContent=s;if(s<=0){clearInterval(t);location.href=u;}},1000);}})(document);";
 
 		return '<!doctype html><html lang="' . esc_attr( I18n::html_lang() ) . '" data-theme="' . ( 'dark' === $theme ? 'dark' : 'light' ) . '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'

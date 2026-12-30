@@ -94,53 +94,169 @@ use Severity::{Critical, High, Low, Medium};
 
 const GLOBAL_ADMIN: &str = "62e90394-69f5-4237-9190-012177145e10";
 
+/// Accounts a policy may leave out and still be for everybody: the emergency access accounts.
+const EMERGENCY_ACCOUNTS: f64 = 2.0;
+
 fn n(value: f64) -> String {
     format!("{}", value.round() as i64)
 }
 
+/// A count where zero is the good answer. `partial`: the list behind it was cut short, or has
+/// items nobody could read, so a zero proves nothing.
+fn none_found(count: Option<f64>, partial: bool, source: &'static str) -> Outcome {
+    match count {
+        None => Unknown(source),
+        Some(found) if found > 0.0 => Fail(vec![n(found)]),
+        Some(_) if partial => Unknown(source),
+        Some(_) => Pass,
+    }
+}
+
 /* ------------------------------------------------------------------ Conditional Access */
 
-struct Policy<'a>(&'a Value);
+struct Policy<'a> {
+    fact: &'a Value,
+    /// Legacy clients are blocked for everybody, with no exception: browsers and modern clients
+    /// are then every client there is.
+    legacy_blocked: bool,
+}
 
 impl Policy<'_> {
     fn on(&self) -> bool {
-        self.0.get("state").as_str() == Some("enabled")
+        self.fact.get("state").as_str() == Some("enabled")
     }
     fn report_only(&self) -> bool {
-        self.0.get("state").as_str() == Some("report")
+        self.fact.get("state").as_str() == Some("report")
     }
     fn flag(&self, key: &str) -> bool {
-        self.0.get(key).as_bool() == Some(true)
+        self.fact.get(key).as_bool() == Some(true)
     }
     fn control(&self, name: &str) -> bool {
-        self.0.get("controls").has(name)
+        self.fact.get("controls").has(name)
     }
     fn strength(&self) -> &str {
-        self.0.get("strength").as_str().unwrap_or("")
+        self.fact.get("strength").as_str().unwrap_or("")
     }
-    /// MFA or an authentication strength, which always includes a second factor.
+    /// Every control is required. Anything else is "one of them", which is what Microsoft Graph
+    /// means by OR and the strict way to read a fact that does not say.
+    fn all_of(&self) -> bool {
+        self.fact.get("operator").as_str().is_some_and(|operator| operator.eq_ignore_ascii_case("AND"))
+    }
+    /// Terms of use and custom controls: in an OR, each is one more way to satisfy the policy.
+    fn extras(&self) -> bool {
+        self.fact.get("extras").as_f64().unwrap_or(0.0) > 0.0
+    }
+    /// A strength that asks for a second factor. The tenant can make one that a single factor
+    /// satisfies ("none"), and one nobody could read ("unknown") proves nothing.
+    fn second_factor(&self) -> bool {
+        matches!(self.strength(), "mfa" | "passwordless" | "phishing-resistant")
+    }
+    /// A strength that a password alone satisfies, or that nobody could read.
+    fn weak_strength(&self) -> bool {
+        !self.strength().is_empty() && !self.second_factor()
+    }
+    /// MFA or a strength that includes a second factor, with nothing weaker accepted in its place.
     fn strong(&self) -> bool {
-        self.control("mfa") || !self.strength().is_empty()
+        (self.control("mfa") || self.second_factor()) && (self.all_of() || (!self.extras() && !self.weak_strength()))
+    }
+    /// The phishing-resistant strength, with no plain MFA or other proof accepted in its place.
+    fn phishing_resistant(&self) -> bool {
+        self.strength() == "phishing-resistant" && (self.all_of() || (!self.control("mfa") && !self.extras()))
+    }
+    fn device_control(&self) -> bool {
+        self.control("compliantDevice") || self.control("domainJoinedDevice")
+    }
+    /// The device is really required: every control is, or every way to satisfy the policy is a
+    /// device. "Compliant device OR MFA" is satisfied by an MFA that a page in the middle relays.
+    fn requires_device(&self) -> bool {
+        let only_devices = self.fact.get("controls").items().iter().all(|c| matches!(c.as_str(), Some(name) if name.eq_ignore_ascii_case("compliantDevice") || name.eq_ignore_ascii_case("domainJoinedDevice")));
+        self.device_control() && (self.all_of() || (only_devices && self.strength().is_empty() && !self.extras()))
     }
     fn blocks(&self) -> bool {
         self.control("block")
     }
     fn sign_in_risk(&self) -> bool {
-        !self.0.get("signInRisk").items().is_empty()
+        !self.fact.get("signInRisk").items().is_empty()
     }
     fn user_risk(&self) -> bool {
-        !self.0.get("userRisk").items().is_empty()
+        !self.fact.get("userRisk").items().is_empty()
     }
+    fn flows(&self) -> &Value {
+        self.fact.get("flows")
+    }
+    /// No client application is left out. The four kinds listed one by one are all of them, and so
+    /// are the two modern kinds when the legacy ones cannot sign in at all.
     fn all_clients(&self) -> bool {
-        let clients = self.0.get("clients");
-        clients.items().is_empty() || clients.has("all")
+        let clients = self.fact.get("clients");
+        if clients.items().is_empty() || clients.has("all") {
+            return true;
+        }
+        let modern = clients.has("browser") && clients.has("mobileAppsAndDesktopClients");
+        let legacy = clients.has("exchangeActiveSync") && clients.has("other");
+        modern && (legacy || self.legacy_blocked)
     }
-    /// Applies in every situation: no platform, place, device, risk, client or flow narrows it.
+    fn excluded(&self, key: &str) -> f64 {
+        self.fact.get("excluded").get(key).as_f64().unwrap_or(0.0)
+    }
+    /// All applications, with none taken out.
+    fn all_apps(&self) -> bool {
+        self.flag("allApps") && self.excluded("apps") <= 0.0
+    }
+    /// Applies in every situation: no application, platform, place, device, risk, client or flow narrows it.
     fn everywhere(&self) -> bool {
-        self.flag("allApps") && !self.flag("narrowed") && !self.sign_in_risk() && !self.user_risk() && self.all_clients() && self.0.get("flows").items().is_empty()
+        self.all_apps() && !self.flag("narrowed") && !self.sign_in_risk() && !self.user_risk() && self.all_clients() && self.flows().items().is_empty()
     }
     fn covers_admins(&self) -> bool {
-        self.flag("allUsers") || self.0.get("roles").has(GLOBAL_ADMIN)
+        self.flag("allUsers") || self.fact.get("roles").has(GLOBAL_ADMIN)
+    }
+    /// The kinds of guest and external user the policy is aimed at, in every tenant they come from.
+    fn guests(&self) -> impl Iterator<Item = &str> {
+        self.fact.get("guests").items().iter().filter_map(|kind| kind.as_str())
+    }
+    /// A kind of guest the policy leaves out and that no policy in `covered` asks for the same.
+    fn drops_guests(&self, covered: &[&str]) -> bool {
+        self.fact.get("excluded").get("guests").items().iter().any(|kind| !matches!(kind.as_str(), Some(name) if covered.iter().any(|c| c.eq_ignore_ascii_case(name))))
+    }
+    /// Whether the exclusions leave the policy whole: no role taken out (the portal already left
+    /// out the role of the directory synchronization accounts, which Microsoft tells to exclude)
+    /// and no more accounts than the emergency ones, counting who is inside the excluded groups.
+    /// None: a group is excluded and nobody could count its members.
+    fn spares_few(&self) -> Option<bool> {
+        let users = self.excluded("users");
+        if self.excluded("roles") > 0.0 || users > EMERGENCY_ACCOUNTS {
+            return Some(false);
+        }
+        if self.excluded("groups") <= 0.0 {
+            return Some(true);
+        }
+        self.fact.get("excluded").get("members").as_f64().map(|members| users + members <= EMERGENCY_ACCOUNTS)
+    }
+    /// The same, for a policy that has to reach the guests too. `covered`: the kinds of guest that
+    /// another policy asks for the same, which is how Microsoft tells to exclude them.
+    fn whole(&self, covered: &[&str]) -> Option<bool> {
+        if self.drops_guests(covered) {
+            Some(false)
+        } else {
+            self.spares_few()
+        }
+    }
+}
+
+/// What a list of policies says about a control: one of them is enough, none is, or the only
+/// candidates depend on a number nobody could read.
+fn verdict<'a, 'f: 'a>(candidates: impl Iterator<Item = &'a Policy<'f>>, whole: impl Fn(&Policy) -> Option<bool>) -> Option<bool> {
+    let mut unsure = false;
+    for policy in candidates {
+        match whole(policy) {
+            Some(true) => return Some(true),
+            Some(false) => {}
+            None => unsure = true,
+        }
+    }
+    if unsure {
+        None
+    } else {
+        Some(false)
     }
 }
 
@@ -149,12 +265,18 @@ fn policies(facts: &Value) -> Option<Vec<Policy<'_>>> {
     if list.is_null() {
         None
     } else {
-        Some(list.items().iter().map(Policy).collect())
+        let legacy_blocked = facts.get("legacyBlock").as_str() == Some("yes");
+        Some(list.items().iter().map(|fact| Policy { fact, legacy_blocked }).collect())
     }
 }
 
 fn security_defaults(facts: &Value) -> bool {
     facts.get("securityDefaults").as_bool() == Some(true)
+}
+
+/// The kinds of guest that an active policy asks for MFA, everywhere.
+fn guests_do_mfa<'a>(list: &'a [Policy]) -> Vec<&'a str> {
+    list.iter().filter(|p| p.on() && p.everywhere() && p.strong() && p.spares_few() == Some(true)).flat_map(|p| p.guests()).collect()
 }
 
 fn mfa_all(facts: &Value) -> Outcome {
@@ -163,10 +285,15 @@ fn mfa_all(facts: &Value) -> Outcome {
     }
     let Some(list) = policies(facts) else { return Unknown("ca") };
     let fits = |p: &Policy| p.flag("allUsers") && p.everywhere() && p.strong();
-    if list.iter().any(|p| p.on() && fits(p)) {
-        return Pass;
+    let guests = guests_do_mfa(&list);
+    match verdict(list.iter().filter(|p| p.on() && fits(p)), |p| p.whole(&guests)) {
+        Some(true) => Pass,
+        None => Unknown("directory"),
+        Some(false) => Fail(vec![
+            n(list.iter().filter(|p| p.report_only() && fits(p)).count() as f64),
+            n(list.iter().filter(|p| p.on() && fits(p)).count() as f64),
+        ]),
     }
-    Fail(vec![n(list.iter().filter(|p| p.report_only() && fits(p)).count() as f64)])
 }
 
 fn mfa_admins(facts: &Value) -> Outcome {
@@ -174,59 +301,75 @@ fn mfa_admins(facts: &Value) -> Outcome {
         return Pass;
     }
     let Some(list) = policies(facts) else { return Unknown("ca") };
-    if list.iter().any(|p| p.on() && p.covers_admins() && p.everywhere() && p.strong()) {
-        Pass
-    } else {
-        Fail(vec![])
+    let guests = guests_do_mfa(&list);
+    match verdict(list.iter().filter(|p| p.on() && p.covers_admins() && p.everywhere() && p.strong()), |p| p.whole(&guests)) {
+        Some(true) => Pass,
+        None => Unknown("directory"),
+        Some(false) => Fail(vec![]),
     }
 }
 
 fn phishing_resistant(facts: &Value) -> Outcome {
     let Some(list) = policies(facts) else { return Unknown("ca") };
-    if list.iter().any(|p| p.on() && p.covers_admins() && p.flag("allApps") && !p.flag("narrowed") && p.strength() == "phishing-resistant") {
-        Pass
-    } else {
-        Fail(vec![])
+    match verdict(list.iter().filter(|p| p.on() && p.covers_admins() && p.all_apps() && !p.flag("narrowed") && p.phishing_resistant()), |p| p.whole(&[])) {
+        Some(true) => Pass,
+        None => Unknown("directory"),
+        Some(false) => Fail(vec![]),
     }
 }
 
+/// The portal answers this once, for this control and for the Conditional Access report
+/// (Conditional_Access::legacy_block): "yes", "exceptions", "partial" or "no".
 fn legacy_auth(facts: &Value) -> Outcome {
     if security_defaults(facts) {
         return Pass;
     }
+    match facts.get("legacyBlock").as_str() {
+        None => Unknown("ca"),
+        Some("yes") | Some("exceptions") => Pass,
+        Some(_) => {
+            let partial = |p: &Policy| p.on() && p.blocks() && (p.fact.get("clients").has("exchangeActiveSync") || p.fact.get("clients").has("other"));
+            Fail(vec![n(policies(facts).map_or(0, |list| list.iter().filter(|p| partial(p)).count()) as f64)])
+        }
+    }
+}
+
+/// The accounts that need the flow are excluded by design, so exclusions do not count here.
+fn device_code(facts: &Value) -> Outcome {
     let Some(list) = policies(facts) else { return Unknown("ca") };
-    let legacy = |p: &Policy| p.0.get("clients").has("exchangeActiveSync") && p.0.get("clients").has("other");
-    if list.iter().any(|p| p.on() && p.flag("allUsers") && p.blocks() && legacy(p) && !p.flag("narrowed")) {
+    let scope = |p: &Policy| p.flag("allUsers") && p.all_apps() && !p.flag("narrowed") && p.all_clients() && !p.sign_in_risk() && !p.user_risk();
+    if list.iter().any(|p| p.on() && scope(p) && p.blocks() && p.flows().has("deviceCodeFlow")) {
         Pass
     } else {
         Fail(vec![])
     }
 }
 
-fn device_code(facts: &Value) -> Outcome {
-    let Some(list) = policies(facts) else { return Unknown("ca") };
-    if list.iter().any(|p| p.on() && p.flag("allUsers") && p.blocks() && p.0.get("flows").has("deviceCodeFlow")) {
-        Pass
-    } else {
-        Fail(vec![])
-    }
+/// A risk policy for a pilot group reacts to nobody else: it has to be for all users and all
+/// applications, with nothing narrowing it. Guests may be left out: their risk is their own tenant's.
+fn risk_scope(p: &Policy) -> bool {
+    p.on() && p.flag("allUsers") && p.all_apps() && !p.flag("narrowed") && p.all_clients() && p.flows().items().is_empty()
 }
 
 fn risk_sign_in(facts: &Value) -> Outcome {
     let Some(list) = policies(facts) else { return Unknown("ca") };
-    if list.iter().any(|p| p.on() && p.sign_in_risk() && (p.strong() || p.blocks())) {
-        Pass
-    } else {
-        Fail(vec![])
+    // With both risk conditions the policy applies only when both are met, so it answers to neither alone.
+    match verdict(list.iter().filter(|p| risk_scope(p) && p.sign_in_risk() && !p.user_risk() && (p.strong() || p.blocks())), |p| p.spares_few()) {
+        Some(true) => Pass,
+        None => Unknown("directory"),
+        Some(false) => Fail(vec![]),
     }
 }
 
 fn risk_user(facts: &Value) -> Outcome {
     let Some(list) = policies(facts) else { return Unknown("ca") };
-    if list.iter().any(|p| p.on() && p.user_risk() && (p.control("passwordChange") || p.control("riskRemediation") || p.blocks())) {
-        Pass
-    } else {
-        Fail(vec![])
+    // Microsoft Graph names the risk remediation control only to callers that ask for new enum
+    // members; the others get "unknownFutureValue" in its place.
+    let remedies = |p: &Policy| p.control("passwordChange") || p.control("riskRemediation") || p.control("unknownFutureValue") || p.blocks();
+    match verdict(list.iter().filter(|p| risk_scope(p) && p.user_risk() && !p.sign_in_risk() && remedies(p)), |p| p.spares_few()) {
+        Some(true) => Pass,
+        None => Unknown("directory"),
+        Some(false) => Fail(vec![]),
     }
 }
 
@@ -240,13 +383,17 @@ fn report_only(facts: &Value) -> Outcome {
 
 fn compliant_device(facts: &Value) -> Outcome {
     let Some(list) = policies(facts) else { return Unknown("ca") };
-    let device = |p: &Policy| p.on() && (p.control("compliantDevice") || p.control("domainJoinedDevice"));
     // One policy per platform is how this is deployed, so a platform does not count against it.
-    // A policy for some people or some applications leaves everything else open.
-    if list.iter().any(|p| device(p) && p.flag("allUsers") && p.flag("allApps")) {
-        return Pass;
+    // A policy for some people or some applications leaves everything else open. Guests may be
+    // left out: their computers are not this tenant's to manage.
+    match verdict(list.iter().filter(|p| p.on() && p.requires_device() && p.flag("allUsers") && p.all_apps()), |p| p.spares_few()) {
+        Some(true) => Pass,
+        None => Unknown("directory"),
+        Some(false) => Fail(vec![
+            n(list.iter().filter(|p| p.on() && p.requires_device()).count() as f64),
+            n(list.iter().filter(|p| p.on() && p.device_control() && !p.requires_device()).count() as f64),
+        ]),
     }
-    Fail(vec![n(list.iter().filter(|p| device(p)).count() as f64)])
 }
 
 /* ------------------------------------------------------------------ identity */
@@ -302,11 +449,28 @@ fn no_phishing_resistant_method(facts: &Value) -> Outcome {
     }
 }
 
+/// The source to name when a number about the administrators is missing: the roles themselves,
+/// or the accounts behind them, which the portal looks up in the directory (who is in a group
+/// that holds the role, who comes from the on-premises AD).
+fn admins_source(facts: &Value) -> &'static str {
+    if facts.get("roles").is_null() {
+        "roles"
+    } else {
+        "directory"
+    }
+}
+
+/// Accounts that hold the role or can activate it in PIM, each counted once.
 fn global_admins(facts: &Value) -> Outcome {
-    let Some(count) = facts.at("roles.globalAdmins").as_f64() else { return Unknown("roles") };
+    let Some(count) = facts.at("roles.globalAdmins").as_f64() else { return Unknown(admins_source(facts)) };
     if count > 8.0 {
         FailAs(High, vec![n(count)])
-    } else if count > 5.0 || count < 2.0 {
+    } else if count > 5.0 {
+        FailAs(Medium, vec![n(count)])
+    } else if facts.at("roles.globalAdminsEligible").as_f64().is_none() {
+        // Who is only eligible was not read: the real number can be higher than this one.
+        Unknown("pim")
+    } else if count < 2.0 {
         FailAs(Medium, vec![n(count)])
     } else {
         Pass
@@ -314,25 +478,24 @@ fn global_admins(facts: &Value) -> Outcome {
 }
 
 fn count_rule(facts: &Value, path: &str, source: &'static str) -> Outcome {
-    match facts.at(path).as_f64() {
-        None => Unknown(source),
-        Some(count) if count > 0.0 => Fail(vec![n(count)]),
-        Some(_) => Pass,
-    }
+    none_found(facts.at(path).as_f64(), false, source)
 }
 
 fn admins_synced(facts: &Value) -> Outcome {
-    count_rule(facts, "roles.globalAdminsSynced", "roles")
+    count_rule(facts, "roles.globalAdminsSynced", admins_source(facts))
 }
 
 fn privileged_service_principals(facts: &Value) -> Outcome {
     count_rule(facts, "roles.servicePrincipalsPrivileged", "roles")
 }
 
+/// The two emergency accounts keep the role on. Beyond them, most of the privileged assignments have
+/// to be eligible: one that is does not make up for forty that are always on.
 fn standing_access(facts: &Value) -> Outcome {
-    let (Some(active), Some(eligible)) = (facts.at("roles.privilegedActive").as_f64(), facts.at("roles.privilegedEligible").as_f64()) else { return Unknown("pim") };
-    if eligible == 0.0 && active > 2.0 {
-        Fail(vec![n(active)])
+    let Some(active) = facts.at("roles.privilegedActive").as_f64() else { return Unknown("roles") };
+    let Some(eligible) = facts.at("roles.privilegedEligible").as_f64() else { return Unknown("pim") };
+    if active > 2.0 && active > eligible {
+        Fail(vec![n(active), n(eligible)])
     } else {
         Pass
     }
@@ -410,13 +573,13 @@ fn federation(facts: &Value) -> Outcome {
     count_rule(facts, "domains.federated", "domains")
 }
 
-fn hybrid(facts: &Value) -> bool {
-    facts.at("org.hybrid").as_bool() == Some(true)
-}
-
+/// Only a tenant that synchronizes with an on-premises AD has these protections to check. When
+/// nobody could tell whether it does, the control is not collected: it is not waved through.
 fn sync_rule(facts: &Value, key: &str) -> Outcome {
-    if !hybrid(facts) {
-        return Skip;
+    match facts.at("org.hybrid").as_bool() {
+        None => return Unknown("sync"),
+        Some(false) => return Skip,
+        Some(true) => {}
     }
     match facts.get("sync").get(key).as_bool() {
         None => Unknown("sync"),
@@ -439,11 +602,19 @@ fn names(list: &Value) -> String {
     list.items().iter().filter_map(Value::as_str).take(5).collect::<Vec<_>>().join(", ")
 }
 
+/// Applications the portal flagged and could not identify (whose they are, what they are called):
+/// with any of those, finding none proves nothing.
+fn apps_unidentified(facts: &Value) -> bool {
+    facts.at("apps.unidentified").as_f64().unwrap_or(0.0) > 0.0
+}
+
 fn app_rule(facts: &Value, count: &str, list: &str) -> Outcome {
-    match facts.get("apps").get(count).as_f64() {
-        None => Unknown("apps"),
-        Some(found) if found > 0.0 => Fail(vec![n(found), names(facts.get("apps").get(list))]),
-        Some(_) => Pass,
+    match none_found(facts.get("apps").get(count).as_f64(), apps_unidentified(facts), "apps") {
+        Fail(mut evidence) => {
+            evidence.push(names(facts.get("apps").get(list)));
+            Fail(evidence)
+        }
+        other => other,
     }
 }
 
@@ -456,7 +627,7 @@ fn app_data(facts: &Value) -> Outcome {
 }
 
 fn risky_grants(facts: &Value) -> Outcome {
-    count_rule(facts, "apps.riskyGrants", "apps")
+    none_found(facts.at("apps.riskyGrants").as_f64(), apps_unidentified(facts), "apps")
 }
 
 /* ------------------------------------------------------------------ devices */
@@ -488,13 +659,27 @@ fn apple_tokens(facts: &Value) -> Outcome {
         return Unknown("intune");
     }
     let days: Vec<f64> = ["apnsDays", "depMinDays", "vppMinDays"].iter().filter_map(|key| intune.get(key).as_f64()).collect();
-    let Some(soonest) = days.iter().cloned().reduce(f64::min) else { return Skip };
-    if soonest >= 30.0 {
-        Pass
-    } else if soonest <= 7.0 {
-        FailAs(High, vec![n(soonest)])
+    // App tokens that Apple no longer accepts (expired, invalid or moved to another MDM), whatever their date says.
+    let refused = intune.get("vppInvalid").as_f64().unwrap_or(0.0);
+    // One of the lists of tokens could not be read: what was read can fail the control, not clear it.
+    let partial = intune.get("tokensUnread").as_bool() == Some(true);
+    let Some(soonest) = days.iter().cloned().reduce(f64::min) else {
+        return if refused > 0.0 {
+            FailAs(High, vec!["–".to_string(), n(refused)])
+        } else if partial {
+            Unknown("intune")
+        } else {
+            Skip
+        };
+    };
+    if refused > 0.0 || soonest <= 7.0 {
+        FailAs(High, vec![n(soonest), n(refused)])
+    } else if soonest < 30.0 {
+        FailAs(Medium, vec![n(soonest), n(refused)])
+    } else if partial {
+        Unknown("intune")
     } else {
-        FailAs(Medium, vec![n(soonest)])
+        Pass
     }
 }
 
@@ -550,16 +735,23 @@ fn resharing(facts: &Value) -> Outcome {
 
 /* ------------------------------------------------------------------ detection and response */
 
+/// Open incidents of one kind. When the queue is longer than what was read, none found in the
+/// part that was read does not mean there is none.
+fn incident_rule(facts: &Value, key: &str) -> Outcome {
+    let queue = facts.get("defender");
+    none_found(queue.get(key).as_f64(), queue.get("capped").as_bool() == Some(true), "defender")
+}
+
 fn incidents_high(facts: &Value) -> Outcome {
-    count_rule(facts, "defender.incidentsHigh", "defender")
+    incident_rule(facts, "incidentsHigh")
 }
 
 fn incidents_unassigned(facts: &Value) -> Outcome {
-    count_rule(facts, "defender.incidentsUnassigned", "defender")
+    incident_rule(facts, "incidentsUnassigned")
 }
 
 fn incidents_stale(facts: &Value) -> Outcome {
-    count_rule(facts, "defender.incidentsStale", "defender")
+    incident_rule(facts, "incidentsStale")
 }
 
 fn secure_score(facts: &Value) -> Outcome {
@@ -574,10 +766,13 @@ fn secure_score(facts: &Value) -> Outcome {
 }
 
 fn phishing_simulation(facts: &Value) -> Outcome {
-    match facts.at("simulations.last90").as_f64() {
+    let simulations = facts.get("simulations");
+    match simulations.get("last90").as_f64() {
         None => Unknown("simulations"),
-        Some(count) if count <= 0.0 => Fail(vec![]),
-        Some(_) => Pass,
+        Some(count) if count > 0.0 => Pass,
+        // The list was cut short: a recent simulation may be in the part that was not read.
+        Some(_) if simulations.get("capped").as_bool() == Some(true) => Unknown("simulations"),
+        Some(_) => Fail(vec![]),
     }
 }
 
@@ -585,7 +780,8 @@ fn password_spray(facts: &Value) -> Outcome {
     let sign_ins = facts.get("signIns");
     let Some(sources) = sign_ins.get("sprayIps").as_f64() else { return Unknown("signIns") };
     if sources <= 0.0 {
-        return Pass;
+        // A sample that was cut short does not clear the tenant.
+        return if sign_ins.get("capped").as_bool() == Some(true) { Unknown("signIns") } else { Pass };
     }
     let number = |key: &str| n(sign_ins.get(key).as_f64().unwrap_or(0.0));
     Fail(vec![n(sources), number("sprayTopUsers"), number("invalidPassword"), number("days")])
@@ -597,12 +793,12 @@ pub static RULES: &[Rule] = &[
     Rule {
         id: "mfa-all", domain: "identity", severity: Critical, mitre: &["T1078.004", "T1110.003"], kql: "spray", check: mfa_all,
         title: L("MFA exigida de todos os usuários", "MFA required from all users", "MFA exigida a todos los usuarios"),
-        fail: L("Nenhuma política ativa exige MFA de todos os usuários em todos os aplicativos, sem exceção de local, plataforma ou dispositivo. Políticas equivalentes paradas em somente relatório: {0}.",
-            "No active policy requires MFA from all users in all apps, with no exception of place, platform or device. Equivalent policies left in report-only: {0}.",
-            "Ninguna política activa exige MFA a todos los usuarios en todas las aplicaciones, sin excepción de lugar, plataforma o dispositivo. Políticas equivalentes detenidas en solo informe: {0}."),
+        fail: L("Nenhuma política ativa exige MFA de todos os usuários em todos os aplicativos, sem exceção de local, plataforma ou dispositivo. Políticas equivalentes paradas em somente relatório: {0}. Políticas ativas descartadas pelo que excluem (mais de duas contas, uma função, ou os convidados sem outra política que os cubra): {1}.",
+            "No active policy requires MFA from all users in all apps, with no exception of place, platform or device. Equivalent policies left in report-only: {0}. Active policies set aside because of what they exclude (more than two accounts, a role, or the guests with no other policy covering them): {1}.",
+            "Ninguna política activa exige MFA a todos los usuarios en todas las aplicaciones, sin excepción de lugar, plataforma o dispositivo. Políticas equivalentes detenidas en solo informe: {0}. Políticas activas descartadas por lo que excluyen (más de 2 cuentas, un rol, o los invitados sin otra política que los cubra): {1}."),
         attack: L("Uma senha vazada ou adivinhada basta para entrar. É o alvo padrão de pulverização de senhas e de credenciais compradas.",
             "One leaked or guessed password is enough to sign in. This is the usual target of password spraying and bought credentials.",
-            "Una contraseña filtrada o adivinada basta para entrar. Es el objetivo habitual de la pulverización de contraseñas y de las credenciales compradas."),
+            "Una contraseña filtrada o adivinada basta para entrar. Es el objetivo habitual de la difusión de contraseñas y de las credenciales compradas."),
         detect: L("Acompanhe entradas bem-sucedidas feitas só com senha e picos de senha inválida vindos do mesmo endereço.",
             "Watch successful sign-ins that used only a password, and bursts of invalid passwords from one address.",
             "Vigile los inicios de sesión correctos hechos solo con contraseña y los picos de contraseña inválida desde una misma dirección."),
@@ -613,9 +809,9 @@ pub static RULES: &[Rule] = &[
     Rule {
         id: "mfa-admins", domain: "identity", severity: Critical, mitre: &["T1078.004"], kql: "", check: mfa_admins,
         title: L("MFA exigida dos administradores", "MFA required from administrators", "MFA exigida a los administradores"),
-        fail: L("Nenhuma política ativa exige MFA das funções administrativas em todos os aplicativos.",
-            "No active policy requires MFA from the administrative roles in all apps.",
-            "Ninguna política activa exige MFA a los roles administrativos en todas las aplicaciones."),
+        fail: L("Nenhuma política ativa exige MFA das funções administrativas em todos os aplicativos sem deixar de fora mais que as duas contas de emergência.",
+            "No active policy requires MFA from the administrative roles in all apps without leaving out more than the two emergency accounts.",
+            "Ninguna política activa exige MFA a los roles administrativos en todas las aplicaciones sin dejar fuera más que las 2 cuentas de emergencia."),
         attack: L("A senha de um administrador dá o controle do tenant inteiro, sem nenhuma outra barreira.",
             "An administrator's password gives control of the whole tenant, with no other barrier.",
             "La contraseña de un administrador da el control de todo el tenant, sin ninguna otra barrera."),
@@ -629,9 +825,9 @@ pub static RULES: &[Rule] = &[
     Rule {
         id: "phishing-resistant-admins", domain: "identity", severity: High, mitre: &["T1557", "T1539"], kql: "risky", check: phishing_resistant,
         title: L("Autenticação resistente a phishing para administradores", "Phishing-resistant authentication for administrators", "Autenticación resistente a phishing para administradores"),
-        fail: L("Nenhuma política ativa exige força de autenticação resistente a phishing dos administradores.",
-            "No active policy requires a phishing-resistant authentication strength from administrators.",
-            "Ninguna política activa exige una fuerza de autenticación resistente a phishing a los administradores."),
+        fail: L("Nenhuma política ativa exige força de autenticação resistente a phishing dos administradores em todos os aplicativos, sem aceitar MFA comum no lugar e sem deixar de fora mais que as duas contas de emergência.",
+            "No active policy requires a phishing-resistant authentication strength from administrators in all apps, with no plain MFA accepted instead and without leaving out more than the two emergency accounts.",
+            "Ninguna política activa exige una fuerza de autenticación resistente a phishing a los administradores en todas las aplicaciones, sin aceptar la MFA habitual en su lugar y sin dejar fuera más que las 2 cuentas de emergencia."),
         attack: L("Uma página falsa que fica no meio da conversa repassa a senha e o código de MFA e leva o token de sessão do administrador.",
             "A fake page sitting in the middle relays the password and the MFA code and takes the administrator's session token.",
             "Una página falsa situada en medio reenvía la contraseña y el código de MFA y se lleva el token de sesión del administrador."),
@@ -645,25 +841,25 @@ pub static RULES: &[Rule] = &[
     Rule {
         id: "legacy-auth", domain: "identity", severity: High, mitre: &["T1110.003", "T1078.004"], kql: "legacy", check: legacy_auth,
         title: L("Autenticação legada bloqueada", "Legacy authentication blocked", "Autenticación heredada bloqueada"),
-        fail: L("Nenhuma política ativa bloqueia os protocolos legados (IMAP, POP, SMTP autenticado, ActiveSync) para todos os usuários.",
-            "No active policy blocks the legacy protocols (IMAP, POP, authenticated SMTP, ActiveSync) for all users.",
-            "Ninguna política activa bloquea los protocolos heredados (IMAP, POP, SMTP autenticado, ActiveSync) para todos los usuarios."),
+        fail: L("Os protocolos legados (IMAP, POP, SMTP autenticado, ActiveSync) não estão bloqueados para todos os usuários em todos os aplicativos. Políticas ativas que bloqueiam só uma parte: {0}.",
+            "The legacy protocols (IMAP, POP, authenticated SMTP, ActiveSync) are not blocked for all users in all apps. Active policies that block only a part: {0}.",
+            "Los protocolos heredados (IMAP, POP, SMTP autenticado, ActiveSync) no están bloqueados para todos los usuarios en todas las aplicaciones. Políticas activas que bloquean solo una parte: {0}."),
         attack: L("Protocolos legados não pedem MFA. Quem tem a senha entra por eles mesmo que o MFA esteja exigido no navegador.",
             "Legacy protocols do not ask for MFA. Whoever has the password gets in through them even when MFA is required in the browser.",
             "Los protocolos heredados no piden MFA. Quien tiene la contraseña entra por ellos aunque el MFA esté exigido en el navegador."),
         detect: L("Liste as entradas por aplicativo cliente legado e quem ainda depende delas antes de bloquear.",
             "List the sign-ins by legacy client app, and who still depends on them, before blocking.",
             "Liste los inicios de sesión por aplicación cliente heredada y quién aún depende de ellas antes de bloquear."),
-        fix: L("Crie uma política que bloqueie os clientes \"Exchange ActiveSync\" e \"Outros clientes\" para todos os usuários.",
-            "Create a policy that blocks the \"Exchange ActiveSync\" and \"Other clients\" client apps for all users.",
-            "Cree una política que bloquee los clientes \"Exchange ActiveSync\" y \"Otros clientes\" para todos los usuarios."),
+        fix: L("Crie uma política que bloqueie os clientes \"Exchange ActiveSync\" e \"Outros clientes\" para todos os usuários e todos os aplicativos.",
+            "Create a policy that blocks the \"Exchange ActiveSync\" and \"Other clients\" client apps for all users and all apps.",
+            "Cree una política que bloquee los clientes \"Exchange ActiveSync\" y \"Otros clientes\" para todos los usuarios y todas las aplicaciones."),
     },
     Rule {
         id: "device-code", domain: "identity", severity: Medium, mitre: &["T1566.002", "T1528"], kql: "devicecode", check: device_code,
         title: L("Fluxo de código de dispositivo bloqueado", "Device code flow blocked", "Flujo de código de dispositivo bloqueado"),
-        fail: L("Nenhuma política ativa bloqueia o fluxo de código de dispositivo.",
-            "No active policy blocks the device code flow.",
-            "Ninguna política activa bloquea el flujo de código de dispositivo."),
+        fail: L("Nenhuma política ativa bloqueia o fluxo de código de dispositivo para todos os usuários em todos os aplicativos.",
+            "No active policy blocks the device code flow for all users in all apps.",
+            "Ninguna política activa bloquea el flujo de código de dispositivo para todos los usuarios en todas las aplicaciones."),
         attack: L("O atacante envia um código verdadeiro da Microsoft. A vítima digita, faz o próprio MFA e entrega os tokens ao atacante.",
             "The attacker sends a real Microsoft code. The victim types it, completes their own MFA and hands the tokens to the attacker.",
             "El atacante envía un código real de Microsoft. La víctima lo escribe, completa su propio MFA y entrega los tokens al atacante."),
@@ -677,34 +873,34 @@ pub static RULES: &[Rule] = &[
     Rule {
         id: "risk-sign-in", domain: "identity", severity: Medium, mitre: &["T1078.004"], kql: "risky", check: risk_sign_in,
         title: L("Resposta automática a entradas de risco", "Automatic response to risky sign-ins", "Respuesta automática a inicios de sesión de riesgo"),
-        fail: L("Nenhuma política ativa reage ao risco da entrada.",
-            "No active policy reacts to sign-in risk.",
-            "Ninguna política activa reacciona al riesgo del inicio de sesión."),
+        fail: L("Nenhuma política ativa reage ao risco da entrada para todos os usuários em todos os aplicativos. Uma política para um grupo piloto, ou que só vale quando o risco do usuário também está presente, não conta.",
+            "No active policy reacts to sign-in risk for all users in all apps. A policy for a pilot group, or one that applies only when user risk is present too, does not count.",
+            "Ninguna política activa reacciona al riesgo del inicio de sesión para todos los usuarios en todas las aplicaciones. Una política para un grupo piloto, o que solo se aplica cuando también hay riesgo del usuario, no cuenta."),
         attack: L("Entradas vindas de rede anônima ou de um lugar impossível seguem adiante como qualquer outra.",
             "Sign-ins from an anonymous network or an impossible place go through like any other.",
             "Los inicios de sesión desde una red anónima o un lugar imposible siguen adelante como cualquier otro."),
         detect: L("Revise as entradas marcadas com risco médio ou alto e o que o Acesso Condicional fez com cada uma.",
             "Review the sign-ins marked with medium or high risk and what Conditional Access did with each.",
             "Revise los inicios de sesión marcados con riesgo medio o alto y lo que el Acceso Condicional hizo con cada uno."),
-        fix: L("Com Entra ID P2, exija MFA quando o risco da entrada for médio ou alto.",
-            "With Entra ID P2, require MFA when the sign-in risk is medium or high.",
-            "Con Entra ID P2, exija MFA cuando el riesgo del inicio de sesión sea medio o alto."),
+        fix: L("Com Entra ID P2, exija MFA quando o risco da entrada for médio ou alto. Sem essa licença, exigir MFA e um dispositivo em conformidade em todos os acessos reduz a mesma exposição.",
+            "With Entra ID P2, require MFA when the sign-in risk is medium or high. Without that license, requiring MFA and a compliant device on every access reduces the same exposure.",
+            "Con Entra ID P2, exija MFA cuando el riesgo del inicio de sesión sea medio o alto. Sin esa licencia, exigir MFA y un dispositivo conforme en todos los accesos reduce la misma exposición."),
     },
     Rule {
         id: "risk-user", domain: "identity", severity: Medium, mitre: &["T1078.004", "T1110"], kql: "", check: risk_user,
         title: L("Resposta automática a usuários de risco", "Automatic response to risky users", "Respuesta automática a usuarios de riesgo"),
-        fail: L("Nenhuma política ativa reage ao risco do usuário, como uma senha encontrada em vazamento.",
-            "No active policy reacts to user risk, such as a password found in a leak.",
-            "Ninguna política activa reacciona al riesgo del usuario, como una contraseña encontrada en una filtración."),
+        fail: L("Nenhuma política ativa reage ao risco do usuário, como uma senha encontrada em vazamento, para todos os usuários em todos os aplicativos. Uma política para um grupo piloto, ou que só vale quando o risco da entrada também está presente, não conta.",
+            "No active policy reacts to user risk, such as a password found in a leak, for all users in all apps. A policy for a pilot group, or one that applies only when sign-in risk is present too, does not count.",
+            "Ninguna política activa reacciona al riesgo del usuario, como una contraseña encontrada en una filtración, para todos los usuarios en todas las aplicaciones. Una política para un grupo piloto, o que solo se aplica cuando también hay riesgo del inicio de sesión, no cuenta."),
         attack: L("Uma conta com senha vazada continua válida até alguém notar.",
             "An account with a leaked password stays valid until someone notices.",
             "Una cuenta con la contraseña filtrada sigue siendo válida hasta que alguien lo note."),
         detect: L("Acompanhe a lista de usuários em risco e o tempo que cada um fica sem tratamento.",
             "Follow the list of risky users and how long each stays untreated.",
             "Siga la lista de usuarios en riesgo y el tiempo que cada uno queda sin tratamiento."),
-        fix: L("Com Entra ID P2, exija troca de senha segura quando o risco do usuário for alto.",
-            "With Entra ID P2, require a secure password change when the user risk is high.",
-            "Con Entra ID P2, exija el cambio seguro de contraseña cuando el riesgo del usuario sea alto."),
+        fix: L("Com Entra ID P2, exija troca de senha segura quando o risco do usuário for alto. Sem essa licença, troque a senha e revogue as sessões de cada conta com suspeita de vazamento.",
+            "With Entra ID P2, require a secure password change when the user risk is high. Without that license, change the password and revoke the sessions of each account suspected of a leak.",
+            "Con Entra ID P2, exija el cambio seguro de contraseña cuando el riesgo del usuario sea alto. Sin esa licencia, cambie la contraseña y revoque las sesiones de cada cuenta con sospecha de filtración."),
     },
     Rule {
         id: "report-only", domain: "identity", severity: Low, mitre: &[], kql: "capolicy", check: report_only,
@@ -789,9 +985,9 @@ pub static RULES: &[Rule] = &[
     Rule {
         id: "global-admins", domain: "identity", severity: Medium, mitre: &["T1078.004", "T1098.003"], kql: "roles", check: global_admins,
         title: L("Entre 2 e 5 Global Administrators", "Between 2 and 5 Global Administrators", "Entre 2 y 5 Global Administrators"),
-        fail: L("{0} contas com a função Global Administrator ativa. O recomendado é entre 2 e 5.",
-            "{0} accounts with the Global Administrator role active. The recommendation is between 2 and 5.",
-            "{0} cuentas con el rol Global Administrator activo. Lo recomendado es entre 2 y 5."),
+        fail: L("{0} contas com a função Global Administrator, ativa ou elegível no PIM, contando quem a recebe por um grupo. O recomendado é entre 2 e 5.",
+            "{0} accounts with the Global Administrator role, active or eligible in PIM, counting those who get it through a group. The recommendation is between 2 and 5.",
+            "{0} cuentas con el rol Global Administrator, activo o elegible en PIM, contando a quienes lo reciben por un grupo. Lo recomendado es entre 2 y 5."),
         attack: L("Cada Global Administrator é uma porta para o controle total. Com uma só conta, perder o acesso a ela tranca o tenant.",
             "Each Global Administrator is a door to full control. With a single account, losing access to it locks the tenant.",
             "Cada Global Administrator es una puerta al control total. Con una sola cuenta, perder el acceso a ella bloquea el tenant."),
@@ -837,9 +1033,9 @@ pub static RULES: &[Rule] = &[
     Rule {
         id: "standing-access", domain: "identity", severity: Medium, mitre: &["T1078.004"], kql: "roles", check: standing_access,
         title: L("Funções privilegiadas ativadas sob demanda (PIM)", "Privileged roles activated on demand (PIM)", "Roles privilegiados activados a demanda (PIM)"),
-        fail: L("{0} atribuições privilegiadas permanentes e nenhuma elegível: o acesso administrativo fica ligado o tempo todo.",
-            "{0} permanent privileged assignments and none eligible: administrative access is on all the time.",
-            "{0} asignaciones privilegiadas permanentes y ninguna elegible: el acceso administrativo está activo todo el tiempo."),
+        fail: L("{0} atribuições privilegiadas ativas e {1} elegíveis no PIM: a maior parte do acesso administrativo fica ligada o tempo todo.",
+            "{0} active privileged assignments and {1} eligible in PIM: most of the administrative access is on all the time.",
+            "{0} asignaciones privilegiadas activas y {1} elegibles en PIM: la mayor parte del acceso administrativo está activa todo el tiempo."),
         attack: L("Um token roubado de administrador vale na hora, sem aprovação e sem justificativa.",
             "A stolen administrator token works at once, with no approval and no justification.",
             "Un token robado de administrador sirve al momento, sin aprobación y sin justificación."),
@@ -963,7 +1159,7 @@ pub static RULES: &[Rule] = &[
             "Migre a la autenticación administrada. Mientras exista la federación, proteja el servidor como activo de nivel 0."),
     },
     Rule {
-        id: "hash-sync", domain: "identity", severity: Medium, mitre: &["T1110"], kql: "", check: hash_sync,
+        id: "hash-sync", domain: "identity", severity: Medium, mitre: &["T1110.004"], kql: "", check: hash_sync,
         title: L("Sincronização de hash de senha ativa (ambiente híbrido)", "Password hash synchronization on (hybrid environment)", "Sincronización de hash de contraseña activa (entorno híbrido)"),
         fail: L("O ambiente é híbrido e a sincronização de hash de senha está desligada.",
             "The environment is hybrid and password hash synchronization is off.",
@@ -1006,9 +1202,9 @@ pub static RULES: &[Rule] = &[
         detect: L("Alerte para novo segredo nesses aplicativos e para função ou permissão atribuída por um aplicativo.",
             "Alert on a new secret on these applications and on a role or permission assigned by an application.",
             "Alerte sobre un nuevo secreto en estas aplicaciones y sobre un rol o permiso asignado por una aplicación."),
-        fix: L("Remova RoleManagement.ReadWrite.Directory, AppRoleAssignment.ReadWrite.All e Application.ReadWrite.All de quem não precisa.",
-            "Remove RoleManagement.ReadWrite.Directory, AppRoleAssignment.ReadWrite.All and Application.ReadWrite.All from those that do not need them.",
-            "Quite RoleManagement.ReadWrite.Directory, AppRoleAssignment.ReadWrite.All y Application.ReadWrite.All a quien no los necesita."),
+        fix: L("Remova de quem não precisa: RoleManagement.ReadWrite.Directory, AppRoleAssignment.ReadWrite.All, Application.ReadWrite.All, RoleAssignmentSchedule.ReadWrite.Directory, RoleEligibilitySchedule.ReadWrite.Directory e RoleManagementPolicy.ReadWrite.Directory.",
+            "Remove from those that do not need them: RoleManagement.ReadWrite.Directory, AppRoleAssignment.ReadWrite.All, Application.ReadWrite.All, RoleAssignmentSchedule.ReadWrite.Directory, RoleEligibilitySchedule.ReadWrite.Directory and RoleManagementPolicy.ReadWrite.Directory.",
+            "Quite a quien no los necesita: RoleManagement.ReadWrite.Directory, AppRoleAssignment.ReadWrite.All, Application.ReadWrite.All, RoleAssignmentSchedule.ReadWrite.Directory, RoleEligibilitySchedule.ReadWrite.Directory y RoleManagementPolicy.ReadWrite.Directory."),
     },
     Rule {
         id: "app-data", domain: "apps", severity: Medium, mitre: &["T1114.002", "T1530"], kql: "spcreds", check: app_data,
@@ -1022,9 +1218,9 @@ pub static RULES: &[Rule] = &[
         detect: L("Acompanhe o volume de leitura por aplicativo e os endereços de onde cada um entra.",
             "Follow the read volume by application and the addresses each signs in from.",
             "Siga el volumen de lectura por aplicación y las direcciones desde donde entra cada una."),
-        fix: L("Limite o alcance com políticas de acesso de aplicativo no Exchange e Sites.Selected no SharePoint.",
-            "Limit the reach with application access policies in Exchange and Sites.Selected in SharePoint.",
-            "Limite el alcance con directivas de acceso de aplicación en Exchange y Sites.Selected en SharePoint."),
+        fix: L("Limite o alcance com o RBAC para aplicativos no Exchange Online e com Sites.Selected no SharePoint.",
+            "Limit the reach with RBAC for Applications in Exchange Online and with Sites.Selected in SharePoint.",
+            "Limite el alcance con RBAC para aplicaciones en Exchange Online y con Sites.Selected en SharePoint."),
     },
     Rule {
         id: "risky-grants", domain: "apps", severity: High, mitre: &["T1528"], kql: "consent", check: risky_grants,
@@ -1045,9 +1241,9 @@ pub static RULES: &[Rule] = &[
     Rule {
         id: "compliant-device", domain: "devices", severity: Medium, mitre: &["T1550.001", "T1539"], kql: "unmanaged", check: compliant_device,
         title: L("Dispositivo em conformidade exigido no acesso", "Compliant device required for access", "Dispositivo conforme exigido en el acceso"),
-        fail: L("Nenhuma política ativa exige dispositivo em conformidade ou ingressado no domínio de todos os usuários em todos os aplicativos. Políticas que cobrem só uma parte: {0}.",
-            "No active policy requires a compliant or domain-joined device from all users in all apps. Policies that cover only a part: {0}.",
-            "Ninguna política activa exige un dispositivo conforme o unido al dominio a todos los usuarios en todas las aplicaciones. Políticas que cubren solo una parte: {0}."),
+        fail: L("Nenhuma política ativa exige dispositivo em conformidade ou ingressado no domínio de todos os usuários em todos os aplicativos. Políticas em que outro controle, como MFA, vale no lugar do dispositivo: {1}. Políticas que cobrem só uma parte: {0}.",
+            "No active policy requires a compliant or domain-joined device from all users in all apps. Policies where another control, such as MFA, is accepted instead of the device: {1}. Policies that cover only a part: {0}.",
+            "Ninguna política activa exige un dispositivo conforme o unido al dominio a todos los usuarios en todas las aplicaciones. Políticas en las que otro control, como MFA, vale en lugar del dispositivo: {1}. Políticas que cubren solo una parte: {0}."),
         attack: L("Um token roubado funciona no computador do atacante, porque nada confere de qual dispositivo ele vem.",
             "A stolen token works on the attacker's computer, because nothing checks which device it comes from.",
             "Un token robado funciona en el equipo del atacante, porque nada comprueba de qué dispositivo viene."),
@@ -1059,7 +1255,7 @@ pub static RULES: &[Rule] = &[
             "Exija un dispositivo conforme para las aplicaciones de Microsoft 365, empezando por los administradores."),
     },
     Rule {
-        id: "personal-enrollment", domain: "devices", severity: Low, mitre: &["T1078.004"], kql: "", check: personal_enrollment,
+        id: "personal-enrollment", domain: "devices", severity: Low, mitre: &["T1098.005"], kql: "", check: personal_enrollment,
         title: L("Registro de Windows pessoal bloqueado no Intune", "Enrollment of personal Windows blocked in Intune", "Inscripción de Windows personal bloqueada en Intune"),
         fail: L("A restrição padrão permite registrar computadores Windows pessoais.",
             "The default restriction allows the enrollment of personal Windows computers.",
@@ -1093,9 +1289,9 @@ pub static RULES: &[Rule] = &[
     Rule {
         id: "apple-tokens", domain: "devices", severity: Medium, mitre: &[], kql: "", check: apple_tokens,
         title: L("Certificado e tokens da Apple dentro da validade", "Apple certificate and tokens within validity", "Certificado y tokens de Apple dentro de la validez"),
-        fail: L("O certificado ou token da Apple mais próximo do fim vence em {0} dia(s). Um valor negativo indica que já venceu.",
-            "The Apple certificate or token closest to its end expires in {0} day(s). A negative value means it has expired.",
-            "El certificado o token de Apple más próximo a su fin vence en {0} día(s). Un valor negativo indica que ya venció."),
+        fail: L("Dias até o vencimento do certificado ou token da Apple mais próximo do fim: {0}. Um valor negativo indica que já venceu. Tokens de aplicativos que a Apple não aceita mais (vencidos, inválidos ou ligados a outro MDM): {1}.",
+            "Days until the Apple certificate or token closest to its end expires: {0}. A negative value means it has expired. App tokens that Apple no longer accepts (expired, invalid or tied to another MDM): {1}.",
+            "Días hasta el vencimiento del certificado o token de Apple más próximo a su fin: {0}. Un valor negativo indica que ya venció. Tokens de aplicaciones que Apple ya no acepta (vencidos, inválidos o vinculados a otro MDM): {1}."),
         attack: L("Quando o certificado vence, iPhones, iPads e Macs deixam de receber políticas e comandos de apagar.",
             "When the certificate expires, iPhones, iPads and Macs stop receiving policies and wipe commands.",
             "Cuando el certificado vence, los iPhone, iPad y Mac dejan de recibir directivas y órdenes de borrado."),
@@ -1189,9 +1385,9 @@ pub static RULES: &[Rule] = &[
     Rule {
         id: "incidents-high", domain: "detection", severity: High, mitre: &[], kql: "", check: incidents_high,
         title: L("Nenhum incidente de severidade alta em aberto", "No high-severity incident open", "Ningún incidente de severidad alta abierto"),
-        fail: L("{0} incidente(s) de severidade alta estão ativos no Microsoft Defender XDR.",
-            "{0} high-severity incident(s) are active in Microsoft Defender XDR.",
-            "{0} incidente(s) de severidad alta están activos en Microsoft Defender XDR."),
+        fail: L("{0} incidente(s) de severidade alta estão em aberto no Microsoft Defender XDR.",
+            "{0} high-severity incident(s) are open in Microsoft Defender XDR.",
+            "{0} incidente(s) de severidad alta están abiertos en Microsoft Defender XDR."),
         attack: L("Um incidente alto em aberto pode ser um ataque em andamento.",
             "An open high incident may be an attack in progress.",
             "Un incidente alto abierto puede ser un ataque en curso."),
@@ -1204,10 +1400,10 @@ pub static RULES: &[Rule] = &[
     },
     Rule {
         id: "incidents-unassigned", domain: "detection", severity: Medium, mitre: &[], kql: "", check: incidents_unassigned,
-        title: L("Todo incidente ativo tem responsável", "Every active incident has an owner", "Todo incidente activo tiene un responsable"),
-        fail: L("{0} incidente(s) ativos não têm responsável atribuído.",
-            "{0} active incident(s) have no owner assigned.",
-            "{0} incidente(s) activos no tienen un responsable asignado."),
+        title: L("Todo incidente em aberto tem responsável", "Every open incident has an owner", "Todo incidente abierto tiene un responsable"),
+        fail: L("{0} incidente(s) em aberto não têm responsável atribuído.",
+            "{0} open incident(s) have no owner assigned.",
+            "{0} incidente(s) abiertos no tienen un responsable asignado."),
         attack: L("Incidente sem dono é incidente que ninguém está olhando.",
             "An incident with no owner is an incident nobody is looking at.",
             "Un incidente sin dueño es un incidente que nadie está mirando."),
@@ -1220,16 +1416,16 @@ pub static RULES: &[Rule] = &[
     },
     Rule {
         id: "incidents-stale", domain: "detection", severity: Medium, mitre: &[], kql: "", check: incidents_stale,
-        title: L("Nenhum incidente ativo há mais de 7 dias", "No incident active for more than 7 days", "Ningún incidente activo desde hace más de 7 días"),
-        fail: L("{0} incidente(s) estão ativos há mais de 7 dias.",
-            "{0} incident(s) have been active for more than 7 days.",
-            "{0} incidente(s) están activos desde hace más de 7 días."),
+        title: L("Nenhum incidente em aberto há mais de 7 dias", "No incident open for more than 7 days", "Ningún incidente abierto desde hace más de 7 días"),
+        fail: L("{0} incidente(s) estão em aberto há mais de 7 dias.",
+            "{0} incident(s) have been open for more than 7 days.",
+            "{0} incidente(s) están abiertos desde hace más de 7 días."),
         attack: L("Quanto mais tempo um incidente fica aberto, mais tempo o atacante tem para se fixar e apagar rastros.",
             "The longer an incident stays open, the longer the attacker has to settle in and erase traces.",
             "Cuanto más tiempo queda abierto un incidente, más tiempo tiene el atacante para asentarse y borrar rastros."),
-        detect: L("Acompanhe a idade dos incidentes ativos por severidade.",
-            "Follow the age of active incidents by severity.",
-            "Siga la antigüedad de los incidentes activos por severidad."),
+        detect: L("Acompanhe a idade dos incidentes em aberto por severidade.",
+            "Follow the age of open incidents by severity.",
+            "Siga la antigüedad de los incidentes abiertos por severidad."),
         fix: L("Encerre com classificação o que já foi tratado e escale o que está parado.",
             "Close with a classification what has been handled and escalate what is stuck.",
             "Cierre con clasificación lo ya tratado y escale lo que está detenido."),
@@ -1268,10 +1464,10 @@ pub static RULES: &[Rule] = &[
     },
     Rule {
         id: "password-spray", domain: "detection", severity: High, mitre: &["T1110.003"], kql: "spray", check: password_spray,
-        title: L("Sem indício de pulverização de senhas", "No sign of password spraying", "Sin indicios de pulverización de contraseñas"),
-        fail: L("{0} endereço(s) falharam a senha de 10 ou mais usuários diferentes em {3} dias. O maior atingiu {1} usuários. Senhas inválidas no período: {2}.",
-            "{0} address(es) failed the password of 10 or more different users in {3} days. The largest reached {1} users. Invalid passwords in the period: {2}.",
-            "{0} dirección(es) fallaron la contraseña de 10 o más usuarios distintos en {3} días. La mayor alcanzó {1} usuarios. Contraseñas inválidas en el periodo: {2}."),
+        title: L("Nenhum endereço com pulverização de senhas", "No address spraying passwords", "Ninguna dirección con difusión de contraseñas"),
+        fail: L("{0} endereço(s) falharam a senha de 10 ou mais usuários diferentes em {3} dias. O maior atingiu {1} usuários. Senhas inválidas no período: {2}. Ficam de fora os endereços de locais confiáveis e aqueles por onde várias contas entram normalmente, como a saída de rede de um escritório.",
+            "{0} address(es) failed the password of 10 or more different users in {3} days. The largest reached {1} users. Invalid passwords in the period: {2}. Addresses in trusted locations, and those through which several accounts sign in normally, such as the network exit of an office, are left out.",
+            "{0} dirección(es) fallaron la contraseña de 10 o más usuarios distintos en {3} días. La mayor alcanzó {1} usuarios. Contraseñas inválidas en el periodo: {2}. Quedan fuera las direcciones de ubicaciones de confianza y aquellas por las que varias cuentas inician sesión con normalidad, como la salida de red de una oficina."),
         attack: L("O atacante testa poucas senhas comuns em muitas contas, devagar, para não acionar o bloqueio de nenhuma.",
             "The attacker tries a few common passwords on many accounts, slowly, so as not to trigger the lockout of any.",
             "El atacante prueba pocas contraseñas comunes en muchas cuentas, despacio, para no activar el bloqueo de ninguna."),

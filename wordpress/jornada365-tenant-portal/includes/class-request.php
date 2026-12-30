@@ -35,12 +35,60 @@ final class Request {
 	}
 
 	private static function is_cloudflare( string $ip ): bool {
-		foreach ( self::CF_RANGES as $cidr ) {
+		foreach ( self::trusted_proxies() as $cidr ) {
 			if ( self::cidr_match( $ip, $cidr ) ) {
 				return true;
 			}
 		}
 		return false;
+	}
+
+	/**
+	 * The networks whose "CF-Connecting-IP" header is believed. Cloudflare publishes its ranges and
+	 * changes them now and then: the filter "j365tp_trusted_proxies" lets a site keep the list current
+	 * without waiting for a release. What is not a range, or is wider than a network of one provider,
+	 * is left out, and a list that cannot be read trusts nobody.
+	 *
+	 * @return string[] CIDR ranges
+	 */
+	public static function trusted_proxies(): array {
+		$ranges = apply_filters( 'j365tp_trusted_proxies', self::CF_RANGES );
+		return array_values( array_filter( is_array( $ranges ) ? $ranges : [], [ self::class, 'is_range' ] ) );
+	}
+
+	private static function is_range( $cidr ): bool {
+		if ( ! is_string( $cidr ) || ! preg_match( '/^([0-9a-f:.]+)\/(\d{1,3})$/iD', $cidr, $m ) ) {
+			return false;
+		}
+		$bin = inet_pton( $m[1] );
+		if ( false === $bin ) {
+			return false;
+		}
+		return 4 === strlen( $bin ) ? (int) $m[2] >= 8 && (int) $m[2] <= 32 : (int) $m[2] >= 16 && (int) $m[2] <= 128;
+	}
+
+	/**
+	 * Is this "Origin" header the portal's own address? A browser sends the header with every request
+	 * that another site makes, so an empty one is a request of the portal's own pages.
+	 */
+	public static function same_origin( string $origin ): bool {
+		if ( '' === $origin ) {
+			return true;
+		}
+		$given = self::origin_of( $origin );
+		return '' !== $given && in_array( $given, [ self::origin_of( home_url( '/' ) ), self::origin_of( rest_url() ) ], true );
+	}
+
+	/** "https://host[:port]" of an address, in lower case; '' when it is not an http(s) address. */
+	private static function origin_of( string $url ): string {
+		$parts  = wp_parse_url( $url );
+		$scheme = strtolower( (string) ( $parts['scheme'] ?? '' ) );
+		$host   = strtolower( (string) ( $parts['host'] ?? '' ) );
+		if ( '' === $host || ! in_array( $scheme, [ 'http', 'https' ], true ) ) {
+			return '';
+		}
+		$port = (int) ( $parts['port'] ?? 0 );
+		return $scheme . '://' . $host . ( $port > 0 && $port !== ( 'https' === $scheme ? 443 : 80 ) ? ':' . $port : '' );
 	}
 
 	private static function cidr_match( string $ip, string $cidr ): bool {

@@ -10,8 +10,8 @@ if ( ! defined( 'ABSPATH' ) ) {
  *
  * Sources (checked 2026-11-01): Windows release health (Windows 11/10 release information),
  * Microsoft Lifecycle (Windows Server, LTSC/LTSB), Extended Security Updates FAQ and
- * "Supported operating systems and browsers in Intune" (iOS/iPadOS 18+, macOS 15+, Android 10+,
- * Ubuntu 24.04/26.04, RHEL 9/10). Dates are the last supported day.
+ * "Supported operating systems and browsers in Intune" (iOS/iPadOS 18+, macOS 15+, Android 10+ and
+ * 8+ on userless devices, Ubuntu 24.04/26.04, RHEL 9/10). Dates are the last supported day.
  */
 final class Os_Lifecycle {
 
@@ -66,6 +66,16 @@ final class Os_Lifecycle {
 	private const WIN10_END = '2025-10-14';
 	private const ESU_END   = '2028-10-10'; // commercial ESU, year 3
 	private const MIN       = [ 'macos' => 15, 'ios' => 18, 'ipados' => 18, 'android' => 10 ];
+	/**
+	 * Android 10 is the minimum for the management methods that have a user. The userless ones (Android
+	 * Enterprise dedicated, AOSP userless) are supported from Android 8, and Microsoft Teams Android
+	 * devices have no minimum. Only the enrollment type can tell: nothing in the inventory says that a
+	 * device is a Teams one.
+	 */
+	private const ANDROID_USERLESS     = [ 'androidenterprisededicateddevice', 'androidaospuserlessdeviceenrollment' ];
+	private const ANDROID_USERLESS_MIN = 8;
+	/** What stands for "Intune did not say how this device was enrolled". */
+	private const ENROLLMENT_UNTOLD = [ 'unknown', 'unknownfuturevalue' ];
 
 	/** Platform key from the OS name: windows, windowsServer, macos, ios, ipados, android, linux, chromeos, other. */
 	public static function platform( string $os ): string {
@@ -88,10 +98,12 @@ final class Os_Lifecycle {
 	 * @param string $os      operatingSystem (Entra or Intune)
 	 * @param string $version operatingSystemVersion / osVersion ("10.0.22631.4317", "10.0 (19045)", "18.6.2", "24.04")
 	 * @param string $now     today (Y-m-d), for tests
+	 * @param string $enrollment deviceEnrollmentType of a device in Intune ("unknown" when it was not
+	 *                           told), or '' for a device that is not there
 	 * @return array{platform: string, release: string, support: string, supportEnd: string, note: array}
 	 *         note = ['tpl' => Portuguese template with {a} {b} {os} {min}, …] — dates are formatted by the browser.
 	 */
-	public static function evaluate( string $os, string $version, string $now = '' ): array {
+	public static function evaluate( string $os, string $version, string $now = '', string $enrollment = '' ): array {
 		$now      = '' !== $now ? $now : gmdate( 'Y-m-d' );
 		$platform = self::platform( $os );
 		$out      = [ 'platform' => $platform, 'release' => '', 'support' => 'unknown', 'supportEnd' => '', 'note' => [] ];
@@ -107,8 +119,23 @@ final class Os_Lifecycle {
 			$label          = [ 'macos' => 'macOS', 'ios' => 'iOS', 'ipados' => 'iPadOS', 'android' => 'Android' ][ $platform ];
 			$out['release'] = $label . ' ' . $major;
 			$min            = self::MIN[ $platform ];
+			$below          = 'Abaixo do mínimo suportado pelo Intune ({os} {min}).';
+			if ( 'android' === $platform ) {
+				$type = strtolower( $enrollment );
+				if ( in_array( $type, self::ANDROID_USERLESS, true ) ) {
+					$min = self::ANDROID_USERLESS_MIN;
+				} elseif ( in_array( $type, self::ENROLLMENT_UNTOLD, true ) && $major < $min && $major >= self::ANDROID_USERLESS_MIN ) {
+					// Between the two minimums the answer depends on what Intune did not say.
+					$out['note'] = [ 'tpl' => 'O Intune não informou o tipo de registro deste dispositivo. Com usuário, o mínimo é {os} {min}. Dispositivos dedicados ou AOSP sem usuário aceitam Android 8, e os dispositivos Android do Microsoft Teams não têm esse mínimo.', 'os' => $label, 'min' => $min ];
+					return $out;
+				} else {
+					// The enrollment type did not say "userless": the minimum is the one of a device with a
+					// user, and the note names who is outside it.
+					$below = 'Abaixo do mínimo do Intune para dispositivos com usuário ({os} {min}). Dispositivos dedicados ou AOSP sem usuário aceitam Android 8, e os dispositivos Android do Microsoft Teams não têm esse mínimo.';
+				}
+			}
 			$out['support'] = $major >= $min ? 'supported' : 'unsupported';
-			$out['note']    = [ 'tpl' => $major >= $min ? 'Suportado pelo Intune ({os} {min} ou posterior).' : 'Abaixo do mínimo suportado pelo Intune ({os} {min}).', 'os' => $label, 'min' => $min ];
+			$out['note']    = [ 'tpl' => $major >= $min ? 'Suportado pelo Intune ({os} {min} ou posterior).' : $below, 'os' => $label, 'min' => $min ];
 			return $out;
 		}
 		if ( 'linux' === $platform ) {

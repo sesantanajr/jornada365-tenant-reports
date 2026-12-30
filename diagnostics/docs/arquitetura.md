@@ -62,8 +62,11 @@ A partir da versão 2.1.0, o portal anuncia o que acontece com `do_action( 'j365
 | `job_crash` | `run`, `report`, `reason` (`memory`, `time` ou `killed`), `limit` |
 | `maintenance_error` | `step`, `class`, `where` |
 | `client_error` | `view`, `class`, `where` |
+| `request_error` (portal 3.0.1) | `class`, `where` |
 
 Todos levam também `version`. Uma geração sem novidade por 15 minutos é contada como abandonada: a pessoa fechou a página antes do fim.
+
+Nem todo relatório informa `rows`: o portal 3.0.1 conta as linhas de todo relatório que tem uma lista, e os que só trazem um resumo continuam sem o número. Sem ele, a quantidade de linhas fica vazia (`null` nas consultas e `—` nas telas), e não zero.
 
 ### Consultas
 
@@ -126,6 +129,7 @@ Sem credencial, a resposta é 401 com o código `j365td_no_credentials`. Com usu
 | --- | --- |
 | `mcp/test/` | O servidor MCP contra um site de mentira: configuração, recusas, redirecionamentos, respostas e comparação de coletas |
 | `tests/php/` | O plugin dentro de um WordPress de verdade, com um portal substituto: coleta, erros fatais, limpeza, consultas, telas, atualização e remoção |
+| `tests/php/contract.php` | O que o plugin lê do portal, comparado com o portal deste repositório: relatórios, eventos, códigos de falha, endereços consultados, tabelas e opções. Faz parte dos testes acima e também roda sozinho, sem WordPress: `php tests/php/contract.php` |
 | `scripts/package.mjs` | Os três pacotes, abertos e executados depois de prontos |
 | `tests/e2e/` | Os pacotes prontos, instalados em um WordPress ligado: o MCP usa todas as ferramentas, as evidências não trazem dados privados e a porta fecha quando o acesso é removido |
 

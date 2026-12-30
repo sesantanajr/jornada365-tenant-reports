@@ -66,6 +66,24 @@ test('a delivery that never arrives keeps the report available in Meus relatóri
   assert.equal(fetch.jobs.size, 1);
 });
 
+test('who comes back to a screen while it is read again waits for the new answer, and is not shown the one it replaces', async () => {
+  let hold = null, release = null;
+  const fetch = server({ run: async () => { if (hold) await hold; } });
+  const portal = boot({ fetch });
+  const first = open(portal, 'domains');
+  await until(() => first.querySelector('table'), 'the report on the screen');
+  hold = new Promise((done) => { release = done; });
+  first.querySelectorAll('button').find((b) => text(b).startsWith('Gerar novamente')).click();
+  await until(() => fetch.count('POST reports/domains') === 2, 'Microsoft being asked again');
+  portal.root.replaceChildren(); // the reader goes to another screen…
+  const again = open(portal, 'domains'); // …and comes back before the answer
+  await wait(80);
+  assert.ok(!again.querySelector('table'), 'the answer that is being replaced is not drawn as if it were the new one');
+  release();
+  await until(() => again.querySelector('table'), 'the new answer on the screen');
+  assert.equal(fetch.count('POST reports/domains'), 2, 'the reading in progress was joined, not started a third time');
+});
+
 test('a long report is not cut while it makes progress', async () => {
   const fetch = server({ steps: 40, run: async () => { await wait(180); } }); // 40 steps of 36 s: 24 minutes
   const portal = boot({ fetch });
@@ -123,13 +141,20 @@ test('a remote action is sent once: a lost result is fetched again without repea
   const confirm = last().querySelector('input');
   confirm.checked = true;
   confirm.dispatchEvent(new portal.Event('change', { bubbles: true }));
+  // Whoever confirms with the keyboard is on the button, and the button leaves with the first stage.
+  const button = (label) => last().querySelectorAll('button').filter((b) => text(b) === label).at(-1);
+  button('Reiniciar').focus();
   press('Reiniciar');
   await until(() => /O resultado não chegou/.test(text(last())), 'the notice about the lost result');
   assert.match(text(last()), /Confira os dispositivos antes de repetir/);
   assert.equal(sent, 1);
+  assert.equal(last().querySelectorAll('.alert').filter((a) => a.getAttribute('role') === 'alert').length, 1, 'the failure is announced');
+  assert.equal(portal.document.activeElement, button('Buscar o resultado'), 'the focus is on what can be done next');
   down = false;
   press('Buscar o resultado');
+  await until(() => last().querySelector('[role="status"]') || /NB-1/.test(text(last())), 'the progress');
   await until(() => /NB-1/.test(text(last())), 'the result');
   assert.equal(sent, 1);
   assert.equal(fetch.count('POST actions/intune'), 1);
+  assert.equal(portal.document.activeElement, last().querySelector('.act-dlg'), 'the focus stays in the dialog, on the result');
 });

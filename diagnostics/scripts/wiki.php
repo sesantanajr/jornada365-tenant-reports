@@ -8,7 +8,7 @@ namespace J365TD;
 define( 'ABSPATH', __DIR__ );
 final class Plugin {
 	public const PORTAL = 'jornada365-tenant-portal';
-	public static function portal_version(): string { return '3.0.0'; }
+	public static function portal_version(): string { return '3.0.1'; }
 }
 require dirname( __DIR__ ) . '/wordpress/jornada365-tenant-diagnostics/includes/class-hints.php';
 
@@ -31,7 +31,7 @@ $sections = [
 	'microsoft'  => $table( 'Resposta', $explain( 'microsoft', [ '401' => '401', '403' => '403', '403 …NonPremiumTenant…' => '403 Authentication_RequestFromNonPremiumTenantOrB2CTenant', '404' => '404', '429' => '429', '500, 502, 503, 504' => '503', 'outras, de 400 em diante' => '400' ] ) ),
 	'login'      => $table( 'Código', array_combine( array_map( static fn( $c ) => 'AADSTS' . $c, array_keys( $all['AADSTS'] ) ), $all['AADSTS'] ) ),
 	'rede'       => $table( 'Código', array_combine( array_map( static fn( $c ) => 'cURL ' . $c, array_keys( $all['CURL'] ) ), $all['CURL'] ) ),
-	'outras'     => $table( 'Tipo', [ 'Tela' => Hints::explain( 'js', 'x', 'TypeError' ), 'Tarefa automática' => Hints::explain( 'cron', 'x', 'RuntimeException' ), 'PHP, erro fatal' => Hints::explain( 'php', 'jornada365-tenant-portal/x.php', 'Fatal' ), 'PHP, aviso' => Hints::explain( 'php', 'jornada365-tenant-portal/x.php', 'Warning' ) ] ),
+	'outras'     => $table( 'Tipo', [ 'Tela' => Hints::explain( 'js', 'x', 'TypeError' ), 'Pedido da tela' => Hints::explain( 'request', 'x', 'TypeError' ), 'Tarefa automática' => Hints::explain( 'cron', 'x', 'RuntimeException' ), 'PHP, erro fatal' => Hints::explain( 'php', 'jornada365-tenant-portal/x.php', 'Fatal' ), 'PHP, aviso' => Hints::explain( 'php', 'jornada365-tenant-portal/x.php', 'Warning' ) ] ),
 ];
 $text = (string) file_get_contents( $file );
 foreach ( $sections as $name => $content ) {

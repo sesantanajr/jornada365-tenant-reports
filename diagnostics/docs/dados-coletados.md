@@ -8,7 +8,7 @@ Esta página descreve o que o plugin **Tenant Jornada365 Diagnóstico** e o **se
 
 | Origem | Campos |
 | --- | --- |
-| Cada relatório gerado | Código aleatório da geração, nome do relatório, início e fim, etapas, páginas lidas, quantidade de linhas, quantidade e tempo das consultas, memória máxima, resultado, código do erro e versão do portal |
+| Cada relatório gerado | Código aleatório da geração, nome do relatório, início e fim, etapas, páginas lidas, quantidade de linhas (quando o portal informa), quantidade e tempo das consultas, memória máxima, resultado, código do erro e versão do portal |
 | Cada consulta do portal à Microsoft | Método, endereço sem IDs nem parâmetros, código de resposta, tempo, linha do código que consultou e, nas falhas, o `request-id` e a espera pedida pela Microsoft |
 | Erros de PHP nos arquivos do portal e deste plugin | Arquivo, linha, tipo e a mensagem do PHP sem textos entre aspas, e-mails, caminhos e sequências longas |
 | Erros de tela | Arquivo, linha, tipo do erro e nome da tela |

@@ -1,7 +1,7 @@
 <?php
 /** Connecting a tenant: which app registration the portal changes, and what it leaves in it. */
 require __DIR__ . '/lib.php';
-use J365TP\{Audit, Bootstrap, Crypto, Onboarding, Settings, Spa_Auth, Tenant_Repository};
+use J365TP\{Audit, Bootstrap, Client_Credential, Crypto, Onboarding, Settings, Spa_Auth, Tenant_Repository};
 
 const STRANGER   = 'eeeeeeee-0000-4000-8000-0000000000ee';
 const REGISTERED = '44444444-0000-4000-8000-000000000001';
@@ -175,4 +175,34 @@ test( 'a lost answer to the creation finds the same app on the next try', functi
 	}
 	same( 'aaaaaaaa-0000-4000-8000-00000000000a', $registered() );
 	same( 1, count( array_filter( $GLOBALS['calls'], static fn( $c ) => 'POST /v1.0/applications' === $c ) ), 'apps created' );
+} );
+
+test( 'in the classic model too, the app that is adopted keeps no way in from before', function () {
+	update_option( Client_Credential::OPTION, [ 'pending' => [ 'cert_pem' => "-----BEGIN CERTIFICATE-----\n" . base64_encode( 'the public part' ) . "\n-----END CERTIFICATE-----\n", 'thumb_hex' => 'AB' ] ] );
+	$old    = static fn(): array => [ 'object-old' => [
+		'id' => 'object-old', 'appId' => REGISTERED, 'displayName' => 'Tenant Jornada365', 'tags' => [ Bootstrap::TAG ],
+		'passwordCredentials' => [ [ 'keyId' => 'k1', 'displayName' => 'wordpress-2024' ], [ 'keyId' => 'k2', 'displayName' => 'made by somebody' ], [ 'keyId' => 'k3' ] ],
+		'federated'           => [ [ 'id' => 'f1' ] ],
+	] ];
+	$step   = static function (): array {
+		$state = [ 'token' => Crypto::encrypt( 'admin-token' ), 'tid' => TENANT, 'roles' => [], 'scopes' => [], 'ex_scopes' => [] ];
+		return ( new ReflectionMethod( Bootstrap::class, 'step_app' ) )->invokeArgs( null, [ &$state ] );
+	};
+	$grants = [];
+	$apps   = $old();
+	directory( $apps, $grants );
+	$said = $step();
+	same( [ [], [] ], [ $apps['object-old']['passwordCredentials'], $apps['object-old']['federated'] ] );
+	ok( str_contains( $said['detail'], '4' ), $said['detail'] );
+	same( 1, count( $apps['object-old']['keyCredentials'] ), 'the certificate of the portal' );
+	// One that cannot be removed stops the step: the person is told, and the step can be tried again.
+	$apps = $old();
+	directory( $apps, $grants, [ '/removePassword' => http( 503, [ 'error' => [ 'code' => 'ServiceUnavailable', 'message' => 'try later' ] ] ) ] );
+	try {
+		$step();
+		ok( false, 'the step went on with a secret left behind' );
+	} catch ( RuntimeException $e ) {
+		same( 'Falha ao remover um segredo do aplicativo: HTTP 503 — try later', $e->getMessage() );
+	}
+	Client_Credential::forget();
 } );

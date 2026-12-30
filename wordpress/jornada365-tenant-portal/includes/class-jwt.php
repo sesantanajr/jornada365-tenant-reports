@@ -12,6 +12,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 final class Jwt {
 
 	private const JWKS_URL = 'https://login.microsoftonline.com/organizations/discovery/v2.0/keys';
+	/** Present while the list of keys was read from Microsoft within the last minute. */
+	private const FRESH    = 'j365tp_jwks_fresh';
 	private const ISSUER_TEMPLATE = 'https://login.microsoftonline.com/{tenantid}/v2.0';
 
 	/**
@@ -92,6 +94,11 @@ final class Jwt {
 
 	private static function jwks( bool $force = false ): array {
 		$cache_key = 'j365tp_jwks';
+		// A key that is missing from a list read within the last minute is not a new key of Microsoft:
+		// the list is not asked for again.
+		if ( $force && false !== get_transient( self::FRESH ) ) {
+			$force = false;
+		}
 		if ( ! $force ) {
 			$cached = get_transient( $cache_key );
 			if ( is_array( $cached ) ) {
@@ -108,6 +115,7 @@ final class Jwt {
 			throw new \RuntimeException( 'JWKS vazio.' );
 		}
 		set_transient( $cache_key, $keys, DAY_IN_SECONDS );
+		set_transient( self::FRESH, 1, MINUTE_IN_SECONDS );
 		return $keys;
 	}
 

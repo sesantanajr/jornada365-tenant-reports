@@ -11,20 +11,29 @@ const read = (file) => fs.readFileSync(path.join(PLUGIN, file), 'utf8');
 const dictionary = (lang) => (lang === 'pt-BR' ? {} : JSON.parse(read('languages/' + lang + '.json')));
 const INTL = { 'pt-BR': 'pt-BR', es: 'es', en: 'en-US' };
 const REPORTS = ['overview', 'identity', 'mfa', 'guests', 'privileged', 'risk', 'devices', 'devicescore', 'apps', 'managed_apps', 'intune_assignments', 'ca', 'authpolicies', 'appsec', 'securescore', 'identityscore', 'licensing', 'usage', 'mailboxes', 'storage', 'act_sync', 'groups', 'domains', 'posture', 'defender', 'health'];
-/** Internal functions of portal.js that the tests call. */
-const INSIDE = ['DataTable', 'views', 'App', 'Actions', 'buildWorkbook', 'followJob', 'followReadJob', 'runReport', 'fetchReport', 'readIssue', 'reportNotice', 'renderShell', 'renderLanding', 'kpis', 'modal', 'kv', 'list', 'NAV', 'AUDIT_EVENTS', 'AUDIT_DETAILS'];
+/** Internal functions of portal.js that the tests call. What the screens hand to each other (PACK) comes along. */
+const INSIDE = ['DataTable', 'views', 'App', 'Actions', 'buildWorkbook', 'followJob', 'followReadJob', 'runReport', 'fetchReport', 'readIssue', 'reportNotice', 'renderShell', 'renderLanding', 'kpis', 'modal', 'kv', 'list', 'NAV', 'exportCsv'];
+/** The screens, in the order the page runs them (Shortcode::VIEWS). */
+const VIEWS = read('includes/class-shortcode.php').match(/const VIEWS = \[([^\]]+)\]/)[1].split(',').map((s) => 'views/' + s.trim().replace(/'/g, ''));
+/** A signed-in page: the Excel engine comes on demand, the tests bring it at once. */
+const PAGE = ['core', 'xlsx', ...VIEWS, 'portal'];
 
 const account = () => ({
-  tenant: { id: '11111111-1111-4111-8111-111111111111', name: 'Contoso', domain: 'contoso.example' },
-  user: { upn: 'admin@contoso.example', name: 'Admin', can: {}, roles: [] },
+  tenant: { id: '11111111-1111-4111-8111-111111111111', name: 'Contoso', domain: 'contoso.example', settings: { extra_users_count: 3, actions_scope: 'roles', extra_users: [
+    { id: 'aaaaaaaaaaaaaaa1', hint: 'ma•••@contoso.example', legacy: false, bound: true, guest: false, areas: ['identity', 'devices'], actions: true, audit: false, until: '2027-06-30', expired: false, added: '2026-12-30', by: 'you' },
+    { id: 'aaaaaaaaaaaaaaa2', hint: 'au•••@fabrikam.example', legacy: false, bound: true, guest: true, areas: ['security'], actions: false, audit: true, until: '2026-11-30', expired: true, added: '2026-10-01', by: 'other' },
+    { id: 'aaaaaaaaaaaaaaa3', hint: '', legacy: true, bound: false, guest: false, areas: ['*'], actions: true, audit: true, until: '', expired: false, added: '', by: '' },
+  ] } },
+  user: { upn: 'admin@contoso.example', name: 'Admin', can: {}, roles: [], access: { via: 'role', full: true, areas: ['*'], actions: true, audit: true, until: '' } },
   reports: [...REPORTS], defaults: { inactive_days: 90, stale_device_days: 90 }, permissions: {}, actions: {}, privacy: {},
   session: { expiresAt: new Date(Date.now() + 36e5).toISOString() },
 });
 
-/** @param {{lang?: string, fetch?: Function, config?: object, scripts?: string[]}} options */
-function boot({ lang = 'pt-BR', fetch, config = {}, scripts = ['core', 'xlsx', 'security', 'portal'] } = {}) {
+/** @param {{lang?: string, fetch?: Function, config?: object, scripts?: string[], title?: string}} options */
+function boot({ lang = 'pt-BR', fetch, config = {}, scripts = PAGE, title = 'Portal' } = {}) {
   dom.install(globalThis);
   dom.document.body.replaceChildren();
+  dom.document.title = title; // a page that is loaded again starts with its own title, not the one a screen left
   const root = dom.document.createElement('div');
   root.id = 'j365tp-app';
   // hasOwnProperty() is how core.js looks a text up in the dictionary.
@@ -45,9 +54,9 @@ function boot({ lang = 'pt-BR', fetch, config = {}, scripts = ['core', 'xlsx', '
     let code = read('assets/js/' + name + '.js');
     if (name === 'portal') {
       if (!globalThis.J365Landing) globalThis.J365Landing = { render(...args) { globalThis.landing = args; }, openConnect() {}, openSetup() {} };
-      const mark = '  /* ------------------------------------------------------------- boot */';
+      const mark = '  /* ------------------------------------------------------------- boot\n';
       if (!code.includes(mark)) throw new Error('portal.js has no boot mark');
-      code = code.replace(mark, () => '  window.__inside = { ' + INSIDE.join(', ') + ' };\n' + mark);
+      code = code.replace(mark, () => '  window.__inside = { ...PACK, ' + INSIDE.join(', ') + ' };\n' + mark);
     }
     vm.runInThisContext(code, { filename: name + '.js' });
   }
@@ -79,4 +88,4 @@ function unzip(bytes) {
   return files;
 }
 
-module.exports = { boot, account, wait, text, answer, unzip, read, dictionary, dom, PLUGIN };
+module.exports = { boot, account, wait, text, answer, unzip, read, dictionary, dom, PLUGIN, VIEWS, PAGE };

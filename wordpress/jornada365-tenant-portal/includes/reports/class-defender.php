@@ -12,7 +12,13 @@ if ( ! defined( 'ABSPATH' ) ) {
  */
 final class Defender extends Report_Base {
 
+	/** Days of alerts in UTC, today included. */
 	private const DAYS = 30;
+	/**
+	 * States of an incident somebody still has to deal with. "unknownFutureValue" is how
+	 * "awaitingAction" reaches a caller that did not ask Microsoft Graph for the newer states.
+	 */
+	private const OPEN = [ 'active', 'inProgress', 'awaitingAction', 'unknownFutureValue' ];
 	/** Alerts read: pages of 100. The summary covers all of them, the table the most severe. */
 	private const ALERT_PAGES = 30;
 	private const ALERT_ROWS = 300;
@@ -26,39 +32,54 @@ final class Defender extends Report_Base {
 			'incidents' => [],
 			'alerts'    => [],
 			'seen'      => [ 'total' => 0, 'severity' => [], 'status' => [], 'source' => [], 'day' => [], 'technique' => [], 'category' => [] ],
-			'since'     => gmdate( 'Y-m-d\T00:00:00\Z', time() - self::DAYS * DAY_IN_SECONDS ),
+			// Whole days in UTC, so that every alert read falls on a day of the chart.
+			'since'     => gmdate( 'Y-m-d\T00:00:00\Z', time() - ( self::DAYS - 1 ) * DAY_IN_SECONDS ),
 		];
 	}
 
 	public function step( array $state, array $params, float $deadline ): array {
 		$since = $state['since'];
-		// Open incidents of any age, then the ones of the period that were already closed.
+		// Open incidents of any age, then the ones of the period, closed or not. "awaitingAction"
+		// joined the states after their sentinel: Microsoft documents the state, not that every caller
+		// may filter by it. That list is tried and may be refused on its own: the incidents of the
+		// period bring the ones in that state either way, and the page says which of the two it got.
 		$lists = [
-			[ 'active', "status eq 'active'" ],
-			[ 'inProgress', "status eq 'inProgress'" ],
-			[ 'recent', 'createdDateTime ge ' . $since ],
+			[ 'active', "status eq 'active'", 'defender' ],
+			[ 'inProgress', "status eq 'inProgress'", 'defender' ],
+			[ 'awaiting', "status eq 'awaitingAction'", '_awaiting' ],
+			[ 'recent', 'createdDateTime ge ' . $since, 'defender' ],
 		];
-		while ( $state['phase'] < 3 ) {
-			[ $bucket, $filter ] = $lists[ $state['phase'] ];
+		while ( $state['phase'] < 4 ) {
+			[ $bucket, $filter, $source ] = $lists[ $state['phase'] ];
 			if ( 'ok' !== ( $state['sources']['defender']['kind'] ?? 'ok' ) ) {
-				$state['phase'] = 3;
+				$state['phase'] = 4;
 				break;
 			}
-			$collect = static function ( array &$state, array $incident ): void {
+			$only    = 'awaiting' === $bucket ? [ 'awaitingAction', 'unknownFutureValue' ] : [];
+			$collect = static function ( array &$state, array $incident ) use ( $only ): void {
 				$id = (string) ( $incident['id'] ?? '' );
-				if ( '' !== $id ) {
+				// An answer that ignored the filter must not bring old closed incidents to the page.
+				if ( '' !== $id && ( ! $only || in_array( (string) ( $incident['status'] ?? '' ), $only, true ) ) ) {
 					$state['incidents'][ $id ] = self::incident( $incident );
 				}
 			};
-			if ( ! $this->optional_collection( $state, 'defender', 'list_' . $bucket, '/v1.0/security/incidents?$top=50&$filter=' . rawurlencode( $filter ), $deadline, null, $collect, 20 ) ) {
-				return $this->pending( $state, 'Lendo os incidentes…' );
+			if ( ! $this->optional_collection( $state, $source, 'list_' . $bucket, '/v1.0/security/incidents?$top=50&$filter=' . rawurlencode( $filter ), $deadline, null, $collect, 20 ) ) {
+				if ( '_awaiting' !== $source || ! Signals::gave_up( $state, 'awaiting' ) ) {
+					return $this->pending( $state, 'Lendo os incidentes…' );
+				}
+				$state['sources']['_awaiting'] = [ 'kind' => 'temporary' ];
+				unset( $state[ 'list_' . $bucket . '_next' ], $state[ 'list_' . $bucket . '_pages' ], $state[ 'list_' . $bucket . '_done' ] );
+			}
+			if ( '_awaiting' === $source ) {
+				$state['awaitingUnread'] = 'ok' !== ( $state['sources']['_awaiting']['kind'] ?? '' );
+				unset( $state['sources']['_awaiting'] );
 			}
 			$state['incidentsCapped'] = ! empty( $state['incidentsCapped'] ) || ! empty( $state[ 'list_' . $bucket . '_capped' ] );
 			unset( $state[ 'list_' . $bucket ], $state[ 'list_' . $bucket . '_capped' ] );
 			$state['phase']++;
 		}
 
-		if ( 3 === $state['phase'] ) {
+		if ( 4 === $state['phase'] ) {
 			$collect = static function ( array &$state, array $alert ): void {
 				$row  = self::alert( $alert );
 				$seen = &$state['seen'];
@@ -85,10 +106,10 @@ final class Defender extends Report_Base {
 			}
 			$state['alertsCapped'] = ! empty( $state['list_alerts_capped'] );
 			unset( $state['list_alerts'], $state['list_alerts_capped'] );
-			$state['phase'] = 4;
+			$state['phase'] = 5;
 		}
 
-		if ( 4 === $state['phase'] ) {
+		if ( 5 === $state['phase'] ) {
 			$map = static fn( array $simulation ): array => [
 				'name'      => (string) ( $simulation['displayName'] ?? '' ),
 				'status'    => (string) ( $simulation['status'] ?? '' ),
@@ -96,14 +117,25 @@ final class Defender extends Report_Base {
 				'launched'  => self::ts( $simulation['launchDateTime'] ?? '' ),
 				'completed' => self::ts( $simulation['completionDateTime'] ?? '' ),
 			];
-			if ( ! $this->optional_collection( $state, 'simulations', 'simulations', '/v1.0/security/attackSimulation/simulations', $deadline, $map, null, 5 ) ) {
+			// The latest first, so that a long list cut short still holds the period the summary is about.
+			$ordered = empty( $state['simulationsUnordered'] );
+			$url     = '/v1.0/security/attackSimulation/simulations' . ( $ordered ? '?$orderby=' . rawurlencode( 'launchDateTime desc' ) : '' );
+			if ( ! $this->optional_collection( $state, 'simulations', 'simulations', $url, $deadline, $map, null, 5 ) ) {
 				return $this->pending( $state, 'Lendo as simulações de ataque…' );
 			}
+			$problem = (array) ( $state['sources']['simulations'] ?? [] );
+			if ( $ordered && 'ok' !== ( $problem['kind'] ?? '' ) && 400 === (int) ( $problem['status'] ?? 0 ) ) {
+				// Microsoft Graph refused the order: the list is read as it comes.
+				unset( $state['sources']['simulations'], $state['simulations'] );
+				$state['simulationsUnordered'] = true;
+				return $this->pending( $state, 'Lendo as simulações de ataque…' );
+			}
+			$state['simulationsCapped'] = ! empty( $state['simulations_capped'] );
 			unset( $state['simulations_capped'] );
-			$state['phase'] = 5;
+			$state['phase'] = 6;
 		}
 
-		if ( 5 === $state['phase'] && 'ok' === ( $state['sources']['simulations']['kind'] ?? '' ) ) {
+		if ( 6 === $state['phase'] && 'ok' === ( $state['sources']['simulations']['kind'] ?? '' ) ) {
 			$state['offenders'] ??= [];
 			$map = static fn( array $row ): array => [
 				'name'  => (string) ( $row['attackSimulationUser']['displayName'] ?? '' ),
@@ -116,12 +148,12 @@ final class Defender extends Report_Base {
 			}
 			unset( $state['offenders_capped'] );
 		}
-		$state['phase'] = 6;
-		return [ 'state' => $state, 'progress' => 6, 'total' => 6, 'done' => true, 'message' => 'Concluído' ];
+		$state['phase'] = 7;
+		return [ 'state' => $state, 'progress' => 7, 'total' => 7, 'done' => true, 'message' => 'Concluído' ];
 	}
 
 	private function pending( array $state, string $message ): array {
-		return [ 'state' => $state, 'progress' => $state['phase'], 'total' => 6, 'done' => false, 'message' => $message ];
+		return [ 'state' => $state, 'progress' => $state['phase'], 'total' => 7, 'done' => false, 'message' => $message ];
 	}
 
 	private static function incident( array $incident ): array {
@@ -172,7 +204,7 @@ final class Defender extends Report_Base {
 		$summary   = [ 'open' => 0, 'high' => 0, 'unassigned' => 0, 'stale' => 0, 'resolved' => 0, 'oldestDays' => 0, 'bySeverity' => [], 'byStatus' => [] ];
 		foreach ( $incidents as &$incident ) {
 			$incident['ageDays'] = self::days_since( $incident['created'] );
-			$incident['open']    = in_array( $incident['status'], [ 'active', 'inProgress', 'awaitingAction' ], true );
+			$incident['open']    = in_array( $incident['status'], self::OPEN, true );
 			$summary['byStatus'][ $incident['status'] ] = 1 + (int) ( $summary['byStatus'][ $incident['status'] ] ?? 0 );
 			if ( ! $incident['open'] ) {
 				$summary['resolved'] += 'resolved' === $incident['status'] ? 1 : 0;
@@ -190,7 +222,7 @@ final class Defender extends Report_Base {
 
 		$seen = (array) ( $state['seen'] ?? [] );
 		$days = [];
-		for ( $i = self::DAYS; $i >= 0; $i-- ) {
+		for ( $i = self::DAYS - 1; $i >= 0; $i-- ) {
 			$day    = gmdate( 'Y-m-d', time() - $i * DAY_IN_SECONDS );
 			$days[] = [ 'date' => $day, 'alerts' => (int) ( $seen['day'][ $day ] ?? 0 ) ];
 		}
@@ -210,7 +242,9 @@ final class Defender extends Report_Base {
 
 		return [
 			'incidents'       => $incidents,
-			'incidentSummary' => $summary + [ 'capped' => ! empty( $state['incidentsCapped'] ) ],
+			// awaitingUnread: the incidents waiting for action could not be asked for by themselves, so
+			// the page has only the ones created in the period.
+			'incidentSummary' => $summary + [ 'capped' => ! empty( $state['incidentsCapped'] ), 'awaitingUnread' => ! empty( $state['awaitingUnread'] ) ],
 			'alerts'          => self::worst( (array) ( $state['alerts'] ?? [] ) ),
 			'alertSummary'    => [
 				'total'      => (int) ( $seen['total'] ?? 0 ),
@@ -228,9 +262,14 @@ final class Defender extends Report_Base {
 				'total'     => count( $simulations ),
 				'last90'    => count( array_filter( $simulations, static fn( $s ) => in_array( strtolower( $s['status'] ), [ 'running', 'succeeded' ], true ) && null !== self::days_since( $s['launched'] ) && self::days_since( $s['launched'] ) <= 90 ) ),
 				'offenders' => count( $offenders ),
+				// More simulations than were read: the page says so next to the numbers.
+				'capped'    => ! empty( $state['simulationsCapped'] ),
+				// Read in the order Microsoft Graph chose: a recent simulation may be in the part not read.
+				'unordered' => ! empty( $state['simulationsUnordered'] ),
 			],
 			'offenders'       => array_slice( $offenders, 0, 50 ),
-			'sources'         => Signals::sources( $sources, [ 'defender', 'alerts', 'simulations' ] ),
+			// Who repeats is asked for only after the simulations were read, and may be refused on its own.
+			'sources'         => Signals::sources( $sources, array_merge( [ 'defender', 'alerts', 'simulations' ], isset( $sources['offenders'] ) ? [ 'offenders' ] : [] ) ),
 			'_meta'           => [ 'rows' => count( $incidents ) + (int) ( $seen['total'] ?? 0 ) ],
 		];
 	}

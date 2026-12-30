@@ -78,6 +78,7 @@ Aparecem quando o servidor do site não consegue falar com a Microsoft.
 | Tipo | O que aconteceu | O que fazer |
 | --- | --- | --- |
 | `Tela` | Um script do portal falhou no navegador de alguém. | Abra a tela indicada e repita a ação com o console do navegador aberto. Se o arquivo for antigo, limpe o cache do site e do Cloudflare. |
+| `Pedido da tela` | O portal falhou ao atender um pedido de uma tela. | A pessoa viu um aviso para tentar de novo. Se a falha se repetir, envie o pacote de evidências ao desenvolvedor do portal: ele traz o arquivo e a linha. |
 | `Tarefa automática` | Uma etapa da manutenção automática do portal falhou. | As outras etapas continuam. Se a falha se repetir por mais de um dia, envie o pacote de evidências ao desenvolvedor. |
 | `PHP, erro fatal` | Um erro de PHP no código do portal interrompeu uma página. | Envie o pacote de evidências ao desenvolvedor: ele traz o arquivo e a linha. |
 | `PHP, aviso` | O PHP avisou sobre um ponto do código do portal. | Não interrompe a página. Vale corrigir na próxima versão. |

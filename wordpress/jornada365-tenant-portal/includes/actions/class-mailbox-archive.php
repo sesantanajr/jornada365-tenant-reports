@@ -72,10 +72,19 @@ final class Mailbox_Archive extends Report_Base {
 		if ( $submitted > self::MAX ) {
 			throw new \InvalidArgumentException( sprintf( 'Selecione no máximo %d caixas de correio por execução.', self::MAX ) );
 		}
-		$list = [];
+		$list     = [];
+		$rejected = [];
 		foreach ( (array) ( $params['mailboxes'] ?? [] ) as $m ) {
-			$upn = strtolower( trim( (string) ( is_array( $m ) ? ( $m['upn'] ?? '' ) : $m ) ) );
-			if ( ! preg_match( '/^[^@\s"<>]{1,64}@[a-z0-9.-]{3,253}\.[a-z]{2,63}$/i', $upn ) || isset( $list[ $upn ] ) ) {
+			$sent = is_array( $m ) ? ( $m['upn'] ?? '' ) : $m;
+			$sent = is_scalar( $sent ) ? trim( (string) $sent ) : '';
+			$upn  = strtolower( $sent );
+			if ( isset( $list[ $upn ] ) ) {
+				continue; // the same mailbox twice runs once
+			}
+			// One character is a whole label of a domain (on.br, up.pt, hp.com).
+			if ( ! preg_match( '/^[^@\s"<>]{1,64}@[a-z0-9.-]{1,253}\.[a-z]{2,63}$/i', $upn ) ) {
+				// Nothing runs on it, and the result says so: it is never left out without a word.
+				$rejected[] = mb_substr( wp_strip_all_tags( $sent ), 0, 120 );
 				continue;
 			}
 			$list[ $upn ] = [
@@ -83,9 +92,10 @@ final class Mailbox_Archive extends Report_Base {
 				'name'     => mb_substr( trim( wp_strip_all_tags( (string) ( $m['name'] ?? '' ) ) ), 0, 80 ),
 				'eligible' => ! empty( $m['eligible'] ),
 			];
-			if ( count( $list ) >= self::MAX ) {
-				break;
-			}
+		}
+		// The ceiling once more, on what would run: more than it is refused, never cut.
+		if ( count( $list ) > self::MAX ) {
+			throw new \InvalidArgumentException( sprintf( 'Selecione no máximo %d caixas de correio por execução.', self::MAX ) );
 		}
 		if ( ! $list ) {
 			throw new \InvalidArgumentException( 'Nenhuma caixa de correio válida selecionada (nomes ocultos pela Microsoft não podem receber ações).' );
@@ -93,7 +103,7 @@ final class Mailbox_Archive extends Report_Base {
 		$auto = 'enable' === $op && ! empty( $params['autoExpand'] );
 		// Irreversible or destructive steps carry the confirmation the dialog collected, bound to the
 		// selection that was confirmed ("disable-archive:<count>" / "auto-expand:<count>", count as
-		// submitted) — a stray or replayed call with another selection is refused. Entries dropped by the
+		// submitted) — a stray or replayed call with another selection is refused. Entries refused by the
 		// validation above only ever make the run smaller than what was confirmed, never larger.
 		$need = 'disable' === $op ? 'disable-archive:' . $submitted : ( $auto ? 'auto-expand:' . $submitted : '' );
 		if ( '' !== $need && $need !== (string) ( $params['confirm'] ?? '' ) ) {
@@ -102,6 +112,7 @@ final class Mailbox_Archive extends Report_Base {
 		return [
 			'op'         => $op,
 			'mailboxes'  => array_values( $list ),
+			'rejected'   => $rejected,
 			'autoExpand' => $auto,
 			'mfa'        => 'process' === $op || ( 'enable' === $op && ( ! array_key_exists( 'mfa', $params ) || ! empty( $params['mfa'] ) ) ),
 		];
@@ -291,6 +302,11 @@ final class Mailbox_Archive extends Report_Base {
 			$summary['disabled']  += 'disable' === $op && 'ok' === $r['archive'] ? 1 : 0;
 			$summary['expanded']  += in_array( $r['expand'], [ 'ok', 'already' ], true ) ? 1 : 0;
 			$summary['processed'] += 'ok' === $r['mfa'] ? 1 : 0;
+		}
+		foreach ( (array) ( $params['rejected'] ?? [] ) as $sent ) {
+			$rows[] = [ 'upn' => (string) $sent, 'name' => '', 'archive' => 'process' === $op ? 'off' : 'skipped', 'expand' => $params['autoExpand'] ? 'skipped' : 'off', 'mfa' => $params['mfa'] ? 'skipped' : 'off', 'ok' => false, 'skipped' => true, 'message' => 'Endereço não reconhecido: nada foi executado nesta caixa.' ];
+			$summary['total']++;
+			$summary['skipped']++;
 		}
 		return [ 'rows' => $rows, 'summary' => $summary, '_meta' => [ 'rows' => count( $rows ), 'action' => 'archive', 'op' => $op, 'autoExpand' => (bool) $params['autoExpand'] ] ];
 	}

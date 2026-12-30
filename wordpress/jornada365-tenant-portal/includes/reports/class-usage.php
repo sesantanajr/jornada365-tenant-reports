@@ -66,7 +66,7 @@ final class Usage extends Report_Base {
 				throw $e; // the main report is the report: an outage must fail visibly, never finish as an empty list
 			}
 			// Teams detail only adds message/meeting/call counts; the rest of the report stays valid (warning shown).
-			$this->optional_error( $state, 'Detalhes de atividade do Teams indisponíveis', $e );
+			$this->optional_error( $state, 'Detalhes de atividade do Teams', $e );
 			return new Row_Store();
 		}
 	}

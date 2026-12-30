@@ -60,7 +60,8 @@ final class Collector {
 				Store::run( $run, $report, [ 'steps' => 1, 'work_ms' => $number( 'ms' ) ] + self::take_calls(), [ 'peak_mb' => $number( 'peak_mb' ), 'pages' => $number( 'pages' ) ], $set );
 				break;
 			case 'job_done':
-				Store::run( $run, $report, [], [ 'result_rows' => $number( 'rows' ) ], [ 'outcome' => 'done', 'code' => '' ] + $set );
+				// Not every report says how many rows it has. Then nothing is kept, and it reads as "not said", never as zero.
+				Store::run( $run, $report, [], is_numeric( $data['rows'] ?? null ) ? [ 'result_rows' => $number( 'rows' ) ] : [], [ 'outcome' => 'done', 'code' => '' ] + $set );
 				break;
 			case 'job_error':
 				$code = $number( 'status' ) || $text( 'code' ) ? trim( ( $number( 'status' ) ?: '' ) . ' ' . $text( 'code' ) ) : trim( self::short_class( $data['class'] ?? '' ) . ' ' . $place );
@@ -77,6 +78,11 @@ final class Collector {
 				break;
 			case 'client_error':
 				Store::event( 'js', $place, $text( 'class' ), 0, [ 'view' => $text( 'view' ) ] + $set );
+				break;
+			case 'request_error':
+				// Portal 3.0.1: a request of a screen that the portal could not answer. The person read a notice
+				// without the message of PHP; the class and the place are what tells one failure from another.
+				Store::event( 'request', $place, self::short_class( $data['class'] ?? '' ), 0, $set );
 				break;
 		}
 	}

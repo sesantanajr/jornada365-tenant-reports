@@ -43,8 +43,9 @@ final class Sku_Catalog {
 
 	/**
 	 * Products that already contain other products (per Microsoft's licensing composition). Used only to
-	 * flag users holding both — a strict service-plan subset test is unreliable because E3/E5 variants of
-	 * the same service carry different plan IDs. Conservative: "no Teams" suites never cover suites with Teams.
+	 * flag users holding both. suites() compares the services themselves; this list is for the pairs it
+	 * cannot see, because the E3 and E5 variants of one service carry different plan IDs. Conservative:
+	 * "no Teams" suites never cover suites with Teams.
 	 */
 	private const INCLUDES = [
 		'SPE_E5'                                  => [ 'SPE_E3', 'Microsoft_365_E3_(no_Teams)', 'ENTERPRISEPREMIUM', 'EMSPREMIUM', 'POWER_BI_PRO', 'WIN10_VDA_E3', 'WIN10_VDA_E5', 'IDENTITY_THREAT_PROTECTION', 'INFORMATION_PROTECTION_COMPLIANCE', 'MCOEV', 'MCOMEETADV', '@EXO', '@SPO', '@EMS_E3', '@SEC_E5', '@O365_NT', '@O365_T' ],
@@ -106,6 +107,63 @@ final class Sku_Catalog {
 			}
 		}
 		return isset( self::$includes[ strtoupper( $outer ) ][ strtoupper( $inner ) ] );
+	}
+
+	/** What makes a suite for people: a mailbox and files, or identity and the management of devices. */
+	private const SUITE_PLANS = [
+		[ '/^EXCHANGE_S_(ENTERPRISE|STANDARD|DESKLESS)/', '/^SHAREPOINT(ENTERPRISE|STANDARD|DESKLESS)/' ],
+		[ '/^AAD_PREMIUM/', '/^INTUNE_A/' ],
+	];
+	/** Licenses of a room, a device, a virtual desktop or a robot: the suite of a person does not replace them. */
+	private const OWN_USE_RX = '/MEETING_ROOM|MTR_PREM|TEAMS_ROOMS|^MCOCAP|^CPC_|MDATP_SERVER|^INTUNE_A_D($|_)|DEVELOPERPACK|UNATTENDED|_RPA\d/i';
+	/** EXCHANGE_S_FOUNDATION comes in many products so that another service works. It gives nothing by itself. */
+	private const FOUNDATION_PLAN = '113feb6c-3fe4-4440-bddc-54d774bf0318';
+
+	/**
+	 * Products of the tenant that a suite of the tenant has whole inside it: suite => [ product => true ],
+	 * by SKU ID.
+	 *
+	 * It compares the services Microsoft lists for each product in this tenant. So it follows what
+	 * Microsoft moves from one product to another, and knows the products INCLUDES has never heard of.
+	 * Only suites cover something: between two products of one service, fewer plans do not mean less
+	 * (Project Plan 5 has fewer than Plan 3).
+	 *
+	 * @param array $pages entries of /subscribedSkus, with their servicePlans
+	 */
+	public static function suites( array $pages ): array {
+		$needs  = []; // every service of the product
+		$gives  = []; // the services of a suite that are on in this tenant
+		foreach ( $pages as $sku ) {
+			if ( preg_match( self::OWN_USE_RX, (string) ( $sku['skuPartNumber'] ?? '' ) ) ) {
+				continue;
+			}
+			$id    = strtolower( (string) ( $sku['skuId'] ?? '' ) );
+			$codes = [];
+			foreach ( (array) ( $sku['servicePlans'] ?? [] ) as $plan ) {
+				$service = strtolower( (string) ( $plan['servicePlanId'] ?? '' ) );
+				if ( '' === $service || self::FOUNDATION_PLAN === $service ) {
+					continue;
+				}
+				$needs[ $id ][ $service ] = true;
+				if ( ! in_array( $plan['provisioningStatus'] ?? '', [ 'Disabled', 'Error' ], true ) ) {
+					$codes[ $service ] = strtoupper( (string) ( $plan['servicePlanName'] ?? '' ) );
+				}
+			}
+			foreach ( self::SUITE_PLANS as [ $one, $other ] ) {
+				if ( preg_grep( $one, $codes ) && preg_grep( $other, $codes ) ) {
+					$gives[ $id ] = $codes;
+				}
+			}
+		}
+		$out = [];
+		foreach ( $gives as $suite => $has ) {
+			foreach ( $needs as $id => $services ) {
+				if ( count( $services ) < count( $needs[ $suite ] ) && ! array_diff_key( $services, $has ) ) {
+					$out[ $suite ][ $id ] = true;
+				}
+			}
+		}
+		return $out;
 	}
 
 	private static ?array $data   = null;
@@ -196,7 +254,18 @@ final class Sku_Catalog {
 	}
 
 	/**
-	 * License kind: paid | free | trial | nonseat. Only names and a short curated list decide —
+	 * Kinds with a limited number of licenses that are assigned to people. Their units are seats:
+	 * the totals, the occupation and the wasted licenses count them. A trial and the pack of the
+	 * Microsoft 365 Developer Program cost nothing, but they run out and they end like the paid ones.
+	 */
+	public const SEAT_KINDS = [ 'paid', 'trial', 'dev' ];
+
+	public static function seat( string $kind ): bool {
+		return in_array( $kind, self::SEAT_KINDS, true );
+	}
+
+	/**
+	 * License kind: paid | dev | free | trial | nonseat. Only names and a short curated list decide —
 	 * never the seat count (large tenants legitimately have 10 000+ seats of a paid SKU).
 	 */
 	public static function kind( string $part, string $name = '' ): string {
@@ -204,7 +273,10 @@ final class Sku_Catalog {
 		if ( preg_match( self::NON_SEAT_RX, $p ) ) {
 			return 'nonseat';
 		}
-		if ( in_array( $p, self::FREE, true ) || preg_match( '/(^|_)FREE($|_)|DEVELOPERPACK|_DEV$|STUUSEBNFT|STUDENTS?_USE_BENEFIT/', $p )
+		if ( str_contains( $p, 'DEVELOPERPACK' ) ) {
+			return 'dev';
+		}
+		if ( in_array( $p, self::FREE, true ) || preg_match( '/(^|_)FREE($|_)|_DEV$|STUUSEBNFT|STUDENTS?_USE_BENEFIT/', $p )
 			|| preg_match( self::FREE_RX, $p ) || preg_match( '/\b(free|developer|use benefits?)\b/i', $name ) ) {
 			return 'free';
 		}
@@ -216,37 +288,80 @@ final class Sku_Catalog {
 	}
 
 	/**
-	 * One entry of /subscribedSkus, named and classified. What kind() takes for paid is checked against
-	 * what Microsoft says about this tenant: products of the organization, subscriptions that are all
-	 * trials ($trials, see trials()) and, for a person to decide ("review"), products that are not in
-	 * the catalog or that have ten thousand units or more with almost none in use.
+	 * From this many units on, a trial is an offer people sign up for by themselves ("viral": Power Apps,
+	 * Power Automate, Teams Exploratory…) and not a pool of seats that somebody bought.
 	 */
-	public static function describe( array $sku, array $trials = [] ): array {
+	private const SELF_SERVICE_UNITS = 10000;
+
+	/** What an administrator of the tenant may decide for a product (License_Pricing::CLASSES) => its kind. */
+	private const CLASS_KIND = [ 'paid' => 'paid', 'trial' => 'trial', 'free' => 'free', 'ignore' => 'ignored' ];
+
+	/**
+	 * One entry of /subscribedSkus, named and classified: paid | trial | dev (seats), free | nonseat |
+	 * review | ignored (out of the totals). "why" says what decided:
+	 *
+	 *  - name: the name or the code of the product (kind());
+	 *  - selfservice: a trial with ten thousand units or more, which is an offer people sign up for and
+	 *    not seats that somebody bought. A paid product of the catalog that the tenant has as a trial is
+	 *    one only while almost none of it is in use: with its people on it, it is the trial of a large
+	 *    organization, and it runs out;
+	 *  - company, subscription, catalog: what kind() takes for paid, checked against what Microsoft
+	 *    says about this tenant (products of the organization; subscriptions that are all trials,
+	 *    $trials, see trials());
+	 *  - unknown: not in the catalog. It counts as seats, so that a new product does not vanish from
+	 *    the totals, unless it has ten thousand units or more ("review");
+	 *  - volume: in the catalog, ten thousand units or more and almost none in use ("review");
+	 *  - unread: the subscriptions could not be read ($trials is null), so nobody knows whether the
+	 *    product was bought or is a trial. It still counts as seats;
+	 *  - admin: an administrator of the tenant decided ($classes: SKU ID => paid | trial | free |
+	 *    ignore). This wins over everything else.
+	 *
+	 * "auto" is the kind without that decision, and "unclassed" tells the products that wait for one.
+	 */
+	public static function describe( array $sku, ?array $trials = [], array $classes = [] ): array {
 		$id       = strtolower( (string) ( $sku['skuId'] ?? '' ) );
 		$part     = (string) ( $sku['skuPartNumber'] ?? '' );
 		$name     = self::name( $id, $part );
 		$kind     = self::kind( $part, $name );
 		$consumed = (int) ( $sku['consumedUnits'] ?? 0 );
 		$units    = (array) ( $sku['prepaidUnits'] ?? [] );
-		$usable   = (int) ( $units['enabled'] ?? 0 ) + (int) ( $units['warning'] ?? 0 );
-		if ( 'paid' === $kind ) {
-			$known = isset( self::data()['skus'][ $id ] ) || isset( self::by_part()[ strtoupper( $part ) ] );
-			$kind  = match ( true ) {
-				'Company' === ( $sku['appliesTo'] ?? '' ) => 'nonseat',
-				isset( $trials[ $id ] )                   => 'trial',
-				! $known, $usable >= 10000 && $consumed * 100 < $usable => 'review',
-				default                                   => 'paid',
+		$count    = static fn( string $state ): int => max( 0, (int) ( $units[ $state ] ?? 0 ) );
+		// Every unit the product has or had: its class does not change on the day a subscription ends.
+		$all      = $count( 'enabled' ) + $count( 'warning' ) + $count( 'suspended' ) + $count( 'lockedOut' );
+		$huge     = $all >= self::SELF_SERVICE_UNITS;
+		$idle     = $huge && $consumed * 100 < $all; // and almost none of them in use
+		$why      = 'name';
+		if ( 'trial' === $kind && $huge ) {
+			[ $kind, $why ] = [ 'free', 'selfservice' ];
+		} elseif ( 'paid' === $kind ) {
+			$known          = isset( self::data()['skus'][ $id ] ) || isset( self::by_part()[ strtoupper( $part ) ] );
+			[ $kind, $why ] = match ( true ) {
+				'Company' === ( $sku['appliesTo'] ?? '' ) => [ 'nonseat', 'company' ],
+				isset( $trials[ $id ] )                   => $idle || ( $huge && ! $known ) ? [ 'free', 'selfservice' ] : [ 'trial', 'subscription' ],
+				! $known                                  => [ $huge ? 'review' : 'paid', 'unknown' ],
+				$idle                                     => [ 'review', 'volume' ],
+				null === $trials                          => [ 'paid', 'unread' ],
+				default                                   => [ 'paid', 'catalog' ],
 			};
+		}
+		$auto  = $kind;
+		$class = $classes[ $id ] ?? '';
+		if ( is_string( $class ) && isset( self::CLASS_KIND[ $class ] ) ) {
+			[ $kind, $why ] = [ self::CLASS_KIND[ $class ], 'admin' ];
 		}
 		return [
 			'skuId'     => $id,
 			'part'      => $part,
 			'name'      => $name,
 			'kind'      => $kind,
+			'why'       => $why,
+			'auto'      => $auto,
+			'unclassed' => in_array( $why, [ 'unknown', 'volume' ], true ),
 			'consumed'  => $consumed,
-			'enabled'   => (int) ( $units['enabled'] ?? 0 ),
-			'warning'   => (int) ( $units['warning'] ?? 0 ),
-			'suspended' => (int) ( $units['suspended'] ?? 0 ),
+			'enabled'   => $count( 'enabled' ),
+			'warning'   => $count( 'warning' ),
+			'suspended' => $count( 'suspended' ),
+			'lockedOut' => $count( 'lockedOut' ),
 			'status'    => (string) ( $sku['capabilityStatus'] ?? '' ),
 			'appliesTo' => (string) ( $sku['appliesTo'] ?? '' ),
 		];
@@ -265,20 +380,46 @@ final class Sku_Catalog {
 		];
 	}
 
-	/** Products the tenant only has as a trial (SKU ID => true). */
+	/**
+	 * Products the tenant only has as a trial (SKU ID => true). A subscription that is over (locked out
+	 * or deleted) says nothing about a product that has another one. Alone, it still says what the
+	 * product was: a trial does not become a purchase on the day it is locked out.
+	 */
 	public static function trials( array $subscriptions ): array {
-		$trials = [];
+		$live = [];
+		$over = [];
 		foreach ( $subscriptions as $s ) {
-			if ( ! in_array( $s['status'], [ 'Deleted', 'LockedOut' ], true ) ) {
-				$trials[ $s['skuId'] ] = $s['trial'] && ( $trials[ $s['skuId'] ] ?? true );
+			if ( in_array( $s['status'], [ 'Deleted', 'LockedOut' ], true ) ) {
+				$over[ $s['skuId'] ] = $s['trial'] && ( $over[ $s['skuId'] ] ?? true );
+			} else {
+				$live[ $s['skuId'] ] = $s['trial'] && ( $live[ $s['skuId'] ] ?? true );
 			}
 		}
-		return array_filter( $trials );
+		return array_filter( $live + $over );
+	}
+
+	/**
+	 * The subscription of a product is over: no unit is in force (none bought, none in the grace period)
+	 * and Microsoft says that the units, or the product, are suspended, locked out or deleted. Microsoft
+	 * still lists the product and the licenses that were assigned, and there is no seat left to count,
+	 * to exceed or to recover.
+	 *
+	 * @param array $sku What describe() returns.
+	 */
+	public static function ended( array $sku ): bool {
+		return 0 === (int) ( $sku['enabled'] ?? 0 ) + (int) ( $sku['warning'] ?? 0 )
+			&& ( (int) ( $sku['suspended'] ?? 0 ) + (int) ( $sku['lockedOut'] ?? 0 ) > 0 || in_array( $sku['status'] ?? '', [ 'Suspended', 'LockedOut', 'Deleted' ], true ) );
 	}
 
 	/** Built-in catalog date (for the UI footnote). */
 	public static function version(): string {
 		return self::data()['v'];
+	}
+
+	/** The last weekly refresh failed: products Microsoft launched since the date above are not known here. */
+	public static function refresh_failed(): bool {
+		$fresh = function_exists( 'get_option' ) ? get_option( self::OPTION ) : false;
+		return is_array( $fresh ) && '' !== (string) ( $fresh['error'] ?? '' );
 	}
 
 	/* ------------------------------------------------------------ weekly refresh (WP-Cron) */

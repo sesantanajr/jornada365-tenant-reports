@@ -54,7 +54,20 @@ final class Test_Database {
 	}
 	public function update( $t, array $row, array $where ) { return $this->query( "UPDATE {$t} SET " . $this->pairs( $row, ', ' ) . ' WHERE ' . $this->pairs( $where, ' AND ' ) ); }
 	public function delete( $t, array $where ) { return $this->query( "DELETE FROM {$t} WHERE " . $this->pairs( $where, ' AND ' ) ); }
-	public function get_row( string $sql, $o = null ) { return $this->pdo->query( $sql )->fetch( PDO::FETCH_ASSOC ) ?: null; }
-	public function get_var( string $sql ) { $r = $this->pdo->query( $sql )->fetch( PDO::FETCH_NUM ); return $r ? $r[0] : null; }
+	public function get_row( string $sql, $o = null ) {
+		// MySQL's "SHOW COLUMNS FROM table LIKE 'name'": answered from the catalog of SQLite.
+		if ( preg_match( "/^SHOW COLUMNS FROM (\\w+) LIKE '(\\w+)'$/D", $sql, $m ) ) {
+			$sql = "SELECT name AS Field, type AS Type FROM pragma_table_info('{$m[1]}') WHERE name = '{$m[2]}'";
+		}
+		return $this->pdo->query( $sql )->fetch( PDO::FETCH_ASSOC ) ?: null;
+	}
+	public function get_var( string $sql ) {
+		// MySQL's "SHOW TABLES LIKE 'name'", with the name as esc_like() wrote it: answered from the catalog of SQLite.
+		if ( preg_match( "/^SHOW TABLES LIKE '(.*)'$/D", $sql, $m ) ) {
+			$sql = "SELECT name FROM sqlite_master WHERE type = 'table' AND name = '" . str_replace( "'", "''", stripcslashes( $m[1] ) ) . "'";
+		}
+		$r = $this->pdo->query( $sql )->fetch( PDO::FETCH_NUM );
+		return $r ? $r[0] : null;
+	}
 	public function get_results( string $sql, $o = null ) { return $this->pdo->query( $sql )->fetchAll( PDO::FETCH_ASSOC ); }
 }

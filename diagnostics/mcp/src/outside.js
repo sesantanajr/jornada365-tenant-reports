@@ -10,10 +10,19 @@ const RECOMMENDED = '2.1.0';
  */
 export async function lookFromOutside(site) {
   const url = new URL(site);
-  const get = (path, options) => request(site + path, options);
-  const [tlsCheck, first] = await Promise.all([certificate(url), get('/').catch(networkProblem)]);
-  const checks = [['tls', 'Certificado HTTPS', tlsCheck], ['page', 'Página do portal', typeof first === 'string' ? { status: 'critical', value: first, advice: 'O site não respondeu a este computador, então as outras verificações não foram feitas.' } : page(first)]];
-  if (typeof first !== 'string') {
+  // An answer that sends the visitor to another site says nothing about this one, and nothing is asked of the other.
+  const get = async (path, options) => {
+    const r = await request(site + path, options);
+    const elsewhere = movedTo(r, url);
+    if (elsewhere) throw Object.assign(new Error('redirected to another site'), { elsewhere, status: r.status });
+    return r;
+  };
+  const fix = 'Se esse for o endereço certo do site, corrija J365_SITE_URL.';
+  const [tlsCheck, { answer, error }] = await Promise.all([certificate(url), get('/').then((r) => ({ answer: r }), (e) => ({ error: e }))]);
+  const checks = [['tls', 'Certificado HTTPS', tlsCheck], ['page', 'Página do portal', answer ? page(answer)
+    : error?.elsewhere ? { status: 'critical', value: `HTTP ${error.status} para ${error.elsewhere}`, advice: `O endereço configurado redireciona para outro. ${fix}` }
+    : { status: 'critical', value: networkProblem(error), advice: 'O site não respondeu a este computador, então as outras verificações não foram feitas.' }]];
+  if (answer || error?.elsewhere) {
     checks.push(...await Promise.all([
       ['redirect', 'Redirecionamento para HTTPS', redirect(url)],
       ['return_page', 'Página de retorno do login', returnPage(get)],
@@ -22,12 +31,23 @@ export async function lookFromOutside(site) {
       ['author', 'Nome de login no endereço de autor', author(get)],
       ['xmlrpc', 'XML-RPC', xmlrpc(get)],
       ['debug_log', 'Registro de erros público', log(get)],
-    ].map(async ([id, label, check]) => [id, label, await check.catch((error) => ({ status: 'info', value: networkProblem(error) }))])));
+    ].map(async ([id, label, check]) => [id, label, await check.catch((e) => (e?.elsewhere
+      ? { status: 'info', value: `redireciona para ${e.elsewhere}`, advice: `Não foi conferido: nada é pedido a outro endereço. ${fix}` }
+      : { status: 'info', value: networkProblem(e) }))])));
   }
   return checks.flatMap(([id, label, found]) => (found ? [].concat(found) : []).map((c) => ({ id: c.id ?? id, label: c.label ?? label, status: c.status, value: c.value, advice: c.advice ?? '' })));
 }
 
 const good = (value) => ({ status: 'good', value });
+
+/** The other origin a redirect leads to, or '' when the answer stays in the configured site. */
+function movedTo(r, url) {
+  if (r.status < 300 || r.status >= 400) return '';
+  try {
+    const to = new URL(r.headers.get('location') ?? '', url);
+    return ['https:', 'http:'].includes(to.protocol) && to.origin !== url.origin ? to.origin : '';
+  } catch { return ''; }
+}
 const blocked = { status: 'info', value: 'o Cloudflare pediu uma verificação de navegador', advice: 'Não foi possível conferir de fora. O portal pode estar normal no navegador.' };
 
 async function certificate(url) {
@@ -97,7 +117,12 @@ async function returnPage(get) {
   await get('/j365/auth/spa/');
   const r = await get('/j365/auth/spa/');
   if (challenged(r)) return blocked;
-  if (r.status === 404) return { status: 'critical', value: 'HTTP 404', advice: 'As rotas do portal não estão ativas. No WordPress, abra Configurações → Links permanentes e clique em Salvar.' };
+  if (r.status === 404) {
+    // A 404 in a page of the portal itself: its routes work, and this one is not used by the single-app model.
+    return /jornada365-tenant-portal\/assets\//.test(r.body)
+      ? { status: 'info', value: 'HTTP 404, respondido pelo portal', advice: 'Normal quando o portal usa o modelo antigo, de aplicativo único.' }
+      : { status: 'critical', value: 'HTTP 404', advice: 'As rotas do portal não estão ativas. No WordPress, abra Configurações → Links permanentes e clique em Salvar.' };
+  }
   const hit = cached(r.headers);
   if (hit) return { status: 'critical', value: `veio do cache (${hit})`, advice: 'Em Tenant Jornada365 → Diagnóstico, limpe o cache de página e exclua /j365/ do plugin de cache.' };
   return r.status === 200 ? good('gerada na hora') : { status: 'info', value: `HTTP ${r.status}`, advice: 'Normal quando o portal usa o modelo antigo, de aplicativo único.' };

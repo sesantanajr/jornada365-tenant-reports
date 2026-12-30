@@ -5,6 +5,14 @@
 //   --lang=pt-BR|en|es  --theme=light|dark  --width=1440  --height=900  --scenario=complete|basic|empty
 //   --full                      whole page instead of the first screen
 //   --upgrade                   a tenant whose app lacks the permissions of this version (permissions.png)
+//   --check                     on the screen "selfcheck", runs the check of the reports before the picture and lists what it found
+//   --landing                   the public home too, as a visitor sees it (landing.png)
+//   --excel[=view,view]         the executive workbook too, built in the browser (tenant-review.xlsx): these screens, or every one
+//   --media=print               the page as it goes to paper;  --forced  with the colours of the system (high contrast)
+//   --pdf                       each screen on paper too (<screen>.pdf, A4 on its side)
+//   --focus=<selector>          the keyboard on that element when the picture is taken
+//   --open=<selector>           a second picture of each screen (<screen>-open.png), after a click on that element,
+//                               or on the button that says it (--open=text:Editar)
 // PHP: environment variable PHP ("php|-c|php.ini"). Browser: PLAYWRIGHT (folder of the module) and CHROME.
 import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -75,6 +83,7 @@ const width = +(opt.width ?? 1440), height = +(opt.height ?? 900);
 const context = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width, height }, deviceScaleFactor: +(opt.scale ?? 1), locale: opt.lang ?? 'pt-BR', isMobile: width < 600, hasTouch: width < 600 });
 await context.addCookies([{ name: 'j365_lang', value: opt.lang ?? 'pt-BR', url }, { name: 'j365_theme', value: opt.theme ?? 'light', url }]);
 const page = await context.newPage();
+if (opt.media || opt.forced) await page.emulateMedia({ media: opt.media === 'print' ? 'print' : null, forcedColors: opt.forced ? 'active' : null });
 const problems = [];
 page.on('console', (m) => { if (m.type() === 'error') problems.push(m.text().slice(0, 200)); });
 page.on('pageerror', (e) => problems.push(String(e).slice(0, 200)));
@@ -100,13 +109,80 @@ for (const view of views) {
   await page.evaluate((v) => { location.hash = v; }, view);
   await page.waitForTimeout(150);
   await settle().catch(() => problems.push(`${view}: still loading after 60 s`));
-  await page.evaluate(() => window.scrollTo(0, 0));
+  if (view === 'selfcheck' && opt.check) {
+    await page.click('.selfcheck .job-controls .btn.primary');
+    await page.waitForFunction(() => !document.querySelector('.selfcheck .job-controls .btn.primary').disabled, null, { timeout: 200_000 }).catch(() => problems.push('selfcheck: the check did not end in 200 s'));
+    await page.waitForTimeout(700);
+    const found = await page.evaluate(() => [...document.querySelectorAll('.selfcheck .dt tbody tr')].map((tr) => [...tr.children].map((td) => td.textContent.trim()).join(' | ')));
+    console.log(found.map((line) => '  ' + line).join('\n'));
+    // What a line opens: the first screen that did not come whole, or the first one.
+    const line = await page.evaluate(() => { const rows = [...document.querySelectorAll('.selfcheck .dt tbody tr')]; return Math.max(0, rows.findIndex((tr) => !tr.querySelector('.badge.ok'))); });
+    await page.click(`.selfcheck .dt tbody tr:nth-child(${line + 1})`);
+    await page.waitForSelector('.dlg .check-detail', { timeout: 5_000 }).catch(() => problems.push('selfcheck: a line did not open its details'));
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: path.join(out, 'selfcheck-detail.png') });
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(300);
+  }
+  await page.mouse.move(0, 0);
+  await page.evaluate(() => { window.scrollTo(0, 0); document.activeElement?.blur(); });
+  if (opt.focus) await page.evaluate((selector) => document.querySelector(selector)?.focus({ focusVisible: true }), String(opt.focus));
   await page.screenshot({ path: path.join(out, `${view}.png`), fullPage: !!opt.full });
+  if (opt.pdf) await page.pdf({ path: path.join(out, `${view}.pdf`), format: 'A4', landscape: true, printBackground: true, margin: { top: '10mm', right: '10mm', bottom: '10mm', left: '10mm' } });
+  if (opt.open) {
+    const there = await page.evaluate((what) => {
+      const said = what.startsWith('text:') && what.slice(5);
+      const el = said ? [...document.querySelectorAll('button, a, summary')].find((x) => x.textContent.trim() === said) : document.querySelector(what);
+      el?.scrollIntoView({ block: 'center' });
+      el?.click();
+      return !!el;
+    }, String(opt.open));
+    if (there) {
+      await page.waitForSelector('.dlg', { timeout: 5_000 }).catch(() => problems.push(`${view}: the click opened nothing`));
+      await settle();
+      await page.screenshot({ path: path.join(out, `${view}-open.png`) });
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(300);
+    }
+  }
   const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   // A screen that failed is a picture of an error notice: say so instead of saving it quietly.
   const failed = await page.evaluate(() => { const a = document.querySelector('.app-content > .panel > .alert.danger, .rp-feedback .alert.danger'); return a ? a.textContent.trim().slice(0, 160) + ' [scripts: ' + [...document.scripts].map((s) => (s.src.match(/([\w-]+)\.js/) || [])[1]).filter(Boolean).join(', ') + ']' : ''; });
   if (failed) problems.push(`${view}: ${failed}`);
   console.log(`${view.padEnd(20)} ${String(Date.now() - t0).padStart(5)} ms${over > 0 ? `  wider than the screen by ${over}px` : ''}`);
+}
+if (opt.excel) {
+  // The way a person does it: the button of the overview, the screens, and the file the browser downloads.
+  const t0 = Date.now();
+  await page.evaluate(() => { location.hash = 'overview'; });
+  await page.waitForTimeout(150);
+  await settle();
+  await page.evaluate(() => { [...document.querySelectorAll('.app-content button.primary')].find((b) => /Excel/.test(b.textContent))?.click(); });
+  await page.waitForSelector('.xs-grid', { timeout: 10_000 });
+  await page.evaluate((wanted) => { for (const box of document.querySelectorAll('.xs-grid input')) if (!box.disabled) box.checked = !wanted || wanted.includes(box.value); }, opt.excel === true ? null : String(opt.excel).split(','));
+  const [file] = await Promise.all([page.waitForEvent('download', { timeout: 150_000 }).catch(() => null), page.click('.xs .act-foot .btn.primary')]);
+  if (file) await file.saveAs(path.join(out, 'tenant-review.xlsx'));
+  const failed = await page.evaluate(() => [...document.querySelectorAll('.xs-item')].filter((x) => x.querySelector('.xs-st.error')).map((x) => x.querySelector('input').value));
+  if (!file) problems.push('excel: no file was downloaded: ' + await page.evaluate(() => document.querySelector('.xs .alert')?.textContent ?? ''));
+  if (failed.length) problems.push(`excel: without a report: ${failed.join(', ')}`);
+  console.log(`${'excel'.padEnd(20)} ${String(Date.now() - t0).padStart(5)} ms  ${file ? fs.statSync(path.join(out, 'tenant-review.xlsx')).size + ' bytes' : 'no file'}`);
+  await page.keyboard.press('Escape');
+}
+if (opt.landing) {
+  // A visitor: no session, and a page that brings the public home alone.
+  const visitor = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width, height }, locale: opt.lang ?? 'pt-BR' });
+  await visitor.addCookies([{ name: 'j365_lang', value: opt.lang ?? 'pt-BR', url }, { name: 'j365_theme', value: opt.theme ?? 'light', url }]);
+  const home = await visitor.newPage();
+  home.on('console', (m) => { if (m.type() === 'error') problems.push('landing: ' + m.text().slice(0, 200)); });
+  home.on('pageerror', (e) => problems.push('landing: ' + String(e).slice(0, 200)));
+  const t0 = Date.now();
+  await home.goto(page.url().split(/[?#]/)[0], { waitUntil: 'load' });
+  await home.waitForSelector('.lx', { timeout: 30_000 }).catch(() => problems.push('landing: the public home was not drawn'));
+  await home.waitForTimeout(700);
+  await home.screenshot({ path: path.join(out, 'landing.png'), fullPage: !!opt.full });
+  const scripts = await home.evaluate(() => [...document.scripts].map((s) => (s.src.match(/js\/([\w/-]+)\.js/) || [])[1]).filter(Boolean));
+  console.log(`${'landing'.padEnd(20)} ${String(Date.now() - t0).padStart(5)} ms  scripts: ${scripts.join(' ')}`);
+  if (scripts.some((s) => s === 'portal' || s.startsWith('views/'))) problems.push('landing: a visitor received the scripts of the portal');
 }
 console.log(problems.length ? `problems:\n  ${[...new Set(problems)].join('\n  ')}` : 'no console errors');
 await browser.close();

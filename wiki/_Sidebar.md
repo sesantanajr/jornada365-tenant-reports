@@ -3,8 +3,10 @@
 **Portal**
 - [Instalar e atualizar](Portal-Instalar-e-atualizar)
 - [Conectar o tenant](Conectar-o-tenant)
+- [Acesso adicional](Acesso-adicional)
 - [Permissões](Permissoes)
-- [Como funciona](Como-funciona)
+- [Verificação dos relatórios](Verificacao-dos-relatorios)
+- [Licenças e custo](Licencas-e-custo)
 
 **Segurança**
 - [Ataque e defesa](Ataque-e-defesa)
@@ -20,3 +22,7 @@
 - [O que cada falha significa](O-que-cada-falha-significa)
 - [Preparar o WordPress](Preparar-o-WordPress)
 - [Perguntas frequentes](Diagnostico-Perguntas-frequentes)
+
+**Por dentro**
+- [Como funciona](Como-funciona)
+- [Organização do código](Organizacao-do-codigo)

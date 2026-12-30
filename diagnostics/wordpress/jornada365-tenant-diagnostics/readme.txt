@@ -2,9 +2,9 @@
 Contributors: sesantanajr
 Tags: microsoft 365, diagnostics, logs, site health, mcp
 Requires at least: 6.9
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 8.1
-Stable tag: 3.0.0
+Stable tag: 3.0.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
 
@@ -52,6 +52,14 @@ Ler este diagnóstico, por seis endereços da API, com uma senha de aplicativo. 
 Os registros, a conta do MCP e as configurações são apagados.
 
 == Changelog ==
+
+= 3.0.1 =
+
+* As falhas de relatórios que o próprio portal encerra (tempo da hospedagem, tentativas esgotadas, resposta inesperada da Microsoft, falha de rede, ação não confirmada) têm explicação e orientação próprias.
+* Um relatório encerrado não é mais descrito como algo que o portal vai tentar de novo sozinho.
+* As telas "Ataque e defesa", "Incidentes e alertas" e "Saúde dos serviços" e os recursos da Microsoft que elas consultam aparecem com o nome.
+* Quando o portal não informa a quantidade de linhas, o valor é "—", e não 0. As tabelas do plugin são atualizadas sozinhas no primeiro acesso.
+* O botão de copiar só diz "Copiado" quando copiou.
 
 = 3.0.0 =
 

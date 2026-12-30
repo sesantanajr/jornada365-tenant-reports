@@ -31,6 +31,8 @@ Para acompanhar isso ao longo do tempo, em todos os relatórios, use o [plugin d
 
 ## Para quem desenvolve
 
+A estrutura do plugin e o caminho para acrescentar uma tela estão em [Organização do código](Organizacao-do-codigo).
+
 ```
 php tests/php/run.php            # servidor
 node --test tests/js/*.test.js   # telas

@@ -33,6 +33,9 @@ $j365_css     = add_query_arg( 'ver', $j365_ver, J365TP_URL . 'assets/css/portal
 $j365_desc    = I18n::t( 'Conecte o tenant Microsoft 365 da sua organização e gere relatórios de identidade, MFA, dispositivos, Acesso Condicional, licenças, segurança de aplicativos e uso — somente leitura, via Microsoft Graph.' );
 $j365_icon    = Brand::favicon_url() ?: ( 'data:image/svg+xml,' . rawurlencode( '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#50d8f8"/><stop offset="1" stop-color="#0068b8"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#g)"/><path d="M20 44h24a9 9 0 0 0 1-17.9A12 12 0 0 0 22 25a9.5 9.5 0 0 0-2 19z" fill="#fff"/></svg>' ) );
 $j365_theme   = isset( $_COOKIE['j365_theme'] ) && in_array( $_COOKIE['j365_theme'], [ 'light', 'dark' ], true ) ? (string) $_COOKIE['j365_theme'] : '';
+// The public home and the portal wait for the texts of their language (J.whenReady), so the page reads
+// them from the file the browser keeps instead of carrying them in every answer.
+$j365_dict    = Shortcode::late_dictionary( true );
 ?><!doctype html>
 <html lang="<?php echo esc_attr( I18n::html_lang() ); ?>" data-theme="<?php echo 'dark' === $j365_theme ? 'dark' : 'light'; ?>">
 <head>
@@ -57,11 +60,13 @@ $j365_theme   = isset( $_COOKIE['j365_theme'] ) && in_array( $_COOKIE['j365_them
 <link rel="alternate" hreflang="<?php echo esc_attr( $j365_l['html'] ); ?>" href="<?php echo esc_url( add_query_arg( 'lang', $j365_code, \J365TP\Request::portal_url() ) ); ?>">
 <?php endforeach; ?>
 <link rel="icon" href="<?php echo esc_attr( $j365_icon ); ?>">
-<link rel="preload" href="<?php echo esc_url( J365TP_URL . 'assets/fonts/raleway-var.woff2' ); ?>" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="<?php echo esc_url( J365TP_URL . 'assets/fonts/inter-var.woff2' ); ?>" as="font" type="font/woff2" crossorigin>
+<?php if ( '' !== $j365_dict ) : ?>
+<link rel="preload" href="<?php echo esc_url( $j365_dict ); ?>" as="fetch" crossorigin>
+<?php endif; ?>
 <link rel="stylesheet" href="<?php echo esc_url( $j365_css ); ?>">
-<script nonce="<?php echo esc_attr( $j365_nonce ); ?>">(function(d){try{var m=d.cookie.match(/(?:^|; )j365_theme=(light|dark)/);d.documentElement.dataset.theme=m&&m[1]==='dark'?'dark':'light';}catch(e){}})(document);window.J365TP = <?php echo Shortcode::config_json(); // phpcs:ignore WordPress.Security.EscapeOutput -- JSON with HEX flags ?>;</script>
-<?php foreach ( [ 'core', 'auth', 'landing', 'security', 'portal' ] as $j365_js ) : ?>
+<script nonce="<?php echo esc_attr( $j365_nonce ); ?>">(function(d){try{var m=d.cookie.match(/(?:^|; )j365_theme=(light|dark)/);d.documentElement.dataset.theme=m&&m[1]==='dark'?'dark':'light';}catch(e){}})(document);window.J365TP = <?php echo Shortcode::config_json( $j365_dict ); // phpcs:ignore WordPress.Security.EscapeOutput -- JSON with HEX flags ?>;</script>
+<?php foreach ( Shortcode::scripts( (bool) $j365_session ) as $j365_js ) : ?>
 <script src="<?php echo esc_url( add_query_arg( 'ver', $j365_ver, J365TP_URL . 'assets/js/' . $j365_js . '.js' ) ); ?>" defer></script>
 <?php endforeach; ?>
 </head>

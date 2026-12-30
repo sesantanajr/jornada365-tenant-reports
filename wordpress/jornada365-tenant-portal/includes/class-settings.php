@@ -19,7 +19,7 @@ final class Settings {
 	public const LOGO_SOURCE = '';
 
 	/** Settings revision for one-off migrations. */
-	public const REVISION = 12;
+	public const REVISION = 14;
 	private const GUID = '/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/';
 
 	/**
@@ -60,10 +60,16 @@ final class Settings {
 		'9b895d92-2cd3-44c7-9d02-a6ac2d5ea5c3' => 'Application Administrator',
 	];
 
-	/** Default Entra role templates allowed to use the portal (read-only reporting roles). */
+	/**
+	 * Default Entra role templates allowed to use the portal: roles that already read identity,
+	 * security or device data of the whole tenant. A role with a narrow function in the portal
+	 * (Organizational Branding Administrator, who may change the logo) is let in by whoever hosts it,
+	 * not by default: with application permissions, whoever enters reads every report.
+	 */
 	public const DEFAULT_ROLE_TEMPLATES = [
 		'62e90394-69f5-4237-9190-012177145e10' => 'Global Administrator',
 		'f2ef992c-3afb-46b9-b7cf-a126ee74c451' => 'Global Reader',
+		'e8611ab8-c189-46e8-94e1-60213ab1f814' => 'Privileged Role Administrator',
 		'194ae4cb-b126-40b2-bd5b-6091b380977d' => 'Security Administrator',
 		'5d6b6bb7-de71-4623-b4af-96380a352509' => 'Security Reader',
 		'3a2c62db-5318-420d-8d74-23affee5d9d5' => 'Intune Administrator',
@@ -72,6 +78,7 @@ final class Settings {
 		'b1be1c3e-b65d-4f19-8427-f6fa0d97feb9' => 'Conditional Access Administrator',
 		'fe930be7-5e62-47db-91af-98c3a49a38b1' => 'User Administrator',
 		'9b895d92-2cd3-44c7-9d02-a6ac2d5ea5c3' => 'Application Administrator',
+		'158c047a-c907-4556-b7ef-446551a6b5f7' => 'Cloud Application Administrator',
 		'29232cdf-9323-42fd-ade2-1d097af3e4de' => 'Exchange Administrator',
 		'31392ffb-586c-42d1-9346-e59415a2cc4e' => 'Exchange Recipient Administrator',
 	];
@@ -154,7 +161,9 @@ final class Settings {
 	/** Reports (or features) that stop working when an application permission is missing. */
 	public const PERMISSION_REPORTS = [
 		'DeviceManagementConfiguration.Read.All' => [ 'device_compliance' ],
-		'Directory.Read.All'                      => [ 'overview', 'identity', 'groups', 'licensing', 'guests', 'domains' ],
+		// devices: the inventory starts in Entra ID. Without the Intune permission below it still opens,
+		// with the Entra ID devices, and says that Intune was not read.
+		'Directory.Read.All'                      => [ 'overview', 'identity', 'groups', 'licensing', 'guests', 'domains', 'devices' ],
 		'AuditLog.Read.All'                       => [ 'inactive', 'mfa' ],
 		'Policy.Read.All'                         => [ 'ca', 'authpolicies' ],
 		'DeviceManagementManagedDevices.Read.All' => [ 'apps', 'app_devices', 'devicescore' ],
@@ -481,7 +490,8 @@ final class Settings {
 		$out['session_idle_minutes'] = max( 10, min( 480, absint( $input['session_idle_minutes'] ?? 60 ) ) );
 		$out['audit_days']           = max( 1, min( 365, absint( $input['audit_days'] ?? ( $current['audit_days'] ?? 30 ) ) ) );
 		$out['inactive_days']        = max( 1, min( 730, absint( $input['inactive_days'] ?? 90 ) ) );
-		$out['stale_device_days']    = max( 1, min( 730, absint( $input['stale_device_days'] ?? 90 ) ) );
+		// Below 21 days the activity date of Entra ID cannot tell a device in use from one left aside.
+		$out['stale_device_days']    = max( Reports\Devices::MIN_STALE_DAYS, min( 730, absint( $input['stale_device_days'] ?? 90 ) ) );
 		$out['brand_name']           = sanitize_text_field( $input['brand_name'] ?? $current['brand_name'] );
 		$out['support_email']        = sanitize_email( $input['support_email'] ?? '' );
 		$out['privacy_url']          = esc_url_raw( $input['privacy_url'] ?? '' );

@@ -210,13 +210,48 @@ test('every number that can be clicked opens as many rows as it says', async () 
   assert.ok(checked.length > 60, checked.length + ' numbers checked');
 });
 
+test('of a screen with many numbers the executive file takes the ones a decision needs', async () => {
+  const portal = boot({ fetch: server(payloads('complete')) });
+  const needed = {
+    identity: ['Desabilitados', 'Nunca logaram', 'Convidados', 'Ocupando licença', 'Administradores'],
+    mfa: ['Membros sem MFA', 'Admins membros sem MFA', 'Membros só com métodos fracos', 'Convidados sem MFA', 'Admins convidados sem MFA'],
+    privileged: ['Permanentes privilegiadas', 'Elegíveis (PIM)', 'Global Administrators', 'Admins sem MFA'],
+    devices: ['Dispositivos no inventário', 'Fora de suporte', 'Suporte terminando', 'Só Enterprise/Education', 'Windows 10', 'Não conformes', 'Sem criptografia'],
+    apps: ['Aplicativos únicos', 'Homologados', 'Não homologados', 'Indeterminado'],
+    appsec: ['Expiradas', 'Consentimentos de risco', 'Tenant-wide', 'Com permissão de alto impacto'],
+    groups: ['Grupos', 'Microsoft 365', 'Atribuíveis a função'],
+    posture: ['Caminhos de ataque abertos', 'Controles reprovados', 'Críticos', 'Contas bloqueadas por tentativas', 'Endereços com pulverização'],
+  };
+  const sections = [];
+  for (const view of Object.keys(needed)) {
+    const panel = await show(portal, view), report = panel.matches('.panel[data-report]') ? panel : panel.querySelector('.panel[data-report]');
+    sections.push({ ...portal.harvestPanel(report), title: view, short: view, bars: [], tables: [] });
+  }
+  globalThis.__blobs.length = 0;
+  await portal.buildWorkbook(sections, { title: 'Resumo', file: 'r.xlsx', scope: '', exec: true });
+  const files = unzip(Buffer.from(await globalThis.__blobs[0].arrayBuffer()));
+  const strings = [...files['xl/sharedStrings.xml'].toString().matchAll(/<si>(.*?)<\/si>/gs)].map((m) => [...m[1].matchAll(/<t[^>]*>([^<]*)<\/t>/g)].map((x) => x[1]).join(''));
+  const summary = [...files['xl/worksheets/sheet2.xml'].toString().matchAll(/ t="s"><v>(\d+)<\/v>/g)].map((m) => strings[+m[1]].replace(/&gt;/g, '>').replace(/&lt;/g, '<').replace(/&amp;/g, '&'));
+  const at = (view) => summary.indexOf(view), missing = [];
+  Object.entries(needed).forEach(([view, labels], i, all) => {
+    const from = at(view), to = i + 1 < all.length ? at(all[i + 1][0]) : summary.length;
+    assert.ok(from >= 0 && to > from, view + ' has its place in the summary');
+    const area = summary.slice(from, to);
+    for (const label of labels) if (!area.includes(label)) missing.push(view + ': ' + label);
+  });
+  assert.deepEqual(missing, []);
+});
+
 test('attack and defense is judged by the engine, in the language of the screen', async () => {
   const facts = JSON.parse(fs.readFileSync(path.join(payloads('complete'), 'posture.json'), 'utf8'));
   for (const [lang, critical, open] of [['pt-BR', 'Crítico', 'Caminho aberto'], ['en', 'Critical', 'Path open'], ['es', 'Crítico', 'Camino abierto']]) {
     const portal = boot({ lang, fetch: server(payloads('complete')) });
     const panel = await show(portal, 'posture');
     assert.equal(panel.querySelectorAll('.path').length, 8, 'every modeled path is drawn');
-    assert.equal(panel.querySelectorAll('.path.open').length, 3);
+    // Five since 3.0.1. In this tenant the policy that asks administrators for a phishing-resistant strength
+    // leaves a group of four out, the one that asks for a managed device covers Exchange only, and the risk
+    // policy applies only when both risks are present: none of them closes a path any more.
+    assert.equal(panel.querySelectorAll('.path.open').length, 5);
     assert.match(text(panel.querySelector('.rp-ring')), new RegExp('^\\d+ ?' + critical));
     assert.match(text(panel.querySelector('.path.open')), new RegExp(open));
     assert.equal(panel.querySelectorAll('.findings .finding').length, shownAfter(panel, 'fail'), 'one card for each failed control');
@@ -247,7 +282,7 @@ test('every collection says what it cost', async () => {
   const portal = boot({ fetch: server(payloads('complete')) });
   for (const view of ['identity', 'health']) {
     const box = (await show(portal, view)).querySelector('.telemetry');
-    assert.match(text(box.querySelector('summary')), /^Telemetria desta consulta ?\d+ chamadas ao Microsoft Graph em [\d,]+ m?s$/);
+    assert.match(text(box.querySelector('summary')), /^Telemetria desta consulta ?Chamadas ao Microsoft Graph: \d+, em [\d,]+ m?s$/);
     assert.equal(box.querySelectorAll('dl > div').length, 8);
   }
 });

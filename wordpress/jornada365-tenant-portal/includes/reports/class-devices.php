@@ -47,8 +47,15 @@ final class Devices extends Report_Base {
 		return $d;
 	}
 
+	/**
+	 * Entra ID writes the activity date of a device again only when it is more than 14 days old, give
+	 * or take 5: Microsoft says a date younger than 21 days does not show that a device stopped being
+	 * used. A shorter threshold would call devices in daily use obsolete.
+	 */
+	public const MIN_STALE_DAYS = 21;
+
 	public function normalize_params( array $params ): array {
-		return [ 'stale_days' => self::clamp_days( $params['stale_days'] ?? 0, (int) \J365TP\Settings::get( 'stale_device_days', 90 ) ) ];
+		return [ 'stale_days' => max( self::MIN_STALE_DAYS, self::clamp_days( $params['stale_days'] ?? 0, (int) \J365TP\Settings::get( 'stale_device_days', 90 ) ) ) ];
 	}
 
 	public function initial_state( array $params ): array {
@@ -73,7 +80,7 @@ final class Devices extends Report_Base {
 					$no_intune = 400 === $e->getCode() && (bool) preg_match( '/not applicable|not licensed|no license|licen[cs]/i', $e->getMessage() );
 					if ( ( in_array( $e->getCode(), [ 403, 404 ], true ) || $no_intune ) && 0 === count( $state['intune_devices'] ) ) {
 						$state['intune_error'] = $no_intune ? 'license' : ( 403 === $e->getCode() ? 'forbidden' : 'unavailable' );
-						$this->optional_error( $state, 'Intune indisponível', $e );
+						$this->optional_error( $state, 'Intune', $e );
 						$state['intune'] = false;
 						$done            = true;
 					} else {
@@ -155,14 +162,15 @@ final class Devices extends Report_Base {
 				'Workplace' => 'Registrado (Entra registered)',
 				default     => 'Desconhecido',
 			};
-			$last_entra = (string) ( $d['approximateLastSignInDateTime'] ?? '' );
+			// ts(): Microsoft writes "never" as 0001-01-01, which is not a date to show or to export.
+			$last_entra = self::ts( $d['approximateLastSignInDateTime'] ?? '' );
 			$key        = strtolower( (string) ( $d['deviceId'] ?? '' ) );
 			$m          = isset( $intune[ $key ] ) ? json_decode( $intune[ $key ], true ) : null;
 			unset( $intune[ $key ] ); // what is left at the end has no device in Entra ID
-			$last_sync   = $m ? (string) ( $m['lastSyncDateTime'] ?? '' ) : '';
+			$last_sync   = $m ? self::ts( $m['lastSyncDateTime'] ?? '' ) : '';
 			$days_entra  = self::days_since( $last_entra );
 			$days_sync   = self::days_since( $last_sync );
-			$stale       = ( null === $days_entra || $days_entra > $stale_days ) && ( null === $days_sync || $days_sync > $stale_days );
+			$stale       = self::stale( $days_entra, $days_sync, $stale_days );
 			if ( $stale && ! $intune_available ) {
 				$stale         = null; // A recent Intune sync cannot be ruled out without access to Intune.
 				$unknown_stale = true;
@@ -178,7 +186,7 @@ final class Devices extends Report_Base {
 				'enabled'          => $d['accountEnabled'] ?? null,
 				'lastSignInEntra'  => $last_entra,
 				'daysSinceEntra'   => $days_entra,
-				'registered'       => (string) ( $d['registrationDateTime'] ?? '' ),
+				'registered'       => self::ts( $d['registrationDateTime'] ?? '' ),
 				'compliantEntra'   => $d['isCompliant'] ?? null,
 				'managedEntra'     => $d['isManaged'] ?? null,
 				'ownership'        => (string) ( $d['deviceOwnership'] ?? ( $m['managedDeviceOwnerType'] ?? '' ) ),
@@ -195,7 +203,7 @@ final class Devices extends Report_Base {
 				'daysSinceSync'    => $days_sync,
 				'joinType'         => self::join_type( $trust, $m ),
 				'managementAgent'  => $m ? (string) ( $m['managementAgent'] ?? '' ) : '',
-				'enrolled'         => $m ? (string) ( $m['enrolledDateTime'] ?? '' ) : '',
+				'enrolled'         => $m ? self::ts( $m['enrolledDateTime'] ?? '' ) : '',
 				'enrollmentType'   => $m ? (string) ( $m['deviceEnrollmentType'] ?? '' ) : '',
 				'primaryUser'      => $m ? (string) ( $m['userPrincipalName'] ?? '' ) : '',
 				'serial'           => $m ? (string) ( $m['serialNumber'] ?? '' ) : '',
@@ -228,7 +236,7 @@ final class Devices extends Report_Base {
 		foreach ( $intune as $json ) {
 			$m = json_decode( $json, true );
 			$summary['intuneOrphans']++;
-			$last_sync = (string) ( $m['lastSyncDateTime'] ?? '' );
+			$last_sync = self::ts( $m['lastSyncDateTime'] ?? '' );
 			$days_sync = self::days_since( $last_sync );
 			$row       = [
 				'id'               => 'intune:' . $m['id'],
@@ -258,7 +266,7 @@ final class Devices extends Report_Base {
 				'daysSinceSync'    => $days_sync,
 				'joinType'         => self::join_type( '', $m ),
 				'managementAgent'  => (string) ( $m['managementAgent'] ?? '' ),
-				'enrolled'         => (string) ( $m['enrolledDateTime'] ?? '' ),
+				'enrolled'         => self::ts( $m['enrolledDateTime'] ?? '' ),
 				'enrollmentType'   => (string) ( $m['deviceEnrollmentType'] ?? '' ),
 				'primaryUser'      => (string) ( $m['userPrincipalName'] ?? '' ),
 				'serial'           => (string) ( $m['serialNumber'] ?? '' ),
@@ -266,7 +274,7 @@ final class Devices extends Report_Base {
 				'autopilot'        => null,
 				'category'         => (string) ( $m['deviceCategoryDisplayName'] ?? '' ),
 				'supervised'       => $m['isSupervised'] ?? null,
-				'stale'            => null === $days_sync || $days_sync > $stale_days,
+				'stale'            => self::stale( null, $days_sync, $stale_days ),
 			];
 			$row    = self::with_lifecycle( $row, '', (string) ( $m['operatingSystem'] ?? '' ), (string) ( $m['osVersion'] ?? '' ), '' );
 			$rows->add( $row );
@@ -299,7 +307,7 @@ final class Devices extends Report_Base {
 		$name = '' !== $entra_os ? $entra_os : $intune_os;
 		$row['os'] = $name;
 		$row['osVersion'] = '' !== $intune_ver ? $intune_ver : $entra_ver;
-		$lc                 = \J365TP\Os_Lifecycle::evaluate( $name, $row['osVersion'] );
+		$lc                 = \J365TP\Os_Lifecycle::evaluate( $name, $row['osVersion'], '', (string) $row['enrollmentType'] ?: ( $row['inIntune'] ? 'unknown' : '' ) );
 		$row['platform']    = $lc['platform'];
 		$row['osBuild']     = $lc['reportedBuild'] ?? '';
 		$row['osRelease']   = $lc['release'];
@@ -307,6 +315,18 @@ final class Devices extends Report_Base {
 		$row['supportEnd']  = $lc['supportEnd'];
 		$row['supportNote'] = $lc['note'];
 		return $row;
+	}
+
+	/**
+	 * Obsolete: every activity date there is on record is older than the limit. With no date at all the
+	 * answer is not known (null). Microsoft warns that devices in use can have a blank date, and one
+	 * registered in Autopilot waits for its first use exactly like that.
+	 */
+	private static function stale( ?int $days_entra, ?int $days_sync, int $limit ): ?bool {
+		if ( null === $days_entra && null === $days_sync ) {
+			return null;
+		}
+		return ( null === $days_entra || $days_entra > $limit ) && ( null === $days_sync || $days_sync > $limit );
 	}
 
 	private static function enrollment_order( array $device ): array {

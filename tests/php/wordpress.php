@@ -27,10 +27,10 @@ define( 'LOGGED_IN_KEY', 'test-logged-in-key' );
 $plugin = getenv( 'J365TP_TEST_PLUGIN' ) ?: dirname( __DIR__, 2 ) . '/wordpress/jornada365-tenant-portal';
 define( 'J365TP_FILE', $plugin . '/jornada365-tenant-portal.php' );
 define( 'J365TP_DIR', $plugin . '/' );
-define( 'J365TP_URL', 'https://portal.example/wp-content/plugins/jornada365-tenant-portal/' );
+defined( 'J365TP_URL' ) || define( 'J365TP_URL', 'https://portal.example/wp-content/plugins/jornada365-tenant-portal/' ); // a test may serve the files from elsewhere
 define( 'J365TP_VERSION', preg_match( "/J365TP_VERSION', '([^']+)'/", (string) file_get_contents( J365TP_FILE ), $m ) ? $m[1] : '0' );
 define( 'J365TP_ASSET_VERSION', J365TP_VERSION );
-define( 'J365TP_DB_VERSION', '3' );
+define( 'J365TP_DB_VERSION', preg_match( "/J365TP_DB_VERSION', '([^']+)'/", (string) file_get_contents( J365TP_FILE ), $m ) ? $m[1] : '0' );
 
 spl_autoload_register( static function ( string $class ): void {
 	if ( 0 !== strpos( $class, 'J365TP\\' ) ) {
@@ -47,6 +47,7 @@ spl_autoload_register( static function ( string $class ): void {
 /* ------------------------------------------------------------ hooks */
 $GLOBALS['hooks'] = [];
 function add_filter( $tag, $fn, $priority = 10, $args = 1 ) { $GLOBALS['hooks'][ $tag ][ $priority ][] = [ $fn, $args ]; return true; }
+function add_shortcode( $tag, $fn ) { $GLOBALS['shortcodes'][ $tag ] = $fn; }
 function add_action( $tag, $fn, $priority = 10, $args = 1 ) { return add_filter( $tag, $fn, $priority, $args ); }
 function has_filter( $tag ) { return ! empty( $GLOBALS['hooks'][ $tag ] ); }
 function has_action( $tag ) { return has_filter( $tag ); }
@@ -133,13 +134,14 @@ function is_ssl() { return true; }
 function status_header( $code ) {}
 function nocache_headers() {}
 function is_user_logged_in() { return false; }
-function current_user_can( $cap ) { return false; }
+function current_user_can( $cap ) { return $GLOBALS['administrator'] ?? false; }
 function get_current_user_id() { return 0; }
 function home_url( $p = '' ) { return 'https://portal.example' . ( '' === $p ? '' : '/' . ltrim( $p, '/' ) ); }
 function rest_url( $p = '' ) { return home_url( 'wp-json/' . $p ); }
 function admin_url( $p = '' ) { return home_url( 'wp-admin/' . $p ); }
 function get_permalink( $id = 0 ) { return $id ? home_url( 'portal/' ) : false; }
 function get_post_status( $id = 0 ) { return $id ? 'publish' : false; }
+function get_locale() { return $GLOBALS['locale'] ?? 'pt_BR'; }
 function plugin_basename( $f ) { return basename( dirname( $f ) ) . '/' . basename( $f ); }
 function wp_salt( $x = 'auth' ) { return 'test-salt-' . $x; }
 function add_query_arg( ...$a ) {
@@ -179,11 +181,16 @@ class WP_REST_Response {
 	public function get_data() { return $this->data; }
 	public function get_status() { return $this->status; }
 }
-class WP_REST_Request {
-	public function __construct( private array $params = [], private array $headers = [] ) {}
+class WP_REST_Request implements ArrayAccess {
+	public function __construct( private array $params = [], private array $headers = [], private string $method = 'GET' ) {}
 	public function get_param( $k ) { return $this->params[ $k ] ?? null; }
 	public function get_json_params() { return $this->params; }
 	public function get_header( $k ) { return $this->headers[ $k ] ?? null; }
+	public function get_method() { return $this->method; }
+	public function offsetExists( mixed $k ): bool { return isset( $this->params[ $k ] ); }
+	public function offsetGet( mixed $k ): mixed { return $this->params[ $k ] ?? null; }
+	public function offsetSet( mixed $k, mixed $v ): void { $this->params[ $k ] = $v; }
+	public function offsetUnset( mixed $k ): void { unset( $this->params[ $k ] ); }
 }
 $GLOBALS['http'] = static function ( string $method, string $url ) { throw new RuntimeException( "unexpected HTTP call: $method $url" ); };
 function wp_remote_request( $url, $args = [] ) { return ( $GLOBALS['http'] )( $args['method'] ?? 'GET', rawurldecode( $url ), $args ); }

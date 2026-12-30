@@ -305,9 +305,13 @@ final class Bootstrap {
 		try {
 			$result = self::{'step_' . $id}( $s );
 		} catch ( \Throwable $e ) {
-			Audit::log( 'bootstrap_error', (string) $s['tid'], (string) $s['upn'], [ 'step' => $id, 'error' => $e->getMessage() ] );
+			// A step explains its own failures (RuntimeException). Anything else is a fault of the portal:
+			// its text is for nobody, and what is kept is where it happened.
+			$said = $e instanceof \RuntimeException ? $e->getMessage() : 'Não foi possível concluir este passo. Tente novamente.';
+			$kept = $e instanceof \RuntimeException ? mb_substr( $said, 0, 300 ) : implode( ' ', Telemetry::trace( $e ) );
+			Audit::log( 'bootstrap_error', (string) $s['tid'], (string) $s['upn'], [ 'step' => $id, 'error' => $kept ] );
 			self::save( $s );
-			return self::fail( $e->getMessage(), 502, [ 'step' => $id, 'index' => $index, 'retryable' => true ] );
+			return self::fail( $said, 502, [ 'step' => $id, 'index' => $index, 'retryable' => true ] );
 		}
 
 		$retry = (int) ( $result['retry'] ?? 0 );
@@ -462,16 +466,11 @@ final class Bootstrap {
 			$app    = [ 'id' => (string) $r['body']['id'], 'appId' => (string) $r['body']['appId'], 'passwordCredentials' => [] ];
 			$detail = 'Aplicativo criado';
 		}
-		$removed = 0;
-		foreach ( (array) ( $app['passwordCredentials'] ?? [] ) as $pc ) {
-			if ( str_starts_with( (string) ( $pc['displayName'] ?? '' ), 'wordpress-' ) ) {
-				$rr = self::graph( $s, 'POST', '/v1.0/applications/' . rawurlencode( $app['id'] ) . '/removePassword', [ 'keyId' => $pc['keyId'] ] );
-				$removed += in_array( $rr['status'], [ 200, 204 ], true ) ? 1 : 0;
-			}
-		}
+		// The portal signs in with its certificate alone: no secret or federated credential from before stays.
+		$removed    = Onboarding::drop_credentials( $app, static fn( string $method, string $path, ?array $body ) => self::graph( $s, $method, $path, $body ), self::graph_error( ... ) );
 		$s['app']   = [ 'id' => $app['id'], 'appId' => $app['appId'] ];
 		$s['thumb'] = (string) $cert['thumb_hex'];
-		return [ 'detail' => $detail . ' · ' . $app['appId'] . ( $removed ? sprintf( ' · %d client secret(s) antigo(s) removido(s)', $removed ) : '' ) ];
+		return [ 'detail' => $detail . ' · ' . $app['appId'] . ( $removed ? sprintf( ' · %d credencial(is) antiga(s) removida(s)', $removed ) : '' ) ];
 	}
 
 	private static function find_app( array $s ): ?array {
@@ -681,13 +680,14 @@ final class Bootstrap {
 		];
 	}
 
+	/** "Prefix: detail" — the browser translates the prefix and the detail separately. */
 	private static function graph_error( array $r, string $prefix ): string {
 		$code = (string) ( $r['body']['error']['code'] ?? '' );
 		$msg  = (string) ( $r['body']['error']['message'] ?? '' );
 		if ( 403 === $r['status'] || 'Authorization_RequestDenied' === $code ) {
 			return $prefix . ': permissão insuficiente. Entre com um Global Administrator (ou Privileged Role Administrator + Cloud Application Administrator) do tenant da Jornada 365.';
 		}
-		return $prefix . sprintf( ' (HTTP %d%s)', $r['status'], '' !== $msg ? ': ' . $msg : '' );
+		return $prefix . ': HTTP ' . (int) $r['status'] . ( '' !== $msg ? ' — ' . mb_substr( $msg, 0, 300 ) : '' );
 	}
 
 	public static function humanize( string $error, string $desc ): string {

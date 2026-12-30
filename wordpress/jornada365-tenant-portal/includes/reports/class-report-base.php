@@ -4,6 +4,8 @@ namespace J365TP\Reports;
 use J365TP\Graph_Client;
 use J365TP\Graph_Exception;
 use J365TP\Graph_Throttled;
+use J365TP\Jobs;
+use J365TP\License_Pricing;
 use J365TP\Row_Store;
 use J365TP\Sku_Catalog;
 
@@ -21,6 +23,8 @@ abstract class Report_Base {
 
 	protected Graph_Client $graph;
 	protected string $tenant_id;
+	/** Seconds the slowest page of this step took (see page_room). */
+	private float $slowest_page = 0.0;
 
 	public function __construct( string $tenant_id ) {
 		$this->tenant_id = strtolower( $tenant_id );
@@ -65,9 +69,19 @@ abstract class Report_Base {
 
 	/* ---------------- helpers ---------------- */
 
-	protected function out_of_time( float $deadline ): bool {
+	protected function out_of_time( float $deadline, float $needed = 1.0 ): bool {
 		// Leave room for the next HTTP call and for the caller to persist its state.
-		return microtime( true ) + 1 >= $deadline;
+		return microtime( true ) + max( 1.0, $needed ) >= $deadline;
+	}
+
+	/**
+	 * Seconds that must be left in the step before another page is asked for: one and a half times the
+	 * slowest page of this step, or of the step before while this one has read none. A page started
+	 * with less is cut by the end of the step and comes back as a failed connection. Never more than
+	 * half a step, so that a slow page cannot stop the reading for good.
+	 */
+	private function page_room( array $state ): float {
+		return min( Jobs::STEP_BUDGET / 2, 1.5 * (float) ( $state['_page_seconds'] ?? 0 ) );
 	}
 
 	/**
@@ -85,7 +99,8 @@ abstract class Report_Base {
 		$next             = $state[ $next_key ] ?? $url;
 		$pages            = 0;
 
-		while ( $next && ! $this->out_of_time( $deadline ) ) {
+		while ( $next && ! $this->out_of_time( $deadline, $this->page_room( $state ) ) ) {
+			$asked = microtime( true );
 			try {
 				$data = $this->graph->get( $next, $headers );
 				if ( ! isset( $data['value'] ) || ! is_array( $data['value'] ) || ! array_is_list( $data['value'] ) ) {
@@ -112,6 +127,8 @@ abstract class Report_Base {
 				throw new Graph_Exception( 'O Microsoft Graph repetiu a página atual do relatório.', 502, 'paging_loop' );
 			}
 			$state['_pages_read'] = 1 + (int) ( $state['_pages_read'] ?? 0 );
+			$this->slowest_page     = max( $this->slowest_page, microtime( true ) - $asked );
+			$state['_page_seconds'] = round( $this->slowest_page, 3 );
 			$next = is_string( $cursor ) && '' !== $cursor ? $cursor : null;
 			if ( $max_pages > 0 && ++$pages >= $max_pages ) {
 				break;
@@ -139,12 +156,17 @@ abstract class Report_Base {
 				return false;
 			}
 		} catch ( Graph_Exception $e ) {
-			$this->optional_error( $state, 'Datas das assinaturas', $e );
+			$this->optional_error( $state, 'Tipo e datas das assinaturas', $e );
+			// Half a list would turn a purchase into a trial or a trial into a purchase: none of it is used,
+			// and the products say that their type could not be read (Sku_Catalog::describe()).
+			$state['subscriptions']        = [];
+			$state['subscriptions_unread'] = true;
 		}
-		$trials        = Sku_Catalog::trials( $state['subscriptions'] );
+		$trials        = empty( $state['subscriptions_unread'] ) ? Sku_Catalog::trials( $state['subscriptions'] ) : null;
+		$classes       = License_Pricing::classes( $this->tenant_id );
 		$state['skus'] = [];
 		foreach ( $state['sku_pages'] as $page ) {
-			$sku = Sku_Catalog::describe( $page, $trials );
+			$sku = Sku_Catalog::describe( $page, $trials, $classes );
 			if ( $plans ) {
 				$sku['plans'] = array_values( array_filter( array_map(
 					static fn( $p ) => Sku_Catalog::plan( (string) ( $p['servicePlanId'] ?? '' ), (string) ( $p['servicePlanName'] ?? '' ) ),
@@ -153,16 +175,27 @@ abstract class Report_Base {
 			}
 			$state['skus'][ $sku['skuId'] ] = $sku;
 		}
+		if ( $plans ) {
+			$state['suites'] = Sku_Catalog::suites( $state['sku_pages'] );
+		}
 		unset( $state['sku_pages'], $state['sku_pages_next'], $state['sku_pages_done'], $state['subscriptions_next'], $state['subscriptions_done'] );
 		return true;
 	}
 
+	/** Times one request of a batch is asked for when its failure may pass, before the failure is kept. */
+	private const BATCH_TRIES = 3;
+
 	/**
 	 * Save successful GET sub-responses, then retry only temporary failures on a later step.
 	 * The caller must keep its batch window fixed until the helper returns all responses.
+	 *
+	 * A request that Microsoft asks to repeat later (429) waits for as long as it says. One that keeps
+	 * failing (408, 5xx, no answer) is asked for BATCH_TRIES times; then the failure is its answer, so
+	 * the report ends without that source instead of stopping for all the others.
 	 */
 	protected function fetch_batch( array &$state, string $bucket, array $requests ): ?array {
 		$completed = $state[ $bucket ] ?? [];
+		$tries     = (array) ( $state[ $bucket . '_tries' ] ?? [] );
 		$pending   = array_values( array_filter( $requests, static fn( $request ) => ! isset( $completed[ (string) $request['id'] ] ) ) );
 		try {
 			$responses = $this->graph->batch( $pending, false );
@@ -171,32 +204,44 @@ abstract class Report_Base {
 			return null;
 		}
 
-		$retry  = 0;
-		$reason = 'network';
+		$retry   = 0;
+		$reason  = 'network';
+		$failing = [];
 		foreach ( $pending as $request ) {
 			$id       = (string) $request['id'];
 			$response = $responses[ $id ] ?? null;
-			if ( null === $response ) {
-				$retry = max( 2, $retry );
-				continue;
-			}
-			if ( isset( $response['retryAfter'] ) ) {
+			if ( isset( $response['retryAfter'] ) && 'throttled' === ( $response['retryReason'] ?? 'throttled' ) ) {
 				$retry  = max( $retry, (int) $response['retryAfter'] );
-				if ( 'throttled' === ( $response['retryReason'] ?? 'throttled' ) ) {
-					$reason = 'throttled';
-				}
+				$reason = 'throttled';
+			} elseif ( null === $response || isset( $response['retryAfter'] ) ) {
+				$tries[ $id ]   = 1 + (int) ( $tries[ $id ] ?? 0 );
+				$failing[ $id ] = $response;
+			} else {
+				$completed[ $id ] = $response;
+			}
+		}
+		// Jobs gives the whole report up at the fourth wait in a row for a failure, and waits of other
+		// kinds before this one count there. Then there is no try left: the failures are kept now.
+		$last = 'network' === $reason && (int) ( $state['_read_retries'] ?? 0 ) >= self::BATCH_TRIES;
+		foreach ( $failing as $id => $response ) {
+			if ( $tries[ $id ] < self::BATCH_TRIES && ! $last ) {
+				$retry = max( $retry, (int) ( $response['retryAfter'] ?? 2 ) );
 				continue;
 			}
+			// batch_answer() and the callers read this as a source that could not be read.
+			$response ??= [ 'status' => 0, 'body' => [ 'error' => [ 'code' => 'network', 'message' => '' ] ] ];
+			unset( $response['retryAfter'], $response['retryReason'] );
 			$completed[ $id ] = $response;
 		}
 
 		if ( $retry > 0 ) {
-			$state[ $bucket ] = $completed;
+			$state[ $bucket ]            = $completed;
+			$state[ $bucket . '_tries' ] = $tries;
 			$this->pause_read( $state, $retry, $reason );
 			return null;
 		}
 
-		unset( $state[ $bucket ] );
+		unset( $state[ $bucket ], $state[ $bucket . '_tries' ] );
 		return $completed;
 	}
 
@@ -208,6 +253,20 @@ abstract class Report_Base {
 	protected function warn( array &$state, string $message ): void {
 		$state['_warnings']   = $state['_warnings'] ?? [];
 		$state['_warnings'][] = $message;
+	}
+
+	/**
+	 * Why a read failed: 'license' when the answer names the plan the tenant lacks, 'access' for
+	 * any other 403 (a role of the signed-in account, or a permission), 'unavailable' for the rest.
+	 * A notice chooses its words by it, so a missing role is not told as a missing license.
+	 */
+	protected static function refusal( Graph_Exception $error ): string {
+		// PIM answers 400 in words of its own when the tenant has no license for it (AadPremiumLicenseRequired,
+		// "The tenant needs to have Microsoft Entra ID P2 or Microsoft Entra ID Governance license").
+		if ( $error->is_license_gate() || false !== stripos( $error->graph_code() . ' ' . $error->getMessage(), 'license' ) ) {
+			return 'license';
+		}
+		return $error->is_forbidden() ? 'access' : 'unavailable';
 	}
 
 	/** Optional data may be unavailable, but an expired credential must reach the renewal flow. */

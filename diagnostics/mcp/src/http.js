@@ -1,6 +1,7 @@
 import { VERSION } from './config.js';
 
 const LIMIT = 8 * 1024 * 1024;
+const TOO_LARGE = 'J365_TOO_LARGE';
 
 /** One request. Redirects are never followed: a password must not travel to an address nobody configured. */
 export async function request(url, { method = 'GET', headers = {}, timeout = 30000 } = {}) {
@@ -21,7 +22,7 @@ async function read(response) {
   let size = 0;
   for await (const chunk of response.body) {
     size += chunk.length;
-    if (size > LIMIT) throw new Error('A resposta do site passou de 8 MB. Peça um período menor.');
+    if (size > LIMIT) throw Object.assign(new Error('response over the size limit'), { code: TOO_LARGE });
     chunks.push(chunk);
   }
   return Buffer.concat(chunks).toString('utf8');
@@ -35,7 +36,8 @@ const REPLACED = 'O certificado HTTPS não é de uma autoridade que o Node.js re
 
 /** Network failure in words. */
 export function networkProblem(error) {
-  const code = error?.cause?.code ?? error?.code ?? error?.name ?? '';
+  // The first one that is a name: the code of a DOMException, as the one of a timeout, is a number.
+  const code = [error?.cause?.code, error?.code, error?.name].find((c) => typeof c === 'string' && c) ?? '';
   const known = {
     ENOTFOUND: 'O endereço do site não existe no DNS. Confira J365_SITE_URL.',
     EAI_AGAIN: 'O DNS deste computador não respondeu. Confira a internet.',
@@ -49,6 +51,7 @@ export function networkProblem(error) {
     UNABLE_TO_GET_ISSUER_CERT_LOCALLY: REPLACED,
     UNABLE_TO_VERIFY_LEAF_SIGNATURE: 'O site não envia a cadeia completa do certificado HTTPS.',
     ERR_TLS_CERT_ALTNAME_INVALID: 'O certificado HTTPS é de outro endereço.',
+    [TOO_LARGE]: 'A resposta do site passou de 8 MB. Peça um período menor.',
   };
   if (known[code]) return known[code];
   return code ? `Não foi possível falar com o site (${code}).` : (error?.message || 'Não foi possível falar com o site.');

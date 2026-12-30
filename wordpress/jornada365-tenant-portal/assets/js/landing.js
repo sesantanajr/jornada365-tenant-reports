@@ -3,7 +3,7 @@
   'use strict';
   const J = window.J365;
   if (!J) return;
-  const { CFG, t, h, raw, svg, logo, cloudSvg, MS_LOGO, wpApi, copyText, toast, dialog, themeToggle, langSwitch } = J;
+  const { CFG, t, h, raw, svg, num, logo, cloudSvg, MS_LOGO, wpApi, copyText, dialog, focusInto, whenReady, pageTitle, notice, themeToggle, langSwitch } = J;
   const APP = CFG.appName || 'Tenant Jornada365';
   const ASSETS = CFG.assetsUrl || '';
   const CREATOR = CFG.creator || { name: "Sérgio Sant'Ana Júnior", url: 'https://www.linkedin.com/in/sergiosantanacloud/', photo: '' };
@@ -32,29 +32,36 @@
   const fi = (name, cls = 'fi') => h('img', { class: cls, src: `${ASSETS}icons/${name}.svg`, alt: '', width: 48, height: 48, decoding: 'async', loading: 'lazy', draggable: 'false' });
 
   /* ------------------------------------------------------------ content */
+  /** The catalogue. `module`: shown while the operator keeps that module of the portal on. `id`: where two reports share an icon. */
   const REPORTS = [
     { icon: 'people_team', title: 'Usuários & identidade', text: 'Membros, convidados, desabilitados, origem AD ou cloud-only, licenças e admins.', tag: 'Entra ID' },
     { icon: 'person_key', title: 'MFA', text: 'Sem MFA, admins desprotegidos, métodos fracos e resistentes a phishing.', tag: 'Autenticação' },
     { icon: 'clock', title: 'Contas inativas', text: 'Sem login há X dias, nunca logaram e licenças paradas.', tag: 'Higiene' },
     { icon: 'phone_laptop', title: 'Dispositivos', text: 'Híbridos, cloud-only, obsoletos, órfãos do Intune e conformidade.', tag: 'Intune' },
     { icon: 'apps', title: 'Aplicativos & versões', text: 'Inventário por versão, apps não homologados e onde estão.', tag: 'Intune' },
+    { icon: 'document_lock', title: 'Ataque e defesa', text: 'O que um invasor exploraria primeiro e o que a defesa precisa fechar, com técnicas do MITRE ATT&CK e consultas KQL.', tag: 'Blue e red team' },
+    { icon: 'dismiss_circle', module: 'defender', title: 'Incidentes e alertas', text: 'A fila do Microsoft Defender XDR: o que está aberto, a gravidade, o produto de origem e as técnicas de ataque.', tag: 'Defender XDR' },
     { icon: 'shield_checkmark', title: 'Acesso Condicional', text: 'Políticas com nomes resolvidos, exclusões e lacunas Zero Trust.', tag: 'Zero Trust' },
     { icon: 'people_list', title: 'Grupos', text: 'Sincronizados do AD, cloud-only, aninhados, vazios e sem dono.', tag: 'Diretório' },
-    { icon: 'lock_shield', title: 'Acessos privilegiados', text: 'Atribuições permanentes vs. elegíveis (PIM) e admins sem MFA.', tag: 'PIM' },
-    { icon: 'warning', title: 'Risco', text: 'Usuários e detecções de risco do Identity Protection.', tag: 'P1 / P2' },
-    { icon: 'certificate', title: 'Apps & consentimentos', text: 'Segredos e certificados expirando e consentimentos arriscados.', tag: 'Apps' },
-    { icon: 'gauge', title: 'Secure Score', text: 'Pontuação, tendência e recomendações com maior ganho.', tag: 'Defender' },
+    { icon: 'lock_shield', module: 'privileged', title: 'Acessos privilegiados', text: 'Atribuições permanentes vs. elegíveis (PIM) e admins sem MFA.', tag: 'PIM' },
+    { icon: 'warning', module: 'privileged', title: 'Risco', text: 'Usuários e detecções de risco do Identity Protection.', tag: 'P1 / P2' },
+    { icon: 'certificate', module: 'appsec', title: 'Apps & consentimentos', text: 'Segredos e certificados expirando e consentimentos arriscados.', tag: 'Apps' },
+    { icon: 'gauge', module: 'securescore', title: 'Secure Score', text: 'Pontuação, tendência e recomendações com maior ganho.', tag: 'Defender' },
+    { icon: 'contact_card', module: 'identityscore', title: 'Identity Score', text: 'A medição de cada mês, em 4, 12 ou 24 meses, e as recomendações do Microsoft Entra.', tag: 'Entra ID' },
+    { icon: 'gauge', id: 'devicescore', title: 'Score dos dispositivos', text: 'A experiência dos dispositivos Windows segundo o Endpoint Analytics, comparada com as referências.', tag: 'Intune' },
     { icon: 'coin_multiple', title: 'Licenças & custo', text: 'Licenças ociosas em contas desabilitadas, inativas e convidados.', tag: 'Custo' },
-    { icon: 'data_trending', title: 'Uso do Microsoft 365', text: 'Adoção de Teams, Exchange, SharePoint e OneDrive.', tag: 'Adoção' },
-    { icon: 'mail', title: 'Caixas de correio', text: 'Caixas lotadas ou perto do limite, cotas, arquivo morto e elegibilidade à expansão automática.', tag: 'Exchange Online' },
-    { icon: 'cloud', title: 'OneDrive & SharePoint', text: 'Contas e sites no limite, Top 10 a 50 por consumo e sites sem atividade.', tag: 'Armazenamento' },
-    { icon: 'arrow_sync', title: 'Ações em dispositivos', text: 'Sincronizar, reiniciar e acionar o Microsoft Defender (verificação e atualização) por plataforma, em 1 ou em vários dispositivos.', tag: 'Solução' },
-    { icon: 'mail_clock', title: 'Arquivamento em um clique', text: 'Ativar ou desativar o arquivo morto, expansão automática e sincronização imediata da caixa — ou o script PowerShell equivalente.', tag: 'Solução' },
+    { icon: 'data_trending', module: 'usage', title: 'Uso do Microsoft 365', text: 'Adoção de Teams, Exchange, SharePoint e OneDrive.', tag: 'Adoção' },
+    { icon: 'mail', module: 'usage', title: 'Caixas de correio', text: 'Caixas lotadas ou perto do limite, cotas, arquivo morto e elegibilidade à expansão automática.', tag: 'Exchange Online' },
+    { icon: 'cloud', module: 'usage', title: 'OneDrive & SharePoint', text: 'Contas e sites no limite, Top 10 a 50 por consumo e sites sem atividade.', tag: 'Armazenamento' },
+    { icon: 'cloud_dismiss', module: 'services', title: 'Saúde dos serviços', text: 'O estado dos serviços da Microsoft e das peças do tenant que falham em silêncio, como certificados e sincronização.', tag: 'Operação' },
+    { icon: 'arrow_sync', module: 'actions', title: 'Ações em dispositivos', text: 'Sincronizar, reiniciar e acionar o Microsoft Defender (verificação e atualização) por plataforma, em 1 ou em vários dispositivos.', tag: 'Solução' },
+    { icon: 'mail_clock', module: 'actions', title: 'Arquivamento em um clique', text: 'Ativar ou desativar o arquivo morto, expansão automática e sincronização imediata da caixa — ou o script PowerShell equivalente.', tag: 'Solução' },
     { icon: 'data_pie', title: 'Excel executivo', text: 'Pasta de trabalho com resumo para a diretoria, gráficos nativos e planilhas com filtros de cada área.', tag: 'Relatório' },
     { icon: 'guest', title: 'Convidados', text: 'Colaboração externa por domínio, convites pendentes e obsoletos.', tag: 'B2B' },
     { icon: 'lock_closed', title: 'Políticas de autenticação', text: 'Security Defaults, legacy auth, SSPR e métodos habilitados.', tag: 'Tenant' },
     { icon: 'globe_shield', title: 'Domínios', text: 'Domínios verificados, federados e padrão.', tag: 'Tenant' },
-  ];
+  ].filter((r) => !r.module || !Array.isArray(CFG.modules) || CFG.modules.includes(r.module));
+  const reportId = (r) => 'report-' + (r.id || r.icon);
   const SOURCE = 'https://github.com/sesantanajr/jornada365-tenant-reports';
   const BRAND = CFG.brand || APP;
   let entryFocus;
@@ -92,7 +99,7 @@
   }
 
   function brandMark(cls) {
-    return CFG.logo?.light || BRAND === APP ? logo(cls) : h('b', { class: 'entry-brand-name' }, raw(BRAND));
+    return logo(cls);
   }
 
   function hero(message) {
@@ -112,12 +119,12 @@
         h('p', { class: 'entry-brand' }, raw(BRAND)),
         h('h1', { id: 'public-title' }, raw(t('Relatórios do Microsoft 365').replace('Microsoft 365', 'Microsoft\u00a0365'))),
         h('p', { class: 'lead' }, 'Revise quem tem acesso, quais licenças estão em uso e como os dispositivos da sua organização são gerenciados.'),
-        message ? h('div', { class: 'entry-message note warn', role: 'alert' }, message) : null),
+        message ? h('div', { class: 'entry-message note warn', role: 'alert' }, raw(message)) : null),
       entry, h('div', { class: 'entry-links' }, h('a', { href: '#relatorios' }, 'Explorar relatórios', ic('down')),
         h('a', { href: SOURCE, target: '_blank', rel: 'noopener' }, 'Código aberto no GitHub', ic('ext'))),
       h('nav', { class: 'entry-topics', 'aria-label': 'Destaques do catálogo' },
-        ...[['people_team', 'Identidades', 'people_team'], ['data_trending', 'Uso e adoção', 'data_trending'], ['phone_laptop', 'Dispositivos', 'phone_laptop']].map(([graphic, label, id]) =>
-          h('a', { href: '#report-' + id }, fi(graphic), h('span', null, label), ic('arrow')))));
+        ...[['people_team', 'Identidades'], ['data_trending', 'Uso e adoção'], ['phone_laptop', 'Dispositivos']].filter(([graphic]) => REPORTS.some((r) => r.icon === graphic)).map(([graphic, label]) =>
+          h('a', { href: '#report-' + graphic }, fi(graphic), h('span', null, label), ic('arrow')))));
   }
 
   function steps() {
@@ -134,11 +141,11 @@
       h('div', { class: 'mc-btns' }, h('span', null, 'Cancelar'), h('span', { class: 'on' }, 'Aceitar')));
     const report = h('div', { class: 'mock-report', 'aria-hidden': 'true' },
       h('div', { class: 'mr-kpis' },
-        h('div', null, h('b', null, raw('1.284')), h('span', null, 'Usuários')),
+        h('div', null, h('b', null, raw(num(1284))), h('span', null, 'Usuários')),
         h('div', { class: 'bad' }, h('b', null, raw('38')), h('span', null, 'Sem MFA')),
         h('div', { class: 'warn' }, h('b', null, raw('41')), h('span', null, 'Obsoletos'))),
       h('div', { class: 'mr-bars' }, ...[42, 58, 50, 72, 64, 80, 70, 88, 76, 94].map((v, i) => h('i', { style: `--v:${v}%;--i:${i}` }))));
-    const card = (n, icn, title, text, extra, d) => h('article', { class: 'step spot', style: `--d:${d}` },
+    const card = (n, icn, title, text, extra, d) => h('article', { class: 'step', style: `--d:${d}` },
       h('div', { class: 'step-top' }, h('span', { class: 'step-ic' }, fi(icn)), h('span', { class: 'step-n' }, raw(String(n).padStart(2, '0')))),
       h('h3', null, title), h('p', null, text), extra);
     return h('section', { class: 'lx-section', id: 'como-funciona' },
@@ -154,7 +161,7 @@
   }
 
   function bento() {
-    const tiles = REPORTS.map((r, i) => h('article', { class: 'tile spot', id: 'report-' + r.icon, tabindex: '-1', style: `--d:${(i % 8) + 1}`, title: t(r.tag) },
+    const tiles = REPORTS.map((r, i) => h('article', { class: 'tile', id: reportId(r), tabindex: '-1', style: `--d:${(i % 8) + 1}`, title: t(r.tag) },
       h('span', { class: 'tile-ic' }, fi(r.icon)),
       h('div', { class: 'tile-txt' }, h('h3', null, r.title), h('p', null, r.text))));
     return h('section', { class: 'lx-section', id: 'relatorios' },
@@ -182,7 +189,7 @@
     return h('section', { class: 'lx-trust', id: 'seguranca' },
       h('div', { class: 'trust-in' },
         h('div', { class: 'sec-head left' }, h('span', { class: 'kicker' }, 'Zero Trust'), h('h2', null, 'Segurança por padrão'), h('p', null, 'Confira os dados que o portal processa e as permissões dos módulos habilitados.')),
-        h('div', { class: 'facts' }, ...facts.map(([i, title, text], n) => h('div', { class: 'fact spot', style: `--d:${n + 1}` }, h('span', { class: 'fact-ic' }, fi(i)), h('div', null, h('h3', null, title), h('p', null, text))))),
+        h('div', { class: 'facts' }, ...facts.map(([i, title, text], n) => h('div', { class: 'fact', style: `--d:${n + 1}` }, h('span', { class: 'fact-ic' }, fi(i)), h('div', null, h('h3', null, title), h('p', null, text))))),
         h('details', { class: 'perm-box' }, h('summary', null, ic('lock'), h('span', null, 'Ver permissões dos módulos e fluxo de dados')), h('div', { class: 'perm-body' }, permissionsPanel(),
           h('ol', { class: 'flow' },
             PER ? h('li', null, 'Você informa o e-mail e entra na Microsoft com o aplicativo do seu próprio tenant.') : h('li', null, 'Você entra com a conta corporativa (openid, profile, email).'),
@@ -203,7 +210,7 @@
     const out = h('code', { class: 'link-out' }, raw(consentLinkFor('')));
     input.addEventListener('input', () => { out.textContent = consentLinkFor(input.value); });
     const btn = h('button', { class: 'btn-solid', type: 'button', onclick: () => copyText(consentLinkFor(input.value), btn) }, ic('copy'), 'Copiar link');
-    return h('div', { class: 'admin-card spot' },
+    return h('div', { class: 'admin-card' },
       PER ? h('div', { class: 'admin-copy' }, h('span', { class: 'kicker' }, 'Não é administrador?'), h('h2', null, 'Envie o link de conexão para o seu admin'),
         h('p', null, 'Um administrador (Global, Cloud Application ou Application Administrator) abre o link e conecta o tenant em 1 minuto. Depois disso, você entra normalmente.'))
         : h('div', { class: 'admin-copy' }, h('span', { class: 'kicker' }, 'Não é administrador?'), h('h2', null, 'Envie o link de aprovação para o seu admin'),
@@ -233,7 +240,7 @@
   }
 
   function creatorCard() {
-    return h('aside', { class: 'creator-card spot' },
+    return h('aside', { class: 'creator-card' },
       h('div', { class: 'creator-photo' }, avatar('av-lg')),
       h('div', { class: 'creator-copy' },
         h('span', { class: 'kicker' }, 'Sobre o projeto'),
@@ -264,7 +271,7 @@
       title: 'Portal em configuração',
       body: h('div', { class: 'dlg-body' },
         h('p', null, 'O aplicativo ainda está sendo registrado pelo administrador do portal. Tente novamente em alguns minutos.'),
-        h('div', { class: 'dlg-actions' }, h('button', { class: 'btn-ghost', type: 'button', onclick: () => d.close() }, 'Fechar'))),
+        h('div', { class: 'dlg-actions' }, h('button', { class: 'btn-ghost', type: 'button', 'data-autofocus': true, onclick: () => d.close() }, 'Fechar'))),
     });
   }
 
@@ -290,10 +297,78 @@
     });
   }
 
+  /* ------------------------------------------------------------ assistants (register, connect) */
+  /**
+   * The body of an assistant, one step at a time. A step takes the place of the one before and the
+   * keyboard goes with it: to what the person does next (data-autofocus) or to the step itself, unless
+   * the focus is on something of the dialog that stayed, such as the button that closes it. What
+   * `saying` holds is read aloud.
+   */
+  function assistant(d, body) {
+    const status = h('p', { class: 'sr', role: 'status' });
+    d.el.append(status);
+    body.setAttribute('tabindex', '-1');
+    const say = (text) => { if (status.textContent !== text) status.textContent = text; };
+    const show = (saying, ...nodes) => {
+      const had = document.activeElement;
+      body.replaceChildren(...nodes.flat().filter(Boolean));
+      say(saying ? t(saying) : '');
+      if (body.isConnected && (!had || had === document.body || had === d.el || had === body || !had.isConnected)) focusInto(body);
+    };
+    return { say, show };
+  }
+
+  /** The steps of a connection: each state is drawn and also said in words, and the bar tells how far it went. */
+  const STATE = { wait: 'Aguardando', run: 'Em andamento', done: 'Concluído', warn: 'Concluído com aviso', err: 'Falhou' };
+  function stepList(steps, flow, titleId) {
+    const list = h('ol', { class: 'prov' });
+    const rows = (steps || []).map((s) => {
+      const li = h('li', { class: 'wait' }, h('span', { class: 'st' }), h('div', null, h('b', null, s.label), h('span', { class: 'sr' }, STATE.wait), h('small', null)));
+      list.append(li);
+      return li;
+    });
+    const bar = h('div', { class: 'prov-bar', role: 'progressbar', 'aria-labelledby': titleId, 'aria-valuemin': '0', 'aria-valuemax': String(rows.length), 'aria-valuenow': '0' }, h('i'));
+    const mark = (i, state, detail) => {
+      const li = rows[i];
+      if (!li) return;
+      li.className = state;
+      li.querySelector('.sr').textContent = t(STATE[state]);
+      if (detail !== undefined) li.querySelector('small').textContent = t(detail);
+      flow.say(`${li.querySelector('b').textContent}: ${t(STATE[state])}${detail ? '. ' + t(detail) : ''}`);
+    };
+    const advance = (done, total) => {
+      bar.firstChild.style.width = Math.round((100 * done) / total) + '%';
+      bar.setAttribute('aria-valuemax', String(total));
+      bar.setAttribute('aria-valuenow', String(done));
+    };
+    return { list, bar, mark, advance };
+  }
+
+  /** The field where an address is pasted, and the place that says what was wrong with it. */
+  function pasteRow(send, classes = '') {
+    const problem = h('p', { class: 'si-note danger', role: 'alert', id: 'j365-paste-problem' });
+    const field = h('input', { type: 'url', class: classes, placeholder: 'http://localhost/?code=…', 'aria-label': 'Endereço de retorno', 'aria-describedby': problem.id, spellcheck: 'false' });
+    const go = h('button', { class: 'btn-solid', type: 'button' }, 'Continuar');
+    go.addEventListener('click', async () => {
+      go.disabled = true;
+      problem.textContent = '';
+      field.removeAttribute('aria-invalid');
+      try { await send(field.value); } catch (e) {
+        if (!go.isConnected) return; // the assistant went on to another step
+        problem.textContent = e.message;
+        field.setAttribute('aria-invalid', 'true');
+        go.disabled = false;
+        field.focus();
+      }
+    });
+    return [h('div', { class: 'paste-row' }, field, go), problem];
+  }
+
   /* ------------------------------------------------------------ in-portal registration */
   function openSetup() {
     const body = h('div', { class: 'setup' });
     const d = dialog({ title: CFG.configured ? 'Atualizar o aplicativo' : 'Registrar o Tenant Jornada365', body, wide: true, cls: 'setup-dlg', onClose: () => { stopped = true; } });
+    const flow = assistant(d, body);
     let stopped = false;
     let gen = 0; // each sign-in attempt invalidates the previous polling loop
 
@@ -303,18 +378,16 @@
 
     function startDevice() {
       const my = ++gen;
-      body.innerHTML = '';
-      body.append(intro(), h('div', { class: 'setup-wait' }, h('span', { class: 'spinner' }), 'Gerando o código de entrada…'));
+      flow.show('Gerando o código de entrada…', intro(), h('div', { class: 'setup-wait' }, h('span', { class: 'spinner' }), 'Gerando o código de entrada…'));
       wpApi('bootstrap/start', { method: 'device' }).then((r) => {
         if (stopped || my !== gen) return;
         const code = h('div', { class: 'devcode', 'aria-label': r.userCode }, ...[...r.userCode].map((c) => h('span', null, raw(c))));
         const copyBtn = h('button', { class: 'btn-ghost', type: 'button', onclick: () => copyText(r.userCode, copyBtn) }, ic('copy'), 'Copiar código');
-        const open = h('a', { class: 'btn-solid', href: r.verificationUri, target: '_blank', rel: 'noopener', onclick: (e) => { e.preventDefault(); copyText(r.userCode); window.open(r.verificationUri, 'j365ms', 'noopener,width=520,height=760'); } }, h('span', { class: 'ms-mark', html: MS_LOGO }), 'Abrir a página da Microsoft', ic('ext'));
+        const open = h('a', { class: 'btn-solid', 'data-autofocus': true, href: r.verificationUri, target: '_blank', rel: 'noopener', onclick: (e) => { e.preventDefault(); copyText(r.userCode); window.open(r.verificationUri, 'j365ms', 'noopener,width=520,height=760'); } }, h('span', { class: 'ms-mark', html: MS_LOGO }), 'Abrir a página da Microsoft', ic('ext'));
         const left = h('span', { class: 'muted small' });
         const until = Date.now() + r.expiresIn * 1000;
         const tick = setInterval(() => { const s = Math.max(0, Math.round((until - Date.now()) / 1000)); left.textContent = t('O código expira em {s}', { s: `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` }); if (!s || stopped || my !== gen) clearInterval(tick); }, 1000);
-        body.innerHTML = '';
-        body.append(intro(),
+        flow.show('Aguardando você entrar na Microsoft…', intro(),
           h('ol', { class: 'setup-steps' },
             h('li', null, 'Clique em ', h('strong', null, 'Abrir a página da Microsoft'), ' (o código já vai copiado).'),
             h('li', null, 'Cole o código, entre com a conta de Global Administrator e aceite as permissões do ', h('em', null, raw('Microsoft Graph Command Line Tools')), '.'),
@@ -326,60 +399,52 @@
           h('button', { class: 'linkish', type: 'button', onclick: () => { clearInterval(tick); startBrowser(); } }, 'A entrada por código está bloqueada no seu tenant? Entrar pelo navegador'));
         const ask = () => J.withDeadline(45000, null, () => wpApi('bootstrap/poll'), new Error(t('O servidor demorou para responder. Tente novamente.')));
         waitForCode(ask, r.interval, until, () => !stopped && my === gen)
-          .then(provision, (e) => failBox(e.message, startDevice)).finally(() => clearInterval(tick));
-      }).catch((e) => failBox(e.message, startDevice));
+          .then((auth) => { if (!stopped && my === gen) provision(auth); }, (e) => { if (!stopped && my === gen) failBox(e.message, startDevice); }).finally(() => clearInterval(tick));
+      }).catch((e) => { if (!stopped && my === gen) failBox(e.message, startDevice); });
     }
 
     function startBrowser() {
-      ++gen;
-      body.innerHTML = '';
-      body.append(intro(), h('div', { class: 'setup-wait' }, h('span', { class: 'spinner' }), 'Preparando…'));
+      const my = ++gen;
+      flow.show('Preparando…', intro(), h('div', { class: 'setup-wait' }, h('span', { class: 'spinner' }), 'Preparando…'));
       wpApi('bootstrap/start', { method: 'browser' }).then((r) => {
-        const field = h('input', { type: 'url', placeholder: 'http://localhost/?code=…', 'aria-label': 'Endereço de retorno', spellcheck: 'false' });
-        const go = h('button', { class: 'btn-solid', type: 'button' }, 'Continuar');
-        go.addEventListener('click', async () => {
-          go.disabled = true;
-          try { const p = await wpApi('bootstrap/code', { url: field.value }); provision(p); } catch (e) { toast(e.message, 'danger', 7000); go.disabled = false; }
-        });
-        body.innerHTML = '';
-        body.append(intro(),
+        if (stopped || my !== gen) return;
+        flow.show('', intro(),
           h('ol', { class: 'setup-steps' },
-            h('li', null, h('a', { href: r.authorizeUrl, target: '_blank', rel: 'noopener' }, 'Abrir a Microsoft em uma nova aba'), ' e entre com a conta de Global Administrator.'),
+            h('li', null, h('a', { href: r.authorizeUrl, 'data-autofocus': true, target: '_blank', rel: 'noopener' }, 'Abrir a Microsoft em uma nova aba'), ' e entre com a conta de Global Administrator.'),
             h('li', null, 'No final, a aba mostrará uma página que não abre (http://localhost…). Isso é esperado.'),
             h('li', null, 'Copie o endereço completo da barra do navegador e cole abaixo.')),
-          h('div', { class: 'paste-row' }, field, go),
+          ...pasteRow(async (url) => provision(await wpApi('bootstrap/code', { url }))),
           h('button', { class: 'linkish', type: 'button', onclick: startDevice }, 'Voltar para a entrada por código'));
-      }).catch((e) => failBox(e.message, startBrowser));
+      }).catch((e) => { if (!stopped && my === gen) failBox(e.message, startBrowser); });
     }
 
     function failBox(message, retry) {
-      body.innerHTML = '';
-      body.append(intro(), h('div', { class: 'note danger', role: 'alert' }, message), h('div', { class: 'setup-actions' }, h('button', { class: 'btn-solid', type: 'button', onclick: retry }, 'Tentar novamente'), h('button', { class: 'btn-ghost', type: 'button', onclick: startBrowser }, 'Entrar pelo navegador')));
+      flow.show('', intro(), h('div', { class: 'note danger', role: 'alert' }, message), h('div', { class: 'setup-actions' }, h('button', { class: 'btn-solid', type: 'button', 'data-autofocus': true, onclick: retry }, 'Tentar novamente'), h('button', { class: 'btn-ghost', type: 'button', onclick: startBrowser }, 'Entrar pelo navegador')));
     }
 
     function provision(auth) {
-      body.innerHTML = '';
-      const list = h('ol', { class: 'prov' });
-      const rows = (auth.steps || []).map((s) => { const li = h('li', { class: 'wait' }, h('span', { class: 'st' }), h('div', null, h('b', null, s.label), h('small', null))); list.append(li); return li; });
-      const bar = h('div', { class: 'prov-bar' }, h('i'));
+      ++gen;
+      const steps = stepList(auth.steps, flow, d.el.getAttribute('aria-labelledby'));
       const who = h('div', { class: 'who' }, ic('check'), h('span', null, 'Conectado como ', h('strong', null, raw(auth.upn || '')), ' · ', h('code', null, raw(auth.tenant || ''))));
-      body.append(who, bar, list);
+      flow.show('', who, steps.bar, steps.list);
       let index = auth.next || 0;
-      const mark = (i, cls, detail) => { const li = rows[i]; if (!li) return; li.className = cls; if (detail !== undefined) li.querySelector('small').textContent = t(detail); };
       const run = async () => {
         if (stopped) return;
-        mark(index, 'run');
+        steps.mark(index, 'run');
         try {
           const r = await wpApi('bootstrap/step');
           if (r.done && r.step === undefined) { finish(r); return; }
-          if (!r.advanced) { mark(r.index, 'run', r.detail); setTimeout(run, r.retryAfter || 3000); return; }
-          mark(r.index, r.warning ? 'warn' : 'done', r.warning || r.detail);
+          if (!r.advanced) { steps.mark(r.index, 'run', r.detail); setTimeout(run, r.retryAfter || 3000); return; }
+          steps.mark(r.index, r.warning ? 'warn' : 'done', r.warning || r.detail);
           index = r.index + 1;
-          bar.firstChild.style.width = Math.round((100 * index) / r.total) + '%';
+          steps.advance(index, r.total);
           if (r.done) finish(r); else setTimeout(run, 250);
         } catch (e) {
-          mark(index, 'err', e.message);
-          body.append(h('div', { class: 'setup-actions' }, h('button', { class: 'btn-solid', type: 'button', onclick: (ev) => { ev.target.parentNode.remove(); run(); } }, 'Tentar este passo novamente'), h('button', { class: 'btn-ghost', type: 'button', onclick: async () => { await wpApi('bootstrap/cancel').catch(() => {}); d.close(); } }, 'Cancelar')));
+          steps.mark(index, 'err', e.message);
+          const again = h('div', { class: 'setup-actions' },
+            h('button', { class: 'btn-solid', type: 'button', onclick: () => { again.remove(); focusInto(body); run(); } }, 'Tentar este passo novamente'),
+            h('button', { class: 'btn-ghost', type: 'button', onclick: async () => { await wpApi('bootstrap/cancel').catch(() => {}); d.close(); } }, 'Cancelar'));
+          body.append(again);
         }
       };
       run();
@@ -387,15 +452,18 @@
 
     function finish(r) {
       const login = r.loginUrl || CFG.loginUrl;
-      body.innerHTML = '';
       const secs = h('b', null, raw('5'));
-      body.append(h('div', { class: 'setup-done' },
+      flow.show('Tudo pronto!', h('div', { class: 'setup-done' },
         h('div', { class: 'burst' }, ic('check', 'ico big'), ...Array.from({ length: 10 }, (_, i) => h('i', { style: `--i:${i}` }))),
         h('h3', null, 'Tudo pronto!'),
         h('p', null, h('strong', null, raw(APP)), ' ', 'foi registrado e aprovado no seu tenant. Agora qualquer empresa pode entrar e aprovar o aplicativo no próprio tenant.'),
-        h('div', { class: 'setup-actions' }, h('a', { class: 'btn-solid', href: login }, 'Entrar agora'), h('span', { class: 'muted small' }, 'Entrando automaticamente em', ' ', secs, raw(' s')))));
+        h('div', { class: 'setup-actions' }, h('a', { class: 'btn-solid', 'data-autofocus': true, href: login }, 'Entrar agora'), h('span', { class: 'muted small' }, 'Entrando automaticamente em', ' ', secs, raw(' s')))));
       let s = 5;
-      const timer = setInterval(() => { s--; secs.textContent = String(s); if (s <= 0) { clearInterval(timer); if (!stopped) location.href = login; } }, 1000);
+      const timer = setInterval(() => {
+        if (stopped) { clearInterval(timer); return; } // the dialog was closed: nobody is taken anywhere
+        s--; secs.textContent = String(s);
+        if (s <= 0) { clearInterval(timer); location.href = login; }
+      }, 1000);
     }
 
     startDevice();
@@ -403,6 +471,7 @@
 
   /* ------------------------------------------------------------ per-tenant sign-in */
   const GUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const DOMAIN_RE = /^(?=.{3,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i;
   /** Link an administrator opens to connect (or update) the tenant's app. */
   function connectLink(tenantId, domain) {
     const link = new URL(CFG.loginUrl || location.href, location.href);
@@ -465,7 +534,7 @@
         if (!r.ok) throw new Error(t(r.message || 'Não foi possível consultar a Microsoft agora. Tente novamente.'));
         if (!r.connected) { showUnconnected(r); return; }
         note.textContent = t('Abrindo a Microsoft…');
-        AUTH.remember(r.tenantId, r.clientId, r.loginHint);
+        // The browser remembers the e-mail and the organization only after the sign-in succeeded (auth.js).
         await AUTH.signIn({ tenantId: r.tenantId, clientId: r.clientId, loginHint: r.loginHint });
       } catch (e) {
         if (!body.isConnected) return;
@@ -476,7 +545,9 @@
     }
     form.addEventListener('submit', e => {
       e.preventDefault();
-      if (!COMPANY && (!email.value.trim() || !email.validity.valid)) {
+      // The portal finds the organization by the e-mail, and also by its domain or by the ID of the tenant.
+      const typed = email.value.trim();
+      if (!COMPANY && !(typed && (email.validity?.valid !== false || DOMAIN_RE.test(typed) || GUID_RE.test(typed)))) {
         email.setAttribute('aria-invalid', 'true');
         note.className = 'si-note danger'; note.textContent = t('Informe um e-mail corporativo válido.');
         email.focus(); return;
@@ -503,6 +574,7 @@
       body, wide: true, cls: 'setup-dlg',
       onClose: () => { stopped = true; if (!finished) AUTH.post('onboard/cancel').catch(() => {}); },
     });
+    const flow = assistant(d, body);
     const roles = (CFG.spa && CFG.spa.connectRoles) || [];
 
     const intro = () => h('div', { class: 'setup-intro' },
@@ -514,8 +586,7 @@
 
     function choose() {
       ++gen;
-      body.innerHTML = '';
-      body.append(intro(),
+      flow.show('', intro(),
         h('ul', { class: 'cx-list' },
           h('li', null, ic('check'), h('span', null, 'Aplicativo de página única com o endereço de retorno deste portal — sem client secret e sem certificado.')),
           h('li', null, ic('check'), h('span', null, 'O acesso depende dos escopos aprovados, da função da conta e das políticas do tenant.')),
@@ -530,18 +601,16 @@
 
     function startDevice() {
       const my = ++gen;
-      body.innerHTML = '';
-      body.append(intro(), h('div', { class: 'setup-wait' }, h('span', { class: 'spinner' }), 'Gerando o código de entrada…'));
+      flow.show('Gerando o código de entrada…', intro(), h('div', { class: 'setup-wait' }, h('span', { class: 'spinner' }), 'Gerando o código de entrada…'));
       call('onboard/start', { method: 'device' }).then((r) => {
         if (stopped || my !== gen) return;
         const code = h('div', { class: 'devcode', 'aria-label': r.userCode }, ...[...r.userCode].map((c) => h('span', null, raw(c))));
         const copyBtn = h('button', { class: 'btn-ghost', type: 'button', onclick: () => copyText(r.userCode, copyBtn) }, ic('copy'), 'Copiar código');
-        const open = h('a', { class: 'btn-solid', href: r.verificationUri, target: '_blank', rel: 'noopener', onclick: (e) => { e.preventDefault(); copyText(r.userCode); window.open(r.verificationUri, 'j365ms', 'noopener,width=520,height=760'); } }, h('span', { class: 'ms-mark', html: MS_LOGO }), h('span', null, 'Abrir a página da Microsoft'));
+        const open = h('a', { class: 'btn-solid', 'data-autofocus': true, href: r.verificationUri, target: '_blank', rel: 'noopener', onclick: (e) => { e.preventDefault(); copyText(r.userCode); window.open(r.verificationUri, 'j365ms', 'noopener,width=520,height=760'); } }, h('span', { class: 'ms-mark', html: MS_LOGO }), h('span', null, 'Abrir a página da Microsoft'));
         const left = h('span', { class: 'muted small' });
         const until = Date.now() + r.expiresIn * 1000;
         const tick = setInterval(() => { const sec = Math.max(0, Math.round((until - Date.now()) / 1000)); left.textContent = t('O código expira em {s}', { s: `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}` }); if (!sec || stopped || my !== gen) clearInterval(tick); }, 1000);
-        body.innerHTML = '';
-        body.append(intro(),
+        flow.show('Aguardando você entrar na Microsoft…', intro(),
           h('ol', { class: 'setup-steps' },
             h('li', null, 'Clique em ', h('strong', null, 'Abrir a página da Microsoft'), ' (o código já vai copiado).'),
             h('li', null, 'Cole o código, entre com a sua conta de administrador e aceite as permissões do ', h('em', null, raw('Microsoft Graph Command Line Tools')), '.'),
@@ -552,95 +621,104 @@
           h('p', { class: 'fine' }, raw('Microsoft Graph Command Line Tools'), ' ', 'é o aplicativo oficial da Microsoft usado pelo Connect-MgGraph. A autorização serve só para criar o aplicativo no seu tenant e é descartada no final.'),
           h('button', { class: 'linkish', type: 'button', onclick: () => { clearInterval(tick); startBrowser(); } }, 'A entrada por código está bloqueada no seu tenant? Entrar pelo navegador'));
         waitForCode(() => call('onboard/poll'), r.interval, until, () => !stopped && my === gen)
-          .then(provision, (e) => failBox(e.message, startDevice)).finally(() => clearInterval(tick));
-      }).catch((e) => failBox(e.message, startDevice));
+          .then((auth) => { if (!stopped && my === gen) provision(auth); }, (e) => { if (!stopped && my === gen) failBox(e.message, startDevice); }).finally(() => clearInterval(tick));
+      }).catch((e) => { if (!stopped && my === gen) failBox(e.message, startDevice); });
     }
 
     function startBrowser() {
       const my = ++gen;
-      body.innerHTML = '';
-      body.append(intro(), h('div', { class: 'setup-wait' }, h('span', { class: 'spinner' }), 'Preparando…'));
+      flow.show('Preparando…', intro(), h('div', { class: 'setup-wait' }, h('span', { class: 'spinner' }), 'Preparando…'));
       call('onboard/start', { method: 'browser' }).then((r) => {
         if (stopped || my !== gen) return;
-        const field = h('input', { type: 'url', class: 'j365-input', placeholder: 'http://localhost/?code=…', 'aria-label': 'Endereço de retorno', spellcheck: 'false' });
-        const go = h('button', { class: 'btn-solid', type: 'button' }, 'Continuar');
-        go.addEventListener('click', async () => {
-          go.disabled = true;
-          try { const p = await call('onboard/code', { url: field.value }); provision(p); } catch (e) { toast(e.message, 'danger', 7000); go.disabled = false; }
-        });
-        body.innerHTML = '';
-        body.append(intro(),
+        // After too many addresses that Microsoft refused the portal forgets the attempt: it starts again.
+        const send = async (url) => {
+          try { provision(await call('onboard/code', { url })); }
+          catch (e) { if (!e.data || e.data.code !== 'none') throw e; failBox(e.message, startBrowser); }
+        };
+        flow.show('', intro(),
           h('ol', { class: 'setup-steps' },
-            h('li', null, h('a', { href: r.authorizeUrl, target: '_blank', rel: 'noopener' }, 'Abrir a Microsoft em uma nova aba'), ' e entre com a sua conta de administrador.'),
+            h('li', null, h('a', { href: r.authorizeUrl, 'data-autofocus': true, target: '_blank', rel: 'noopener' }, 'Abrir a Microsoft em uma nova aba'), ' e entre com a sua conta de administrador.'),
             h('li', null, 'No final, a aba mostrará uma página que não abre (http://localhost…). Isso é esperado.'),
             h('li', null, 'Copie o endereço completo da barra do navegador e cole abaixo.')),
-          h('div', { class: 'paste-row' }, field, go),
+          ...pasteRow(send, 'j365-input'),
           h('button', { class: 'linkish', type: 'button', onclick: startDevice }, 'Voltar para a entrada por código'));
-      }).catch((e) => failBox(e.message, startBrowser));
+      }).catch((e) => { if (!stopped && my === gen) failBox(e.message, startBrowser); });
     }
 
     function manual() {
       ++gen;
-      body.innerHTML = '';
       const uri = (CFG.spa && CFG.spa.redirectUri) || '';
+      const problem = h('p', { class: 'si-note danger', role: 'alert', id: 'j365-manual-problem' });
       const ten = h('input', { type: 'text', class: 'j365-input', placeholder: 'empresa.com ou ID do tenant', 'aria-label': 'Domínio ou ID do tenant', spellcheck: 'false' });
       ten.value = COMPANY ? COMPANY.tenantId : opts.domain || opts.tenantId || '';
       ten.readOnly = !!COMPANY;
-      const cid = h('input', { type: 'text', class: 'j365-input mono', placeholder: '00000000-0000-0000-0000-000000000000', 'aria-label': 'ID do aplicativo (cliente)', spellcheck: 'false' });
+      const cid = h('input', { type: 'text', class: 'j365-input mono', placeholder: '00000000-0000-0000-0000-000000000000', 'aria-label': 'ID do aplicativo (cliente)', 'aria-describedby': problem.id, spellcheck: 'false' });
+      (ten.value ? cid : ten).setAttribute('data-autofocus', '');
       const go = h('button', { class: 'btn-solid', type: 'button' }, 'Entrar e aprovar');
       const copyUri = h('button', { class: 'btn-ghost sm', type: 'button', onclick: () => copyText(uri, copyUri) }, ic('copy'), 'Copiar');
       go.addEventListener('click', async () => {
         const c = cid.value.trim().toLowerCase();
-        if (!GUID_RE.test(c)) { toast(t('Cole o ID do aplicativo (cliente) — formato 00000000-0000-0000-0000-000000000000.'), 'warn', 6000); cid.focus(); return; }
+        problem.textContent = '';
+        cid.removeAttribute('aria-invalid');
+        if (!GUID_RE.test(c)) {
+          problem.textContent = t('Cole o ID do aplicativo (cliente) — formato 00000000-0000-0000-0000-000000000000.');
+          cid.setAttribute('aria-invalid', 'true');
+          cid.focus();
+          return;
+        }
         go.disabled = true;
         try {
           const r = await call('auth/resolve', { q: ten.value || opts.loginHint || '' });
-          AUTH.remember(r.tenantId, c, r.loginHint || opts.loginHint || '');
           await AUTH.signIn({ tenantId: r.tenantId, clientId: c, loginHint: r.loginHint || opts.loginHint || '', prompt: 'consent' });
-        } catch (e) { toast(e.message, 'danger', 7000); go.disabled = false; }
+        } catch (e) {
+          if (!go.isConnected) return;
+          problem.textContent = e.message;
+          go.disabled = false;
+          go.focus();
+        }
       });
-      body.append(intro(),
+      flow.show('', intro(),
         h('ol', { class: 'setup-steps' },
           h('li', null, 'Entra admin center → Registros de aplicativo → Novo registro. Nome: ', h('strong', null, raw(APP)), '. Tipo de conta: somente este diretório organizacional.'),
           h('li', null, 'URI de redirecionamento: plataforma ', h('strong', null, 'Aplicativo de página única (SPA)'), ': ', h('code', { class: 'uri' }, raw(uri)), ' ', copyUri),
           h('li', null, 'Clique em Registrar e copie o ID do aplicativo (cliente). Não crie segredo nem certificado.'),
           h('li', null, 'Cole abaixo e clique em Entrar e aprovar. Na tela da Microsoft, marque "Consentir em nome da sua organização" e aceite.')),
         h('div', { class: 'paste-row two' }, ten, cid, go),
-        h('p', { class: 'fine' }, 'As permissões são pedidas no próprio login (consentimento dinâmico) — não é preciso adicioná-las no registro. Quem aprova precisa de uma destas funções: ', raw(roles.join(', ')), '.'),
+        problem,
+        h('p', { class: 'fine' }, 'As permissões do Microsoft Graph são pedidas no próprio login (consentimento dinâmico) — não é preciso adicioná-las no registro. Quem aprova precisa de uma destas funções: ', raw(roles.join(', ')), '.'),
+        CFG.spa?.exoScopes?.length ? h('p', { class: 'fine' }, 'O arquivamento de caixas de correio usa uma permissão do Exchange Online, que esta tela não pede. Para usá-lo, entre no portal depois e escolha Atualizar o aplicativo.') : null,
         h('button', { class: 'linkish', type: 'button', onclick: choose }, 'Voltar'));
-      requestAnimationFrame(() => cid.focus());
     }
 
     function failBox(message, retry) {
-      body.innerHTML = '';
-      body.append(intro(), h('div', { class: 'note danger', role: 'alert' }, message),
-        h('div', { class: 'setup-actions' }, h('button', { class: 'btn-solid', type: 'button', onclick: retry }, 'Tentar novamente'), h('button', { class: 'btn-ghost', type: 'button', onclick: choose }, 'Outras formas de conectar')));
+      flow.show('', intro(), h('div', { class: 'note danger', role: 'alert' }, message),
+        h('div', { class: 'setup-actions' }, h('button', { class: 'btn-solid', type: 'button', 'data-autofocus': true, onclick: retry }, 'Tentar novamente'), h('button', { class: 'btn-ghost', type: 'button', onclick: choose }, 'Outras formas de conectar')));
     }
 
     function provision(auth) {
-      body.innerHTML = '';
-      const list = h('ol', { class: 'prov' });
-      const rows = (auth.steps || []).map((x) => { const li = h('li', { class: 'wait' }, h('span', { class: 'st' }), h('div', null, h('b', null, x.label), h('small', null))); list.append(li); return li; });
-      const bar = h('div', { class: 'prov-bar' }, h('i'));
+      ++gen;
+      const steps = stepList(auth.steps, flow, d.el.getAttribute('aria-labelledby'));
       const who = h('div', { class: 'who' }, ic('check'), h('span', null, 'Conectado como ', h('strong', null, raw(auth.upn || '')), ' · ', h('code', null, raw(auth.tenant || ''))));
-      body.append(who, bar, list);
+      flow.show('', who, steps.bar, steps.list);
+      const my = gen;
       let index = auth.next || 0;
-      const mark = (i, cls, detail) => { const li = rows[i]; if (!li) return; li.className = cls; if (detail !== undefined) li.querySelector('small').textContent = t(detail); };
       const run = async () => {
-        if (stopped) return;
-        mark(index, 'run');
+        if (stopped || my !== gen) return;
+        steps.mark(index, 'run');
         try {
           const r = await call('onboard/step');
+          if (stopped || my !== gen) return;
           if (r.done && r.step === undefined) { finish(r); return; }
-          if (!r.advanced) { mark(r.index, 'run', r.detail); setTimeout(run, r.retryAfter || 3000); return; }
-          mark(r.index, r.warning ? 'warn' : 'done', r.warning || r.detail);
+          if (!r.advanced) { steps.mark(r.index, 'run', r.detail); setTimeout(run, r.retryAfter || 3000); return; }
+          steps.mark(r.index, r.warning ? 'warn' : 'done', r.warning || r.detail);
           index = r.index + 1;
-          bar.firstChild.style.width = Math.round((100 * index) / r.total) + '%';
+          steps.advance(index, r.total);
           if (r.done) finish(r); else setTimeout(run, 250);
         } catch (e) {
-          mark(index, 'err', e.message);
+          if (stopped || my !== gen) return;
+          steps.mark(index, 'err', e.message);
           const again = h('div', { class: 'setup-actions' },
-            h('button', { class: 'btn-solid', type: 'button', onclick: () => { again.remove(); run(); } }, 'Tentar este passo novamente'),
+            h('button', { class: 'btn-solid', type: 'button', onclick: () => { again.remove(); focusInto(body); run(); } }, 'Tentar este passo novamente'),
             h('button', { class: 'btn-ghost', type: 'button', onclick: choose }, 'Recomeçar'));
           body.append(again);
         }
@@ -650,33 +728,54 @@
 
     function finish(r) {
       finished = true;
-      body.innerHTML = '';
       const secs = h('b', null, raw('4'));
-      const enter = () => AUTH.signIn({ tenantId: r.tenantId, clientId: r.clientId, loginHint: r.loginHint });
-      AUTH.remember(r.tenantId, r.clientId, r.loginHint);
-      body.append(h('div', { class: 'setup-done' },
+      const countdown = h('span', { class: 'muted small' }, 'Entrando automaticamente em', ' ', secs, raw(' s'));
+      const problem = h('p', { class: 'si-note danger', role: 'alert' });
+      let leaving = false;
+      // The connection is done. What can still fail is the way to Microsoft: the button tries it again.
+      const enter = () => {
+        if (leaving) return;
+        leaving = true;
+        clearInterval(timer);
+        countdown.hidden = true;
+        problem.textContent = '';
+        AUTH.signIn({ tenantId: r.tenantId, clientId: r.clientId, loginHint: r.loginHint }).catch((e) => { leaving = false; problem.textContent = e.message; });
+      };
+      flow.show(opts.update ? 'Aplicativo atualizado!' : 'Tenant conectado!', h('div', { class: 'setup-done' },
         h('div', { class: 'burst' }, ic('check', 'ico big'), ...Array.from({ length: 10 }, (_, i) => h('i', { style: `--i:${i}` }))),
         h('h3', null, opts.update ? 'Aplicativo atualizado!' : 'Tenant conectado!'),
         h('p', null, h('strong', null, raw(APP)), ' ', opts.update ? 'foi atualizado no seu tenant. Entre de novo para usar as novas permissões.' : 'foi criado no seu tenant, com as permissões aprovadas. Agora é só entrar.'),
-        h('div', { class: 'setup-actions' }, h('button', { class: 'btn-solid', type: 'button', onclick: enter }, 'Entrar agora'), h('span', { class: 'muted small' }, 'Entrando automaticamente em', ' ', secs, raw(' s')))));
+        h('div', { class: 'setup-actions' }, h('button', { class: 'btn-solid', type: 'button', 'data-autofocus': true, onclick: enter }, 'Entrar agora'), countdown),
+        problem));
       let n = 4;
-      const timer = setInterval(() => { n--; secs.textContent = String(n); if (n <= 0) { clearInterval(timer); if (!stopped) enter(); } }, 1000);
+      const timer = setInterval(() => {
+        if (stopped) { clearInterval(timer); return; } // the dialog was closed: nobody is taken anywhere
+        n--; secs.textContent = String(n);
+        if (n <= 0) enter();
+      }, 1000);
     }
 
     choose();
   }
 
   /* ------------------------------------------------------------ render */
+  /**
+   * Draws the public home. `message` says why a session ended: only a reason the portal knows is
+   * shown (J.notice), in its own fixed words; a text that came from anywhere else never is.
+   */
   function render(root, message) {
+    const reason = notice(message);
     root.innerHTML = '';
     root.className = 'j365tp lx-root';
     headerObserver?.disconnect();
     entryFocus = null;
     const navBar = nav();
     const page = h('div', { class: 'lx' }, h('a', { class: 'entry-skip', href: '#main-public' }, 'Pular para o conteúdo'), navBar,
-      h('main', { id: 'main-public', tabindex: '-1' }, hero(message), steps(), bento(), trust(),
+      h('main', { id: 'main-public', tabindex: '-1' }, hero(reason), steps(), bento(), trust(),
         h('section', { class: 'lx-section narrow', id: 'faq' }, h('div', { class: 'faq-grid' }, h('div', { class: 'faq-side' }, adminCard(), creatorCard()), faq()))), footer());
     root.append(page);
+    pageTitle('');
+    if (reason) window.scrollTo(0, 0); // the reason is at the top of the page
     if ('IntersectionObserver' in window) {
       const ctas = [...page.querySelectorAll('.hero-cta, .foot-cta')];
       const seen = new Set(ctas);
@@ -694,9 +793,18 @@
       const tid = GUID_RE.test(q.get('t') || '') ? q.get('t') : '';
       const dom = /^[a-z0-9.-]{3,253}$/i.test(q.get('d') || '') ? q.get('d') : '';
       if (q.get('connect') === '1') setTimeout(() => openConnect({ tenantId: tid, domain: dom }), 400);
-      else if (q.get('signin') === '1') setTimeout(() => openSignIn({ email: q.get('login_hint') || '' }), 400);
+      else if (q.get('signin') === '1') setTimeout(() => openSignIn({ email: q.get('login_hint') || tid }), 400);
     }
   }
 
   window.J365Landing = { render, openSetup, creatorChip, openSignIn: PER ? openSignIn : null, openConnect: PER ? openConnect : null };
+
+  /* A visitor's page brings no portal.js: the public home draws itself. A signed-in page is drawn by the portal. */
+  const home = document.getElementById('j365tp-app');
+  if (home && !CFG.authenticated && home.getAttribute('data-authenticated') === '0') {
+    // Nobody is signed in at this page: tokens that an ended session left in the tab go now. A sign-in
+    // on its way to Microsoft is kept.
+    AUTH?.clear?.(true);
+    whenReady(() => render(home, ''));
+  }
 })();

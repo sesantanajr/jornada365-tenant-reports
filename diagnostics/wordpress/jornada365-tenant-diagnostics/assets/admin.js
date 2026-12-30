@@ -11,12 +11,13 @@ document.addEventListener( 'click', async ( event ) => {
 	if ( 'copy' in button.dataset ) {
 		const field = button.parentElement.querySelector( 'input' );
 		field.select();
+		let copied = true;
 		try {
 			await navigator.clipboard.writeText( field.value );
 		} catch {
-			document.execCommand( 'copy' ); // pages without HTTPS
+			copied = document.execCommand( 'copy' ); // pages without HTTPS
 		}
-		button.textContent = 'Copiado';
+		button.textContent = copied ? 'Copiado' : 'Use Ctrl+C'; // the text is selected: the keyboard still copies it
 		setTimeout( () => { button.textContent = 'Copiar'; }, 2000 );
 	}
 } );
