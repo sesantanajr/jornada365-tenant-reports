@@ -1559,6 +1559,8 @@ pre.code { margin: 10px 0; max-height: 46vh; overflow: auto; padding: 14px 16px;
 .report-partial > ul > li + li { margin-top: .75rem; }
 
 .side-nav { mask-image: none; -webkit-mask-image: none; }
+.side-nav.more { -webkit-mask-image: linear-gradient(180deg, #000 calc(100% - 48px), transparent); mask-image: linear-gradient(180deg, #000 calc(100% - 48px), transparent); }
+.side-link { scroll-margin-block: 48px; }
 .kpi { min-width: 0; margin-bottom: 12px; }
 .kpi .l { align-items: flex-start; font-size: 13px; }
 .kpi .v, .kpi-of { min-width: 0; overflow-wrap: anywhere; }

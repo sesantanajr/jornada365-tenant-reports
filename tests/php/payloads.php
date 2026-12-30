@@ -5,7 +5,7 @@
  */
 require __DIR__ . '/lib.php';
 require __DIR__ . '/tenant.php';
-use J365TP\Jobs;
+use J365TP\{Jobs, Tenant_Repository};
 
 [ , $folder, $scenario, $mark ] = $argv + [ '', '', 'complete', '' ];
 $GLOBALS['results'] = null; // not a test file
@@ -21,6 +21,7 @@ $asked += [
 	'devicescore.baseline' => [ 'devicescore', [ 'section' => 'baseline', 'id' => guid( 'baseline 2' ) ] ], 'groups.all' => [ 'groups', [ 'counts' => 'all' ] ], 'groups.one' => [ 'groups', [ 'groupId' => guid( 'group 9' ) ] ],
 ];
 graph( Fictional_Tenant::routes( $scenario, $mark ) );
+Tenant_Repository::register_app( TENANT, APP_ID, 'object', 'admin@northwind.example', 'auto' );
 $seen = [];
 foreach ( $asked as $file => [ $type, $params ] ) {
 	sign_in();

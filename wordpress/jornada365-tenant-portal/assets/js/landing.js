@@ -268,6 +268,28 @@
     });
   }
 
+  /**
+   * Asks, every few seconds, whether the person already entered the code at Microsoft. A lost connection does
+   * not end the wait: the code is still valid, so the next round asks again. Answers of the portal do end it.
+   */
+  function waitForCode(ask, seconds, until, wanted) {
+    return new Promise((resolve, reject) => {
+      const round = (pause) => setTimeout(async () => {
+        if (!wanted()) return;
+        let next = seconds;
+        try {
+          const answer = await ask();
+          if (answer.status === 'authorized') { resolve(answer); return; }
+          next = answer.interval || seconds;
+        } catch (e) {
+          if (e.data || Date.now() > until) { reject(e); return; }
+        }
+        round(next * 1000);
+      }, pause);
+      round(seconds * 1000);
+    });
+  }
+
   /* ------------------------------------------------------------ in-portal registration */
   function openSetup() {
     const body = h('div', { class: 'setup' });
@@ -302,15 +324,9 @@
           h('div', { class: 'setup-wait' }, h('span', { class: 'radar' }), h('span', null, 'Aguardando você entrar na Microsoft…'), left),
           h('p', { class: 'fine' }, raw('Microsoft Graph Command Line Tools'), ' ', 'é o cliente oficial usado pelo Connect-MgGraph. A autorização vale só para esta configuração e é descartada no final.'),
           h('button', { class: 'linkish', type: 'button', onclick: () => { clearInterval(tick); startBrowser(); } }, 'A entrada por código está bloqueada no seu tenant? Entrar pelo navegador'));
-        const poll = (ms) => setTimeout(async () => {
-          if (stopped || my !== gen) return;
-          try {
-            const p = await wpApi('bootstrap/poll');
-            if (p.status === 'authorized') { clearInterval(tick); provision(p); return; }
-            poll((p.interval || r.interval) * 1000);
-          } catch (e) { clearInterval(tick); failBox(e.message, startDevice); }
-        }, ms);
-        poll(r.interval * 1000);
+        const ask = () => J.withDeadline(45000, null, () => wpApi('bootstrap/poll'), new Error(t('O servidor demorou para responder. Tente novamente.')));
+        waitForCode(ask, r.interval, until, () => !stopped && my === gen)
+          .then(provision, (e) => failBox(e.message, startDevice)).finally(() => clearInterval(tick));
       }).catch((e) => failBox(e.message, startDevice));
     }
 
@@ -535,15 +551,8 @@
           h('div', { class: 'setup-wait' }, h('span', { class: 'radar' }), h('span', null, 'Aguardando você entrar na Microsoft…'), left),
           h('p', { class: 'fine' }, raw('Microsoft Graph Command Line Tools'), ' ', 'é o aplicativo oficial da Microsoft usado pelo Connect-MgGraph. A autorização serve só para criar o aplicativo no seu tenant e é descartada no final.'),
           h('button', { class: 'linkish', type: 'button', onclick: () => { clearInterval(tick); startBrowser(); } }, 'A entrada por código está bloqueada no seu tenant? Entrar pelo navegador'));
-        const poll = (ms) => setTimeout(async () => {
-          if (stopped || my !== gen) return;
-          try {
-            const p = await call('onboard/poll');
-            if (p.status === 'authorized') { clearInterval(tick); provision(p); return; }
-            poll((p.interval || r.interval) * 1000);
-          } catch (e) { clearInterval(tick); failBox(e.message, startDevice); }
-        }, ms);
-        poll(r.interval * 1000);
+        waitForCode(() => call('onboard/poll'), r.interval, until, () => !stopped && my === gen)
+          .then(provision, (e) => failBox(e.message, startDevice)).finally(() => clearInterval(tick));
       }).catch((e) => failBox(e.message, startDevice));
     }
 

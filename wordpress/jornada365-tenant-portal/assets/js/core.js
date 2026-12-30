@@ -319,6 +319,27 @@
     }
     return data;
   }
+  /* ------------------------------------------------------------ script errors */
+  /** A request that did not leave the browser or lost its connection (each browser has its own text). */
+  const connectionLost = (e) => e instanceof TypeError && /fetch|network|load failed/i.test(e.message);
+  const reportedErrors = new Set();
+  /**
+   * Is this a mistake in our scripts? When the site collects script errors, the portal is told the type of
+   * the error, our file and line, and the screen. The message stays here because it may carry data.
+   */
+  function scriptError(error) {
+    if (!/^(Type|Reference|Range|Syntax)Error$/.test(error?.name || '') || connectionLost(error)) return false;
+    const [, file, line, column] = String(error.stack || '').match(/\b(core|auth|landing|portal|xlsx)\.js[^\s:)]*:(\d+):(\d+)/) || [];
+    const where = file ? `${file}.js:${line}:${column}` : '';
+    if (where && CFG.telemetry && CFG.authenticated && reportedErrors.size < 10 && !reportedErrors.has(where)) {
+      reportedErrors.add(where);
+      api('client-error', { method: 'POST', passive: true, timeout: 15000, body: { name: error.name, where, view: location.hash.replace(/^#/, '') } }).catch(() => {});
+    }
+    return true;
+  }
+  window.addEventListener('error', (e) => scriptError(e.error));
+  window.addEventListener('unhandledrejection', (e) => scriptError(e.reason));
+
   /** WordPress-authenticated calls (portal operator only). */
   const wpApi = (path, body) => fetch(CFG.restUrl + path, {
     method: 'POST', credentials: 'same-origin',
@@ -443,5 +464,5 @@
     port2.postMessage(0);
   }));
 
-  window.J365 = { quoteCsvField, breathe, CFG, RM, t, h, raw, svg, esc, fmtDate, fmtDay, num, sleep, cookie, theme, setLang, themeToggle, langSwitch, logo, cloudSvg, MS_LOGO, api, withDeadline, waitFor, wpApi, copyText, reveal, spotlight, countUp, magnet, toast, dialog, closeDialogs };
+  window.J365 = { quoteCsvField, breathe, scriptError, connectionLost, CFG, RM, t, h, raw, svg, esc, fmtDate, fmtDay, num, sleep, cookie, theme, setLang, themeToggle, langSwitch, logo, cloudSvg, MS_LOGO, api, withDeadline, waitFor, wpApi, copyText, reveal, spotlight, countUp, magnet, toast, dialog, closeDialogs };
 })();

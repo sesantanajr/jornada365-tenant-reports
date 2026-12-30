@@ -174,6 +174,9 @@ final class Bootstrap {
 		);
 	}
 
+	/** Answers to a poll that only mean "ask again" (after the first: connection or server at Microsoft). */
+	public const RETRY_POLL = [ 'authorization_pending', 'network', 'invalid_response', 'temporarily_unavailable', 'server_error' ];
+
 	/** Device code: one poll of the token endpoint per call (the browser paces the calls). */
 	public static function rest_poll(): WP_REST_Response {
 		$s = self::state();
@@ -192,7 +195,8 @@ final class Bootstrap {
 			]
 		);
 		$error = (string) ( $body['error'] ?? '' );
-		if ( 'authorization_pending' === $error ) {
+		// A passing failure does not end the wait: the code stays valid at Microsoft.
+		if ( in_array( $error, self::RETRY_POLL, true ) ) {
 			return self::reply( [ 'ok' => true, 'status' => 'pending', 'interval' => (int) $s['interval'] ] );
 		}
 		if ( 'slow_down' === $error ) {

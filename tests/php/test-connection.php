@@ -1,7 +1,7 @@
 <?php
 /** Connecting a tenant: which app registration the portal changes, and what it leaves in it. */
 require __DIR__ . '/lib.php';
-use J365TP\{Audit, Onboarding, Settings, Spa_Auth, Tenant_Repository};
+use J365TP\{Audit, Bootstrap, Crypto, Onboarding, Settings, Spa_Auth, Tenant_Repository};
 
 const STRANGER   = 'eeeeeeee-0000-4000-8000-0000000000ee';
 const REGISTERED = '44444444-0000-4000-8000-000000000001';
@@ -140,6 +140,22 @@ test( 'reconnecting removes secrets, federated credentials and other ways in', f
 	same( [], $app['publicClient']['redirectUris'], 'public client addresses' );
 	same( [], $app['web']['redirectUris'], 'web addresses' );
 	same( [ Spa_Auth::redirect_uri() ], $app['spa']['redirectUris'], 'sign-in address' );
+} );
+
+test( 'a passing failure at Microsoft does not end the wait for the code', function () {
+	foreach ( [ Onboarding::class => 'device-code', Bootstrap::class => Crypto::encrypt( 'device-code' ) ] as $class => $code ) {
+		( new ReflectionMethod( $class, 'save' ) )->invoke( null, [ 'method' => 'device', 'device_code' => $code, 'interval' => 5, 'expires' => time() + 900, 'directory' => 'organizations' ] );
+		$token   = [ 'access_token' => 'at', 'expires_in' => 3600, 'id_token' => token( [ 'preferred_username' => 'admin@contoso.example' ] ) ];
+		$answers = [ new WP_Error( 'http', 'cURL error 28' ), http( 502, '<html>' ), http( 400, [ 'error' => 'temporarily_unavailable' ] ), http( 400, [ 'error' => 'authorization_pending' ] ), http( 200, $token ) ];
+		$GLOBALS['http'] = static function () use ( &$answers ) { return array_shift( $answers ); };
+		$seen = [];
+		while ( $answers ) {
+			$seen[] = $class::rest_poll()->get_data()['status'] ?? 'failed';
+		}
+		same( [ 'pending', 'pending', 'pending', 'pending', 'authorized' ], $seen, $class );
+		same( 'authorized', $class::rest_poll()->get_data()['status'], 'a lost answer can be asked for again' );
+		$class::wipe();
+	}
 } );
 
 test( 'a lost answer to the creation finds the same app on the next try', function () use ( $registered, $clean ) {

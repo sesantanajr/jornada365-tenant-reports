@@ -1,6 +1,7 @@
 <?php
 /** Numbers of the reports, against a simulated Microsoft Graph. */
 require __DIR__ . '/lib.php';
+use J365TP\{Spa_Auth, Tenant_Repository};
 use J365TP\Reports\{App_Security, Auth_Policies, Conditional_Access, Devices, Domains, Guests, Identity, Licensing, Mailboxes, Mfa, Overview, Privileged, Risk, Storage, Usage};
 
 const E3       = '05e9a617-0261-4cee-bb44-138d3ef5d965';
@@ -208,6 +209,21 @@ test( 'overview: security defaults protect an organization without policies', fu
 		graph( $policy( $answer ) );
 		same( $expected, report( Overview::class )['securityDefaults'] );
 	}
+} );
+
+test( 'overview: what the app of the portal has and the portal never puts there', function () {
+	Tenant_Repository::register_app( TENANT, APP_ID, 'object-ours', 'admin@contoso.example', 'auto' );
+	$ours  = Spa_Auth::redirect_uri();
+	$clean = [ 'appId' => APP_ID, 'spa' => [ 'redirectUris' => [ $ours ] ], 'web' => [ 'redirectUris' => [] ], 'publicClient' => [ 'redirectUris' => [] ], 'passwordCredentials' => [], 'keyCredentials' => [], 'isFallbackPublicClient' => false ];
+	$dirty = [ 'spa' => [ 'redirectUris' => [ $ours, 'https://stranger.example/a' ] ], 'publicClient' => [ 'redirectUris' => [ 'http://localhost' ] ], 'passwordCredentials' => [ [ 'keyId' => 'k' ] ], 'keyCredentials' => [ [], [] ], 'isFallbackPublicClient' => true ] + $clean;
+	$seen  = static function ( $app, array $federated ) {
+		graph( [ '/federatedIdentityCredentials' => [ 'value' => $federated ], "/applications(appId='" . APP_ID . "')" => $app, '$count' => http( 200, '0' ), '/organization' => [ 'value' => [ [ 'id' => TENANT ] ] ] ] );
+		return report( Overview::class )['portalApp'];
+	};
+	same( [ 'secrets' => 0, 'certificates' => 0, 'federated' => 0, 'addresses' => [], 'publicClient' => false ], $seen( $clean, [] ) );
+	same( [ 'secrets' => 1, 'certificates' => 2, 'federated' => 1, 'addresses' => [ 'https://stranger.example/a', 'http://localhost' ], 'publicClient' => true ], $seen( $dirty, [ [ 'id' => 'f' ] ] ) );
+	same( null, $seen( http( 403, [ 'error' => [ 'code' => 'Forbidden' ] ] ), [] ) );
+	$GLOBALS['wpdb']->query( 'DELETE FROM wp_j365_tenants' );
 } );
 
 test( 'applications: certificates counted once and Microsoft\'s own apps left out', function () {

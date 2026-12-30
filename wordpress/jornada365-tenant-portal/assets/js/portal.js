@@ -803,7 +803,7 @@
       toast(t('Gerando o Excel…'), 'info', 2000);
       await buildWorkbook([sec], { title, file: `${name}-${stamp()}.xlsx`, scope: note || t('Visão atual da tabela') });
     } catch (e) {
-      toast(e.message + ' ' + t('Exportando em CSV.'), 'warn');
+      toast((J.scriptError(e) ? t('Não foi possível gerar o Excel.') : e.message) + ' ' + t('Exportando em CSV.'), 'warn');
       await exportCsv(rows, columns, name);
     }
   }
@@ -822,7 +822,7 @@
         onStep(id, 'run');
         App.harvesting = [];
         let el = null;
-        try { el = views[id](); holder.append(el); } catch (e) { App.harvesting = null; out.push({ title: t(label), error: e.message }); onStep(id, 'error'); continue; }
+        try { el = views[id](); holder.append(el); } catch (e) { App.harvesting = null; out.push({ title: t(label), error: J.scriptError(e) ? t('Não foi possível mostrar esta tela') : e.message }); onStep(id, 'error'); continue; }
         const waits = App.harvesting || [];
         App.harvesting = null;
         await Promise.allSettled(waits);
@@ -884,7 +884,7 @@
         await buildWorkbook(secs, { title: t('Relatório executivo — {s}', { s: ten.name || ten.domain || '' }), file: `relatorio-executivo-${stamp()}.xlsx`, scope: t('{n} seção(ões)', { n: num(secs.length) }), exec: true });
         msg.className = 'alert ok'; msg.textContent = t('Excel gerado. Verifique os downloads do navegador.');
       } catch (e) {
-        msg.className = 'alert danger'; msg.textContent = e.message;
+        msg.className = 'alert danger'; msg.textContent = J.scriptError(e) ? t('Não foi possível gerar o Excel.') : e.message;
       } finally { go.disabled = all.disabled = none.disabled = false; boxes.forEach((b) => { if (!b.el.classList.contains('off')) b.cb.disabled = false; }); }
     };
     return d;
@@ -1696,7 +1696,12 @@
       }
       noMatch.hidden = !!navEl.querySelector('.side-link:not([hidden])');
       navEl.scrollTop = 0;
+      menuEdge();
     }
+    /** The menu fades at the bottom while there are more items below. */
+    const menuEdge = () => navEl.classList.toggle('more', navEl.scrollHeight - navEl.clientHeight - navEl.scrollTop > 8);
+    navEl.addEventListener('scroll', menuEdge, { passive: true });
+    if (typeof ResizeObserver === 'function') new ResizeObserver(menuEdge).observe(navEl);
     navSearch.addEventListener('input', filterMenu);
     navSearch.addEventListener('keydown', event => {
       if (event.key === 'Escape' && navSearch.value) {
@@ -1741,7 +1746,7 @@
         h('div', { class: 'user-chip' },
           h('div', { class: 'user-meta' }, h('strong', null, raw(u.name || u.upn)), h('span', null, roleNames.length ? raw(list(roleNames, 1)) : raw(u.upn))),
           h('div', { class: 'avatar', title: u.upn }, raw(initials(u.name || u.upn)))),
-        h('a', { class: 'icon-btn', href: CFG.logoutUrl, title: 'Sair', 'aria-label': 'Sair', onclick: () => { if (window.J365Auth) window.J365Auth.clear(); } }, icon('out'))));
+        h('a', { class: 'icon-btn', href: CFG.logoutUrl, title: 'Sair', 'aria-label': 'Sair', onclick: () => { if (window.J365Auth) window.J365Auth.signOut(); } }, icon('out'))));
     const content = h('div', { class: 'app-content' });
     let banner = null;
     // Approval incomplete (e.g. a module enabled after the tenant consented): say what is missing.
@@ -1837,9 +1842,17 @@
       if (!avail.includes(v)) v = avail.includes('overview') ? 'overview' : 'activity';
       if (v !== App.view) { reopening = null; J.closeDialogs(); } // a dialog belongs to the screen that opened it
       App.view = v;
-      for (const b of side.querySelectorAll('.side-link')) { const on = b.dataset.v === v; b.classList.toggle('active', on); if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }
+      for (const b of side.querySelectorAll('.side-link')) {
+        const on = b.dataset.v === v;
+        b.classList.toggle('active', on);
+        if (on) { b.setAttribute('aria-current', 'page'); b.scrollIntoView({ block: 'nearest' }); } else b.removeAttribute('aria-current');
+      }
       content.innerHTML = '';
-      const view = views[v]();
+      let view;
+      try { view = views[v](); } catch (e) {
+        J.scriptError(e);
+        view = h('div', { class: 'panel' }, h('div', { class: 'alert danger', role: 'alert' }, reportNotice(v, { kind: 'screen' }, '').content));
+      }
       if (!keepScroll) view.classList.add('view-in');
       content.append(view);
       if (!keepScroll) window.scrollTo(0, 0);
@@ -1939,9 +1952,10 @@
     if (e?.data?.data?.failure?.kind) return e.data.data.failure;
     const classify = kind => ({ kind, status: e?.status, code: e?.data?.code });
     if (e?.message === 'unauthenticated' || e?.message === 'reauth' || e?.status === 401) return classify('session');
+    if (J.scriptError(e)) return classify('screen');
     if (e?.data?.code === 'j365_csrf') return classify('page');
     if (e?.status === 403) return classify('portal');
-    if (e?.status === 408 || e?.status === 429 || e?.status >= 500 || (e instanceof TypeError && /fetch|network/i.test(e.message))) return classify('temporary');
+    if (e?.status === 408 || e?.status === 429 || e?.status >= 500 || J.connectionLost(e)) return classify('temporary');
     return classify('request');
   }
 
@@ -1956,6 +1970,7 @@
       portal: ['Acesso recusado pelo portal', 'Verifique as permissões da sua conta no portal com o administrador.'],
       page: ['Atualize a página do portal', 'A validação de segurança da página expirou. Recarregue a página antes de continuar.'],
       temporary: ['Consulta temporariamente indisponível', 'A consulta não foi concluída. Tente novamente mais tarde.'],
+      screen: ['Não foi possível mostrar esta tela', 'O portal encontrou um erro ao montar as informações. Recarregue a página. Se repetir, informe ao operador do portal qual tela estava aberta e o horário.'],
       host_limit: ['Limite de processamento da hospedagem', 'Peça ao operador do portal que verifique os limites de processamento da hospedagem.'],
       unavailable: ['Recurso indisponível', 'A Microsoft não localizou o recurso solicitado. Confira se ele existe e está disponível neste tenant.'],
       cancelled: ['Espera cancelada', 'Consulte Meus relatórios para retomar a leitura da sua sessão.'],
@@ -1984,7 +1999,7 @@
         actions.append(h('button', { class: 'btn sm', type: 'button', onclick: e => J.copyText(permissions.approveUrl, e.currentTarget) }, 'Copiar link para o administrador'));
         content.append(actions);
       }
-    } else if (issue.kind === 'page') {
+    } else if (issue.kind === 'page' || issue.kind === 'screen') {
       content.append(h('button', { class: 'btn sm', type: 'button', onclick: () => location.reload() }, 'Recarregar a página'));
     }
     if (type === 'devicescore') {
@@ -2241,6 +2256,16 @@
     const over = paid.filter((l) => l.consumed > l.enabled);
     const full = paid.filter((l) => l.enabled > 0 && l.consumed <= l.enabled && l.consumed / l.enabled >= 0.95);
     const idle = paid.filter((l) => l.enabled > 0 && l.consumed === 0);
+    const strange = p.portalApp ? [
+      p.portalApp.secrets ? t('segredos: {n}', { n: num(p.portalApp.secrets) }) : '', p.portalApp.certificates ? t('certificados: {n}', { n: num(p.portalApp.certificates) }) : '',
+      p.portalApp.federated ? t('credenciais federadas: {n}', { n: num(p.portalApp.federated) }) : '', p.portalApp.addresses?.length ? t('endereços de retorno: {s}', { s: list(p.portalApp.addresses, 3, String) }) : '',
+      p.portalApp.publicClient ? t('entrada sem navegador ativada') : '',
+    ].filter(Boolean) : [];
+    if (strange.length) {
+      const update = window.J365Landing?.openConnect && App.me.user?.can?.updateTenantApp;
+      notes.push(['danger', t('O aplicativo do portal neste tenant tem itens que o portal não criou ({s}). Com eles, outra pessoa pode pedir acesso em nome do aplicativo. A atualização do aplicativo remove esses itens.', { s: strange.join('; ') }),
+        update ? () => window.J365Landing.openConnect({ tenantId: App.me.tenant.id, update: true }) : go('appsec'), update ? 'Atualizar o aplicativo' : null]);
+    }
     if (over.length) notes.push(['danger', t('Revise os produtos com mais atribuições que licenças habilitadas ({n}).', { n: over.length }), go('licensing')]);
     if (full.length) notes.push(['warn', t('Revise os produtos com pelo menos 95% das licenças atribuídas ({n}).', { n: full.length }), go('licensing')]);
     if (idle.length) notes.push(['warn', t('{n} licença(s) paga(s) sem nenhum usuário atribuído.', { n: idle.length }), go('licensing')]);
@@ -2253,7 +2278,7 @@
     } else if (c.caReportOnly) notes.push(['info', t('{n} política(s) em modo somente relatório. Revise os resultados da simulação antes de decidir pela ativação.', { n: c.caReportOnly }), go('ca')]);
     if (!notes.length) notes.push(['info', t('As contagens disponíveis não acionaram os critérios de atenção desta visão.')]);
     notes.sort((a, b) => SEVERITY[a[0]] - SEVERITY[b[0]]);
-    box.append(insightList(notes.map(([tone, text, go]) => ({ tone, text, act: go ? ['Ver relatório', go] : null })), 'Pontos de atenção'),
+    box.append(insightList(notes.map(([tone, text, go, label]) => ({ tone, text, act: go ? [label || 'Ver relatório', go] : null })), 'Pontos de atenção'),
       overviewCharts(c, licenses, sources, available), numbers);
 
     const sourceNames = { organization: 'Organização', directory: 'Diretório Microsoft Entra', ca: 'Acesso Condicional', intune: 'Intune', licenses: 'Licenças' };

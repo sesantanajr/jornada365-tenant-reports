@@ -80,8 +80,8 @@
       if (!data) throw new Error(t('Não foi possível falar com o portal. Tente novamente.'));
       return data;
     };
-    if (path !== 'auth/resolve' && path !== 'auth/begin') return send();
-    return window.J365.withDeadline(25000, null, send, new Error(t('O servidor demorou para responder. Tente novamente.')));
+    const limit = { 'auth/resolve': 25000, 'auth/begin': 25000, 'onboard/poll': 45000 }[path];
+    return limit ? J.withDeadline(limit, null, send, new Error(t('O servidor demorou para responder. Tente novamente.'))) : send();
   }
 
   /* ------------------------------------------------------------ sign-in (redirect) */
@@ -297,8 +297,10 @@
   }
 
   function clear() { ss.del(KEY); ss.del(PEND); }
+  /** "Sair": the next person at this browser finds neither the e-mail nor the organization. */
+  function signOut() { clear(); ls.del(MEM); }
 
-  window.J365Auth = { enabled, active, signIn, completeRedirect, token, headers, resume, ensureCap, clear, memory, remember, claims, connectUrl, post };
+  window.J365Auth = { enabled, active, signIn, completeRedirect, token, headers, resume, ensureCap, clear, signOut, memory, remember, claims, connectUrl, post };
 
   if (document.body && document.body.dataset.j365Page === 'spa') completeRedirect();
   else document.addEventListener('DOMContentLoaded', () => { if (document.body && document.body.dataset.j365Page === 'spa') completeRedirect(); });

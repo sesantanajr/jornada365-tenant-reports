@@ -3,7 +3,10 @@ namespace J365TP\Reports;
 
 use J365TP\Graph_Client;
 use J365TP\Graph_Exception;
+use J365TP\Settings;
 use J365TP\Sku_Catalog;
+use J365TP\Spa_Auth;
+use J365TP\Tenant_Repository;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -65,6 +68,12 @@ final class Overview extends Report_Base {
 		$requests[] = [ 'id' => 'subscriptions', 'method' => 'GET', 'url' => '/directory/subscriptions' ];
 		$requests[] = [ 'id' => 'defaults', 'method' => 'GET', 'url' => '/policies/identitySecurityDefaultsEnforcementPolicy?$select=isEnabled' ];
 
+		$client     = Settings::per_tenant() ? Tenant_Repository::client_id( Tenant_Repository::get( $this->tenant_id ) ) : '';
+		if ( '' !== $client ) {
+			$requests[] = [ 'id' => 'portal', 'method' => 'GET', 'url' => "/applications(appId='{$client}')?\$select=id,appId,passwordCredentials,keyCredentials,web,spa,publicClient,isFallbackPublicClient" ];
+			$requests[] = [ 'id' => 'federated', 'method' => 'GET', 'url' => "/applications(appId='{$client}')/federatedIdentityCredentials?\$select=id" ];
+		}
+
 		$res = $this->fetch_batch( $state, '_overview_batch', $requests );
 		$checked = gmdate( 'c' );
 		// A retry can finish much later than the already completed members of the batch.
@@ -103,6 +112,8 @@ final class Overview extends Report_Base {
 		// Without policies in force this decides whether anything asks for MFA. Optional: null is "unknown".
 		$defaults                = 200 === ( $res['defaults']['status'] ?? 0 ) ? ( $res['defaults']['body']['isEnabled'] ?? null ) : null;
 		$out['securityDefaults'] = is_bool( $defaults ) ? $defaults : null;
+
+		$out['portalApp'] = 200 === ( $res['portal']['status'] ?? 0 ) ? self::portal_app( (array) $res['portal']['body'], $res['federated'] ?? [] ) : null;
 
 		$it = $res['intune'] ?? [];
 		$devices = Graph_Client::entity( $it['body'] ?? null );
@@ -152,6 +163,22 @@ final class Overview extends Report_Base {
 
 		$state['out'] = $out;
 		return [ 'state' => $state, 'progress' => 1, 'total' => 1, 'done' => true, 'message' => 'Concluído' ];
+	}
+
+	/**
+	 * What the portal's own app in the tenant has and the portal never puts there: it signs people in
+	 * with PKCE at one address, without any credential.
+	 */
+	private static function portal_app( array $app, array $federated ): array {
+		$ours      = rtrim( Spa_Auth::redirect_uri(), '/' );
+		$addresses = array_merge( (array) ( $app['spa']['redirectUris'] ?? [] ), (array) ( $app['web']['redirectUris'] ?? [] ), (array) ( $app['publicClient']['redirectUris'] ?? [] ) );
+		return [
+			'secrets'      => count( (array) ( $app['passwordCredentials'] ?? [] ) ),
+			'certificates' => count( (array) ( $app['keyCredentials'] ?? [] ) ),
+			'federated'    => 200 === ( $federated['status'] ?? 0 ) ? count( (array) ( $federated['body']['value'] ?? [] ) ) : null,
+			'addresses'    => array_values( array_filter( array_unique( array_map( 'strval', $addresses ) ), static fn( $url ) => rtrim( $url, '/' ) !== $ours ) ),
+			'publicClient' => ! empty( $app['isFallbackPublicClient'] ),
+		];
 	}
 
 	private static function collection_status( array $response ): string {

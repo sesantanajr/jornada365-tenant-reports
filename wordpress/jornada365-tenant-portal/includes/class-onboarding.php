@@ -221,7 +221,8 @@ final class Onboarding {
 			(string) ( $s['directory'] ?? 'organizations' )
 		);
 		$error = (string) ( $body['error'] ?? '' );
-		if ( 'authorization_pending' === $error ) {
+		// A passing failure does not end the wait: the code stays valid at Microsoft.
+		if ( in_array( $error, Bootstrap::RETRY_POLL, true ) ) {
 			return self::reply( [ 'ok' => true, 'status' => 'pending', 'interval' => (int) $s['interval'] ] );
 		}
 		if ( 'slow_down' === $error ) {
