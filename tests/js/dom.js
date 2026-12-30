@@ -1,5 +1,6 @@
 'use strict';
 /** A small DOM, enough to run the real scripts of the portal in Node without dependencies. */
+void globalThis.MessageEvent; // loaded with the Event of Node, before the one below takes its name
 const sinks = []; // every write to innerHTML or insertAdjacentHTML
 const attrsLog = []; // href, src, style and on* that were set
 const scrolls = [];

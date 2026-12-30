@@ -4,7 +4,7 @@
   const J = window.J365;
   const root = document.getElementById('j365tp-app');
   if (!J || !root) return;
-  const { CFG, t, h, raw, svg, fmtDate, fmtDay, num, sleep, api, logo, themeToggle, langSwitch, toast, reveal, quoteCsvField, withDeadline, waitFor } = J;
+  const { CFG, t, h, raw, svg, fmtDate, fmtDay, num, sleep, api, logo, themeToggle, langSwitch, toast, reveal, quoteCsvField, breathe, withDeadline, waitFor } = J;
   const APP = CFG.appName || 'Tenant Jornada365';
 
   const yesNo = (v) => (v === null || v === undefined ? '—' : v ? t('Sim') : t('Não'));
@@ -283,7 +283,7 @@
    * Distributions the screen does not draw, read from the table itself: status/boolean/categorical columns
    * (2–30 values; arrays only when the column opts in with xlGroup) → top 8 + "Outros".
    */
-  function autoDistributions(rows, columns, skip, max) {
+  async function autoDistributions(rows, columns, skip, max) {
     const out = [];
     if (!rows.length || max <= 0) return out;
     const ID_KEYS = /^(id|upn|mail|displayName|name|url|serial|deviceId|intuneId|skuId|appId|clientId|principalId|roleId|owner|ownerUpn|primaryUser|rule|description|remediation|message)$/;
@@ -295,6 +295,8 @@
       const counts = new Map();
       let arrays = false, bad = false, seen = 0;
       for (const r of rows) {
+        const pause = breathe();
+        if (pause) await pause;
         let v0;
         try { v0 = c.export ? c.export(r) : (c.value ? c.value(r) : r[c.key]); } catch (e) { bad = true; break; }
         if (Array.isArray(v0)) { arrays = true; if (c.xlGroup !== true) { bad = true; break; } }
@@ -324,20 +326,25 @@
   const dateFmt = (withTime) => ((CFG.lang || 'pt') === 'en' ? 'yyyy-mm-dd' : 'dd/mm/yyyy') + (withTime ? ' hh:mm' : '');
 
   /** Columns → typed matrix, formats, widths and the badge colours the screen uses for each value. */
-  function tableModel(rows, columns) {
+  async function tableModel(rows, columns) {
     const cols = columns.filter((c) => c.label);
     const heads = cols.map((c) => t(c.xlLabel || c.label));
     const kinds = cols.map(() => ({ n: 0, dt: 0, d: 0, s: 0, int: true, len: [] }));
-    const data = rows.map((r) => cols.map((c, i) => {
-      const raw0 = c.export ? c.export(r) : (c.value ? c.value(r) : r[c.key]);
-      const cv = cellOf(raw0, c.key);
-      const k = kinds[i];
-      if (cv.k) k[cv.k]++;
-      if (cv.k === 'n' && !Number.isInteger(cv.v)) k.int = false;
-      if (k.len.length < 400 && cv.v !== null) k.len.push(cv.k === 's' ? String(cv.v).length : 12);
-      // Report payloads express percentages on a 0–100 scale. Excel percentages use 0–1.
-      return cv.k === 'n' && heads[i].includes('%') ? cv.v / 100 : cv.v;
-    }));
+    const data = [];
+    for (const r of rows) {
+      data.push(cols.map((c, i) => {
+        const raw0 = c.export ? c.export(r) : (c.value ? c.value(r) : r[c.key]);
+        const cv = cellOf(raw0, c.key);
+        const k = kinds[i];
+        if (cv.k) k[cv.k]++;
+        if (cv.k === 'n' && !Number.isInteger(cv.v)) k.int = false;
+        if (k.len.length < 400 && cv.v !== null) k.len.push(cv.k === 's' ? String(cv.v).length : 12);
+        // Report payloads express percentages on a 0–100 scale. Excel percentages use 0–1.
+        return cv.k === 'n' && heads[i].includes('%') ? cv.v / 100 : cv.v;
+      }));
+      const pause = breathe();
+      if (pause) await pause;
+    }
     // Badge colour per exported value, read from the same render function the table uses on screen.
     const tones = cols.map((c, i) => {
       if (!c.render || c.exportOnly) return null;
@@ -585,7 +592,7 @@
       const bars = (sec.bars || []).filter((b) => b.items && b.items.length);
       const tb = (sec.tables || [])[0];
       const skip = new Set([...bars.map((b) => String(b.title || '').toLowerCase()), ...bars.filter((b) => b.opts && b.opts.key).map((b) => 'key:' + b.opts.key)]);
-      const dists = multi ? bars.slice(0, sec.type === 'overview' ? 3 : 2) : [...bars.slice(0, 6), ...(tb ? autoDistributions(tb.rows, tb.columns, skip, Math.max(0, 6 - bars.length)) : [])];
+      const dists = multi ? bars.slice(0, sec.type === 'overview' ? 3 : 2) : [...bars.slice(0, 6), ...(tb ? await autoDistributions(tb.rows, tb.columns, skip, Math.max(0, 6 - bars.length)) : [])];
       for (const b of dists) r = distBlock(sum, r, b);
       if (sec.subtitle) { sum.height(r, 30); sum.set(r, 1, sec.subtitle, st.note).merge(r, 1, r, COLS); r += 2; }
       if (multi) r++;
@@ -637,7 +644,7 @@
     for (const sec of sections) {
       if (sec.error) continue;
       for (const tb of sec.tables || []) {
-        const m = tableModel(tb.rows, tb.columns);
+        const m = await tableModel(tb.rows, tb.columns);
         const ws = wb.sheet(tb.sheetName, { tab: XL.sky, zoom: 90, footer: footer(APP + ' — ' + sec.title) });
         tb.sheetName = ws.name;
         const lastC = Math.max(5, m.heads.length - 1);
@@ -790,14 +797,14 @@
     const panel = wrap.closest('.panel[data-report]');
     const sec = panel ? harvestPanel(panel) : { title: t(name) };
     const own = TABLE_DATA.get(wrap) || {};
-    sec.tables = [{ rows, columns, name, note, sheet: own.sheet || '', title: own.title || '' }];
+    sec.tables = [{ rows: [...rows], columns, name, note, sheet: own.sheet || '', title: own.title || '' }];
     const title = sec.title || t(name);
     try {
       toast(t('Gerando o Excel…'), 'info', 2000);
       await buildWorkbook([sec], { title, file: `${name}-${stamp()}.xlsx`, scope: note || t('Visão atual da tabela') });
     } catch (e) {
       toast(e.message + ' ' + t('Exportando em CSV.'), 'warn');
-      exportRows(rows, columns, name, 'csv');
+      await exportCsv(rows, columns, name);
     }
   }
 
@@ -883,15 +890,16 @@
     return d;
   }
 
-  function exportRows(rows, columns, name, fmt) {
-    if (fmt === 'xlsx') { exportExcel(document.body, rows, columns, name, ''); return; }
+  async function exportCsv(rows, columns, name) {
     const cols = columns.filter((c) => c.label);
     const headers = cols.map((c) => t(c.xlLabel || c.label));
     const decimalComma = !String(CFG.intl || 'pt-BR').toLowerCase().startsWith('en');
     const separator = decimalComma ? ';' : ',';
     const parts = ['\ufeff', headers.map(quoteCsvField).join(separator)];
     let block = [];
-    for (const row of rows) {
+    for (const row of [...rows]) {
+      const pause = breathe();
+      if (pause) await pause;
       const cells = cols.map((c) => {
         const value = c.export ? c.export(row) : (c.value ? c.value(row) : row[c.key]);
         if (typeof value === 'number' && Number.isFinite(value)) {
@@ -940,7 +948,7 @@
       qTimer = setTimeout(() => draw(false), rows.length > 2000 ? 100 : 40);
     } });
     const count = h('span', { class: 'muted small count', role: 'status', 'aria-atomic': 'true' });
-    const btnCsv = h('button', { class: 'btn sm', type: 'button', title: 'Exportar os resultados em CSV', onclick: () => exportRows(current(), columns, name, 'csv') }, raw('CSV'));
+    const btnCsv = h('button', { class: 'btn sm', type: 'button', title: 'Exportar os resultados em CSV', onclick: (e) => { const b = e.currentTarget; b.disabled = true; exportCsv(current(), columns, name).finally(() => { b.disabled = false; }); } }, raw('CSV'));
     const btnXlsx = h('button', { class: 'btn sm xl', type: 'button', title: 'Exportar os resultados em Excel', onclick: (e) => { const b = e.currentTarget; b.disabled = true; exportExcel(wrap, current(), columns, name, describe()).finally(() => { b.disabled = false; }); } }, raw('Excel'));
     const downloads = h('div', { class: 'tb-actions', role: 'group', 'aria-label': 'Exportar' }, icon('download'), btnCsv, btnXlsx);
     toolbar.append(h('label', { class: 'search' }, icon('search'), search), count);
@@ -1319,7 +1327,8 @@
       // Share of a total ("12% do total") when the view says what the total is, or a note about the number.
       const share = k.note && !missing ? h('span', { class: 'kpi-of' }, raw(k.note)) : numeric && +k.of > 0 ? h('span', { class: 'kpi-of' }, raw(t(k.ofText || '{p} do total', { p: fmtPct(pctOf(Number(k.value), +k.of)) }))) : null;
       // Labels may break after "/" ("Enterprise/Education") instead of in the middle of a word.
-      const el = h(k.onclick ? 'button' : 'div', { class: 'kpi ' + (missing ? 'unavailable' : k.cls || '') + (k.onclick ? ' link' : ''), type: k.onclick ? 'button' : null, onclick: k.onclick || null, title: k.title || (missing ? 'Não disponível' : null), style: `--i:${i}` },
+      const open = missing ? null : k.onclick; // a number that could not be read has no list behind it
+      const el = h(open ? 'button' : 'div', { class: 'kpi ' + (missing ? 'unavailable' : k.cls || '') + (open ? ' link' : ''), type: open ? 'button' : null, onclick: open || null, title: k.title || (missing ? 'Não disponível' : null), style: `--i:${i}` },
         h('span', { class: 'l' }, h('i', { class: 'kdot', 'aria-hidden': 'true' }), h('span', null, raw(t(k.label).replace(/\//g, '/\u200b')))), v, share);
       if (missing) v.textContent = '—';
       else if (k.format) v.textContent = k.format(k.value);
@@ -4929,18 +4938,54 @@
     return view;
   };
 
+  /** Events of the audit by code. A code without a name (older versions) is shown as it is. */
+  const AUDIT_EVENTS = {
+    report_start: 'Relatório iniciado', report_done: 'Relatório concluído', report_error: 'Falha no relatório', report_discard: 'Relatório descartado',
+    report_names_shown: 'Nomes exibidos nos relatórios de uso', report_names_concealed: 'Nomes ocultados nos relatórios de uso', report_names_failed: 'Falha ao mudar a exibição de nomes',
+    login_success: 'Login concluído', login_error: 'Falha no login', logout: 'Saída',
+    login_denied_role: 'Login recusado: sem função autorizada', login_denied_tenant: 'Login recusado: organização não permitida',
+    login_tenant_not_connected: 'Login recusado: organização não conectada', login_tenant_revoked: 'Login recusado: acesso suspenso pelo operador',
+    login_tenant_disconnected: 'Aprovação do aplicativo removida no Entra ID',
+    login_app_unknown: 'Login recusado: aplicativo não reconhecido', login_app_check_failed: 'Falha ao conferir o aplicativo do tenant',
+    session_recheck_failed: 'Sessão encerrada: função não confirmada', session_revoked_entra: 'Sessão encerrada: revogada no Entra ID', session_revoked_role: 'Sessão encerrada: conta ou função sem acesso',
+    access_problem: 'Problema de acesso',
+    consent_auto_start: 'Aprovação do aplicativo iniciada', consent_granted: 'Aprovação do aplicativo concedida', consent_error: 'Falha no consentimento',
+    consent_denied_tenant: 'Aprovação recusada: organização não permitida', consent_tenant_revoked: 'Aprovação recusada: acesso suspenso pelo operador',
+    bootstrap_signed_in: 'Configuração do portal: conta confirmada', bootstrap_done: 'Configuração do portal concluída', bootstrap_error: 'Falha na configuração do portal',
+    onboard_signed_in: 'Conexão do tenant: conta confirmada', onboard_done: 'Conexão do tenant concluída', onboard_error: 'Falha na conexão do tenant',
+    onboard_other_app: 'Conexão do tenant: outro aplicativo do portal encontrado', tenant_app_registered: 'Aplicativo do tenant registrado',
+    tenant_settings: 'Configurações do tenant', allowlist_add: 'Aplicativo homologado', allowlist_remove: 'Homologação removida',
+    action_started: 'Ação remota iniciada', action_authorized: 'Ação remota autorizada', action_auth_error: 'Falha na autorização da ação remota',
+    action_auth_mismatch: 'Autorização recusada: outra conta', action_auth_rejected: 'Autorização recusada: origem não reconhecida', action_auth_scope_missing: 'Autorização sem a permissão necessária',
+    admin_tenant_activate: 'Acesso reativado pelo operador', admin_tenant_revoke: 'Acesso suspenso pelo operador',
+    admin_tenant_clear_cache: 'Dados temporários apagados pelo operador', admin_tenant_delete: 'Tenant removido pelo operador',
+    diagnostics: 'Diagnóstico dos relatórios',
+  };
+  const AUDIT_DETAILS = {
+    report: 'Relatório', rows: 'Linhas', error: 'Erro', status: 'Status HTTP', reason: 'Motivo', roles: 'Funções', cap: 'Serviço', action: 'Operação', count: 'Quantidade',
+    kind: 'Tipo da falha', code: 'Código', class: 'Classe do erro', where: 'Local no código', ms: 'Código da Microsoft', trace: 'Rastreamento da Microsoft', incident: 'Incidente',
+    stage: 'Etapa', step: 'Etapa', problem: 'Problema', description: 'Descrição', changed: 'Alterações', on: 'Momento', state: 'Aprovação', consent: 'Aprovação', granted: 'Permissões concedidas',
+    via: 'Origem', site: 'Origem', flow: 'Fluxo', method: 'Método', model: 'Modelo', client_id: 'ID do aplicativo', registered: 'Já registrado', replaced: 'Substituiu o anterior',
+    update: 'Atualização', verified: 'Verificado', conceal: 'Ocultar nomes', autoExpand: 'Expansão automática', reports: 'Relatórios', failed: 'Falhas',
+    id: 'Regra', app_name: 'Aplicativo', publisher: 'Fabricante', platform: 'Plataforma', match_type: 'Correspondência', notes: 'Observação',
+  };
+  const AUDIT_HIDDEN = ['tenant_id', 'created_by', 'created_at'];
+  function auditDetails(details) {
+    const value = (k, v) => {
+      if (k === 'report') return t(SHEET_NAMES[v] || v);
+      if (k === 'cap') return { intune: 'Intune', exchange: 'Exchange' }[v] || v;
+      if (typeof v === 'boolean') return yesNo(v);
+      if (typeof v === 'number' && !['status', 'id'].includes(k)) return num(v);
+      if (Array.isArray(v)) return v.join(', ') || '—';
+      return typeof v === 'object' && v !== null ? JSON.stringify(v) : String(v ?? '') || '—';
+    };
+    return Object.entries(details || {}).filter(([k]) => !AUDIT_HIDDEN.includes(k)).map(([k, v]) => (AUDIT_DETAILS[k] ? t(AUDIT_DETAILS[k]) : k) + ' · ' + value(k, v)).join('  /  ');
+  }
   views.audit = () => {
     const P = App.me.privacy || CFG.privacy || {};
     const box = h('div', { class: 'panel' }, workspaceHeading('Auditoria do tenant', t('Eventos deste portal, guardados por {n} dias. Filtre todo o período e carregue eventos anteriores para ampliar a pesquisa ou exportação.', { n: P.auditDays || 30 })));
     const ACTOR = { you: ['Você', 'info'], other: ['Outro usuário (pseudônimo)', ''], system: ['Sistema', 'ok'] };
-    const actions = { report_done: 'Relatório concluído', report_start: 'Relatório iniciado', report_error: 'Falha no relatório',
-      login_success: 'Login concluído', login_error: 'Falha no login', consent_error: 'Falha no consentimento',
-      tenant_settings: 'Configurações do tenant', report_discard: 'Relatório descartado' };
-    const keys = { report: 'Relatório', rows: 'Linhas', error: 'Erro', status: 'Estado', reason: 'Motivo', roles: 'Funções', cap: 'Operação' };
-    const summarize = (details) => Object.entries(details || {}).map(([k, v]) => {
-      const val = typeof v === 'object' && v !== null ? (Array.isArray(v) ? v.join(', ') : JSON.stringify(v)) : String(v ?? '—');
-      return t(keys[k] || k) + ' · ' + (k === 'report' ? t(SHEET_NAMES[val] || val) : val);
-    }).join('  /  ');
+    const name = (code) => (AUDIT_EVENTS[code] ? t(AUDIT_EVENTS[code]) : code);
     const actor = h('select', { class: 'j365-input' }, h('option', { value: '' }, 'Todos'), ...Object.entries(ACTOR).map(([value, [label]]) => h('option', { value }, label)));
     const action = h('select', { class: 'j365-input' }, h('option', { value: '' }, 'Todas'));
     const from = h('input', { class: 'j365-input', type: 'date' }), to = h('input', { class: 'j365-input', type: 'date' });
@@ -4972,15 +5017,15 @@
         if (!append) {
           query = filters;
           rows.length = 0;
-          action.replaceChildren(h('option', { value: '' }, 'Todas'), ...(page.actions || []).map((id) => h('option', { value: id }, actions[id] || id)));
+          action.replaceChildren(h('option', { value: '' }, 'Todas'), ...(page.actions || []).map((id) => [id, name(id)]).sort((a, b) => a[1].localeCompare(b[1], CFG.intl)).map(([id, label]) => h('option', { value: id }, raw(label))));
           action.value = query.action;
         }
-        rows.push(...page.rows.map((r) => ({ ...r, event: t(actions[r.action] || r.action), description: summarize(r.details), actorLabel: t(ACTOR[r.actor]?.[0] || r.actor) })));
+        rows.push(...page.rows.map((r) => ({ ...r, event: name(r.action), description: auditDetails(r.details), actorLabel: t(ACTOR[r.actor]?.[0] || r.actor) })));
         if (append && table) table.redraw();
         else {
           table = DataTable({ rows, name: 'auditoria', columns: [
             { key: 'ts', label: 'Quando', render: (r) => fmtDate(r.ts.replace(' ', 'T') + 'Z'), export: (r) => r.ts.replace(' ', 'T') + 'Z' },
-            { key: 'event', label: 'Ação' }, { key: 'action', label: 'Código do evento', exportOnly: true },
+            { key: 'event', label: 'Ação', render: (r) => raw(r.event) }, { key: 'action', label: 'Código do evento', exportOnly: true },
             { key: 'actorLabel', label: 'Ator', render: (r) => badge(r.actorLabel, ACTOR[r.actor]?.[1]) },
             { key: 'description', label: 'Detalhes', wrap: true },
           ] });

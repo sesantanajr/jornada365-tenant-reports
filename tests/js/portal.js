@@ -11,7 +11,7 @@ const dictionary = (lang) => (lang === 'pt-BR' ? {} : JSON.parse(read('languages
 const INTL = { 'pt-BR': 'pt-BR', es: 'es', en: 'en-US' };
 const REPORTS = ['overview', 'identity', 'mfa', 'guests', 'privileged', 'risk', 'devices', 'devicescore', 'apps', 'managed_apps', 'intune_assignments', 'ca', 'authpolicies', 'appsec', 'securescore', 'identityscore', 'licensing', 'usage', 'mailboxes', 'storage', 'act_sync', 'groups', 'domains'];
 /** Internal functions of portal.js that the tests call. */
-const INSIDE = ['DataTable', 'views', 'App', 'Actions', 'buildWorkbook', 'followJob', 'followReadJob', 'runReport', 'fetchReport', 'readIssue', 'reportNotice', 'renderShell', 'renderLanding', 'kpis', 'modal', 'kv', 'list', 'NAV'];
+const INSIDE = ['DataTable', 'views', 'App', 'Actions', 'buildWorkbook', 'followJob', 'followReadJob', 'runReport', 'fetchReport', 'readIssue', 'reportNotice', 'renderShell', 'renderLanding', 'kpis', 'modal', 'kv', 'list', 'NAV', 'AUDIT_EVENTS', 'AUDIT_DETAILS'];
 
 const account = () => ({
   tenant: { id: '11111111-1111-4111-8111-111111111111', name: 'Contoso', domain: 'contoso.example' },

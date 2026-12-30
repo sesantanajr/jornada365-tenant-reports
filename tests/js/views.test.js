@@ -22,6 +22,28 @@ function payloads(scenario, mark = '') {
 }
 process.on('exit', () => { for (const folder of Object.values(folders)) fs.rmSync(folder, { recursive: true, force: true }); });
 
+/** Every event the plugin writes for a tenant, with the names of its details, read from the PHP code. */
+const EVENTS = new Map([['admin_tenant_revoke', []], ['admin_tenant_activate', []], ['admin_tenant_clear_cache', []], ['admin_tenant_delete', []], ['report_discard', ['report']]]);
+(function collect(folder) {
+  for (const entry of fs.readdirSync(folder, { withFileTypes: true })) {
+    const file = path.join(folder, entry.name);
+    if (entry.isDirectory()) { collect(file); continue; }
+    if (!file.endsWith('.php')) continue;
+    for (const [, first, rest] of fs.readFileSync(file, 'utf8').matchAll(/Audit::log\( (.+?), (.+)\);/g)) {
+      if (rest.startsWith("''")) continue; // without a tenant: only the WordPress panel shows it
+      for (const [, code] of first.matchAll(/'([a-z_]{5,})'/g)) {
+        if (code !== 'admin_tenant_') EVENTS.set(code, [...new Set([...(EVENTS.get(code) || []), ...[...rest.matchAll(/'(\w+)' +=>/g)].map((m) => m[1])])]);
+      }
+    }
+  }
+})(path.join(__dirname, '../../wordpress/jornada365-tenant-portal/includes'));
+EVENTS.set('report_error', ['report', 'kind', 'status', 'code', 'class', 'where']);
+EVENTS.set('allowlist_add', ['tenant_id', 'app_name', 'publisher', 'platform', 'match_type', 'notes', 'created_by', 'created_at', 'id']);
+const audit = () => ({
+  rows: [...EVENTS].map(([action, details], i) => ({ ts: '2026-12-29 10:00:00', action, actor: ['you', 'other', 'system'][i % 3], details: Object.fromEntries(details.map((key) => [key, key === 'report' ? 'identity' : key === 'cap' ? 'intune' : 'X1'])) })),
+  actions: [...EVENTS.keys()], nextCursor: null,
+});
+
 /** The REST API, with every report ready. */
 function server(folder) {
   const ready = new Map();
@@ -38,13 +60,15 @@ function server(folder) {
     }
     if (/\/result$/.test(route)) return answer(200, ready.get(route.split('/')[1]));
     if (/\/discard$/.test(route)) return answer(200, { discarded: true });
-    if (route === 'audit') return answer(200, { rows: [] });
+    if (/^audit\b/.test(route)) return answer(200, audit());
     return answer(404, { code: 'rest_no_route', message: 'unexpected: ' + route });
   };
 }
-const REPORT_VIEWS = ['overview', 'identity', 'inactive', 'mfa', 'guests', 'privileged', 'risk', 'devices', 'devicescore', 'apps', 'managed_apps', 'ca', 'authpolicies', 'appsec', 'securescore', 'licensing', 'usage', 'mailboxes', 'storage', 'sync', 'groups', 'domains'];
+const REPORT_VIEWS = ['overview', 'identity', 'inactive', 'mfa', 'guests', 'privileged', 'risk', 'devices', 'devicescore', 'apps', 'managed_apps', 'ca', 'authpolicies', 'appsec', 'securescore', 'identityscore', 'licensing', 'usage', 'mailboxes', 'storage', 'storage:sharepoint', 'audit', 'sync', 'groups', 'domains'];
 async function show(portal, view) {
-  const panel = portal.views[view]();
+  const [name, tab] = view.split(':');
+  portal.App.params.storageTab = tab || 'onedrive';
+  const panel = portal.views[name]();
   portal.root.replaceChildren(panel);
   for (let i = 0; i < 200; i++) {
     await wait(2);
@@ -83,6 +107,22 @@ for (const scenario of ['complete', 'basic', 'empty']) {
     assert.deepEqual(wrong, []);
   });
 }
+
+test('the audit names every event and every detail', async () => {
+  const portal = boot({ fetch: server(payloads('complete')) });
+  const panel = await show(portal, 'audit');
+  assert.ok(EVENTS.size > 40, EVENTS.size + ' events found in the code');
+  assert.deepEqual([...EVENTS.keys()].filter((code) => !portal.AUDIT_EVENTS[code]), []);
+  assert.deepEqual([...new Set([...EVENTS.values()].flat())].filter((key) => !portal.AUDIT_DETAILS[key] && !['tenant_id', 'created_by', 'created_at'].includes(key)), []);
+  assert.equal(shown(panel.querySelector('.dt')), EVENTS.size);
+  assert.doesNotMatch(text(panel.querySelector('.dt')), /created_by|tenant_id/);
+});
+
+test('a number that could not be read is not a button', () => {
+  const portal = boot();
+  const box = portal.kpis([{ label: 'A', value: null, onclick() {} }, { label: 'B', value: 0, onclick() {} }]);
+  assert.deepEqual([...box.querySelectorAll('.kpi')].map((el) => [el.tagName, el.classList.contains('link')]), [['DIV', false], ['BUTTON', true]]);
+});
 
 /** Every text on the screen, tooltips included. */
 function texts(root) {

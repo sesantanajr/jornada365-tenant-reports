@@ -429,5 +429,19 @@
     return '"' + text.replace(/"/g, '""') + '"';
   }
 
-  window.J365 = { quoteCsvField, CFG, RM, t, h, raw, svg, esc, fmtDate, fmtDay, num, sleep, cookie, theme, setLang, themeToggle, langSwitch, logo, cloudSvg, MS_LOGO, api, withDeadline, waitFor, wpApi, copyText, reveal, spotlight, countUp, magnet, toast, dialog, closeDialogs };
+  const SLICE_MS = 24;
+  let sliceEnd = 0;
+  /**
+   * For loops over tens of thousands of rows: null while the current slice of time lasts, then a
+   * promise that lets the browser draw and answer the user.
+   *   const pause = breathe(); if (pause) await pause;
+   * It waits for a message because a timer can take a whole second in a tab in the background.
+   */
+  const breathe = () => (performance.now() < sliceEnd ? null : new Promise((resolve) => {
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = () => { port1.close(); sliceEnd = performance.now() + SLICE_MS; resolve(); };
+    port2.postMessage(0);
+  }));
+
+  window.J365 = { quoteCsvField, breathe, CFG, RM, t, h, raw, svg, esc, fmtDate, fmtDay, num, sleep, cookie, theme, setLang, themeToggle, langSwitch, logo, cloudSvg, MS_LOGO, api, withDeadline, waitFor, wpApi, copyText, reveal, spotlight, countUp, magnet, toast, dialog, closeDialogs };
 })();

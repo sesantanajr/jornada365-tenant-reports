@@ -7,6 +7,9 @@
  * e.g. the brand logo), gradient fills and print titles. Nothing is
  * sent anywhere: the workbook is zipped in memory (deflate via CompressionStream when available)
  * and handed to the browser as a download. No third-party code, no CDN.
+ *
+ * Tens of thousands of rows take seconds to write: the work is cut in short slices (breathe, in
+ * core.js) so the page keeps answering meanwhile.
  */
 (function (global) {
   'use strict';
@@ -30,7 +33,9 @@
 
   /* -------------------------------------------------------------- helpers */
   // Characters XML 1.0 forbids (and lone surrogates) are dropped; markup characters are escaped.
-  const clean = (s) => String(s).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F￾￿]/g, '').replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(^|[^\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '$1');
+  const SUSPECT = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uD800-\uDFFF\uFFFE\uFFFF]/;
+  const clean = (s) => (SUSPECT.test(s = String(s)) ? scrub(s) : s);
+  const scrub = (s) => s.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F￾￿]/g, '').replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(^|[^\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '$1');
   const esc = (s) => clean(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const colName = (c) => { let s = '', n = c + 1; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; };
   const ref = (r, c) => colName(c) + (r + 1);
@@ -42,15 +47,33 @@
   /** Excel serial date (local wall-clock time, 1900 date system). */
   const serial = (d) => (d.getTime() - d.getTimezoneOffset() * 60000) / 86400000 + 25569;
 
+  const breathe = (global.J365 && global.J365.breathe) || (() => null);
+
   /* ----------------------------------------------------------------- zip */
   const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
-  const crc32 = (b) => { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
-  async function deflate(bytes) {
-    if (typeof CompressionStream === 'undefined') return null;
-    try {
-      const stream = new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate-raw'));
-      return new Uint8Array(await new Response(stream).arrayBuffer());
-    } catch (e) { return null; }
+  const crcOf = (c, b) => { for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 0xFF] ^ (c >>> 8); return c; };
+  function compressor() {
+    try { return new CompressionStream('deflate-raw'); } catch (e) { return null; } // browsers without it store the text as it is
+  }
+  /** Contents of one file: a text, pieces of a text or the bytes of a picture (already compressed). */
+  async function pack(data, enc) {
+    const pieces = Array.isArray(data) ? data : [data];
+    const stream = data instanceof Uint8Array ? null : compressor();
+    const writer = stream && stream.writable.getWriter();
+    const packed = stream && new Response(stream.readable).arrayBuffer();
+    const plain = [];
+    let crc = 0xFFFFFFFF, size = 0;
+    for (const piece of pieces) {
+      const bytes = typeof piece === 'string' ? enc.encode(piece) : piece;
+      crc = crcOf(crc, bytes);
+      size += bytes.length;
+      if (writer) await writer.write(bytes); else plain.push(bytes);
+      const pause = breathe();
+      if (pause) await pause;
+    }
+    if (writer) await writer.close();
+    const parts = packed ? [new Uint8Array(await packed)] : plain;
+    return { method: packed ? 8 : 0, crc: (crc ^ 0xFFFFFFFF) >>> 0, size, parts, length: parts.reduce((n, p) => n + p.length, 0) };
   }
   async function zip(files) {
     const enc = new TextEncoder();
@@ -61,21 +84,18 @@
     const date = (((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate()) & 0xFFFF;
     for (const f of files) {
       const name = enc.encode(f.name);
-      const raw = typeof f.data === 'string' ? enc.encode(f.data) : f.data;
-      const crc = crc32(raw);
-      let method = 0, body = raw;
-      if (raw.length > 512) { const z = await deflate(raw); if (z && z.length < raw.length) { method = 8; body = z; } }
+      const { method, crc, size, parts, length } = await pack(f.data, enc);
       const lh = new DataView(new ArrayBuffer(30));
       lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true); lh.setUint16(8, method, true);
-      lh.setUint16(10, time, true); lh.setUint16(12, date, true); lh.setUint32(14, crc, true); lh.setUint32(18, body.length, true);
-      lh.setUint32(22, raw.length, true); lh.setUint16(26, name.length, true); lh.setUint16(28, 0, true);
-      out.push(new Uint8Array(lh.buffer), name, body);
+      lh.setUint16(10, time, true); lh.setUint16(12, date, true); lh.setUint32(14, crc, true); lh.setUint32(18, length, true);
+      lh.setUint32(22, size, true); lh.setUint16(26, name.length, true); lh.setUint16(28, 0, true);
+      out.push(new Uint8Array(lh.buffer), name, ...parts);
       const ch = new DataView(new ArrayBuffer(46));
       ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true); ch.setUint16(8, 0x0800, true); ch.setUint16(10, method, true);
-      ch.setUint16(12, time, true); ch.setUint16(14, date, true); ch.setUint32(16, crc, true); ch.setUint32(20, body.length, true); ch.setUint32(24, raw.length, true);
+      ch.setUint16(12, time, true); ch.setUint16(14, date, true); ch.setUint32(16, crc, true); ch.setUint32(20, length, true); ch.setUint32(24, size, true);
       ch.setUint16(28, name.length, true); ch.setUint32(42, offset, true);
       central.push(new Uint8Array(ch.buffer), name);
-      offset += 30 + name.length + body.length;
+      offset += 30 + name.length + length;
     }
     const size = central.reduce((a, b) => a + b.length, 0);
     const end = new DataView(new ArrayBuffer(22));
@@ -160,7 +180,7 @@
   class Sheet {
     constructor(book, name, opts = {}) {
       this.book = book; this.name = name; this.opts = opts;
-      this.cells = new Map(); this.widths = {}; this.heights = {}; this.merges = [];
+      this.cells = new Map(); this.bodies = []; this.widths = {}; this.heights = {}; this.merges = [];
       this.cfs = []; this.tables = []; this.charts = []; this.pics = []; this.links = []; this.pane = null; this.titles = null; this.maxR = 0; this.maxC = 0;
     }
     /** v: number | string | boolean | Date | null | { f: 'FORMULA', v?: cached }; style: cellXfs index */
@@ -228,15 +248,34 @@
       });
       heads.forEach((hh, i) => this.set(r, c + i, hh, headerStyle));
       const body = rows.length ? rows : [heads.map(() => null)];
-      body.forEach((row, ri) => heads.forEach((_, i) => this.set(r + 1 + ri, c + i, row[i] === undefined ? null : row[i], colStyles[i] || 0)));
       const box = { r1: r, c1: c, r2: r + body.length, c2: c + heads.length - 1 };
+      // The rows stay as they came: one object per cell would need hundreds of MB in a large table.
+      this.bodies.push({ r: r + 1, c, rows: body, columns: heads.length, styles: heads.map((_, i) => colStyles[i] || 0) });
+      this.maxR = Math.max(this.maxR, box.r2);
+      this.maxC = Math.max(this.maxC, box.c2);
       this.tables.push({ id: ++this.book.tableSeq, name: this.book.tableName(name), ref: rng(box.r1, box.c1, box.r2, box.c2), heads, style });
       return box;
     }
     /** Native chart anchored over cells. spec: { type: 'bar'|'col'|'doughnut', title, cats: [r1,c1,r2,c2], vals: [...], labels, values, colors, from: [c,r], to: [c,r], fmt } */
     chart(spec) { this.charts.push(Object.assign({ id: ++this.book.chartSeq }, spec)); return this; }
 
-    xml(sst) {
+    /** One cell as XML. */
+    cell(at, v, s, sst) {
+      if (v === null || v === undefined || v === '') return `<c r="${at}"${s ? ` s="${s}"` : ''}/>`;
+      if (typeof v === 'string') {
+        // Tenant-controlled text that looks like a formula (= + - @) stays text even if someone edits the cell.
+        const style = /^[=+\-@]/.test(v) ? this.book.styles.quoted(s || 0) : s;
+        return `<c r="${at}"${style ? ` s="${style}"` : ''} t="s"><v>${sst.add(v)}</v></c>`;
+      }
+      const head = `<c r="${at}"${s ? ` s="${s}"` : ''}`;
+      if (typeof v === 'number') return Number.isFinite(v) ? `${head}><v>${num(v)}</v></c>` : `${head}/>`;
+      if (typeof v === 'boolean') return `${head} t="b"><v>${v ? 1 : 0}</v></c>`;
+      if (v instanceof Date) return isNaN(v.getTime()) ? `${head}/>` : `${head}><v>${num(serial(v))}</v></c>`;
+      if (typeof v === 'object' && v.f) return `${head}><f>${esc(v.f)}</f>${v.v !== undefined ? `<v>${num(+v.v)}</v>` : ''}</c>`;
+      return this.cell(at, String(v), s, sst);
+    }
+    /** The sheet as pieces of XML. */
+    async xml(sst) {
       const o = this.opts;
       const parts = [XML, `<worksheet xmlns="${NS_MAIN}" xmlns:r="${NS_R}">`];
       parts.push(`<sheetPr>${o.tab ? `<tabColor rgb="FF${hex(o.tab)}"/>` : ''}<pageSetUpPr fitToPage="1"/></sheetPr>`);
@@ -252,31 +291,32 @@
       const cols = Object.keys(this.widths).map(Number).sort((a, b) => a - b);
       if (cols.length) parts.push(`<cols>${cols.map((c) => `<col min="${c + 1}" max="${c + 1}" width="${num(Math.max(1, Math.min(120, this.widths[c])))}" customWidth="1"/>`).join('')}</cols>`);
       parts.push('<sheetData>');
-      const rows = [...new Set([...this.cells.keys(), ...Object.keys(this.heights).map(Number)])].sort((a, b) => a - b);
-      for (const r of rows) {
+      const names = Array.from({ length: this.maxC + 1 }, (_, c) => colName(c));
+      const last = Math.max(this.maxR, ...Object.keys(this.heights).map(Number));
+      let xml = '';
+      for (let r = 0; r <= last; r++) {
         const ht = this.heights[r];
-        const row = this.cells.get(r);
-        let xml = `<row r="${r + 1}"${ht ? ` ht="${num(ht)}" customHeight="1"` : ''}>`;
-        if (row) {
-          for (const c of [...row.keys()].sort((a, b) => a - b)) {
-            const { v, s } = row.get(c);
-            const at = `r="${ref(r, c)}"${s ? ` s="${s}"` : ''}`;
-            if (v === null || v === undefined || v === '') xml += `<c ${at}/>`;
-            else if (typeof v === 'number') xml += Number.isFinite(v) ? `<c ${at}><v>${num(v)}</v></c>` : `<c ${at}/>`;
-            else if (typeof v === 'boolean') xml += `<c ${at} t="b"><v>${v ? 1 : 0}</v></c>`;
-            else if (v instanceof Date) xml += isNaN(v.getTime()) ? `<c ${at}/>` : `<c ${at}><v>${num(serial(v))}</v></c>`;
-            else if (typeof v === 'object' && v.f) xml += `<c ${at}><f>${esc(v.f)}</f>${v.v !== undefined ? `<v>${num(+v.v)}</v>` : ''}</c>`;
-            else {
-              // Tenant-controlled text that looks like a formula (= + - @) stays text even if someone edits the cell.
-              const txt = String(v);
-              const q = /^[=+\-@]/.test(txt) ? ` s="${this.book.styles.quoted(s || 0)}"` : (s ? ` s="${s}"` : '');
-              xml += `<c r="${ref(r, c)}"${q} t="s"><v>${sst.add(txt)}</v></c>`;
-            }
-          }
+        const own = this.cells.get(r); // cells set one by one, over the table when both exist
+        const body = this.bodies.find((b) => r >= b.r && r < b.r + b.rows.length);
+        if (!own && !body && ht === undefined) continue;
+        xml += `<row r="${r + 1}"${ht ? ` ht="${num(ht)}" customHeight="1"` : ''}>`;
+        const line = body ? body.rows[r - body.r] : [];
+        if (body && !own) {
+          for (let i = 0; i < body.columns; i++) xml += this.cell(names[body.c + i] + (r + 1), line[i], body.styles[i], sst);
+        } else if (own) {
+          const row = new Map(own);
+          if (body) for (let i = 0; i < body.columns; i++) if (!row.has(body.c + i)) row.set(body.c + i, { v: line[i], s: body.styles[i] });
+          for (const c of [...row.keys()].sort((a, b) => a - b)) xml += this.cell(names[c] + (r + 1), row.get(c).v, row.get(c).s, sst);
         }
-        parts.push(xml + '</row>');
+        xml += '</row>';
+        if (xml.length > 65536) {
+          parts.push(xml);
+          xml = '';
+          const pause = breathe();
+          if (pause) await pause;
+        }
       }
-      parts.push('</sheetData>');
+      parts.push(xml, '</sheetData>');
       if (this.merges.length) parts.push(`<mergeCells count="${this.merges.length}">${this.merges.map((m) => `<mergeCell ref="${m}"/>`).join('')}</mergeCells>`);
       let prio = 1;
       for (const cf of this.cfs) parts.push(`<conditionalFormatting sqref="${cf.sqref}">${cf.rule(prio++)}</conditionalFormatting>`);
@@ -287,7 +327,7 @@
       if (this.charts.length || this.pics.length) parts.push('<drawing r:id="rIdDr"/>');
       if (this.tables.length) parts.push(`<tableParts count="${this.tables.length}">${this.tables.map((t, i) => `<tablePart r:id="rIdT${i + 1}"/>`).join('')}</tableParts>`);
       parts.push('</worksheet>');
-      return parts.join('');
+      return parts;
     }
   }
 
@@ -361,14 +401,29 @@
   class SharedStrings {
     constructor() { this.map = new Map(); this.list = []; this.count = 0; }
     add(s) {
+      this.count++;
+      let at = this.map.get(s);
+      if (at !== undefined) return at;
       let v = clean(s);
       if (v.length > MAX_TEXT) v = v.slice(0, MAX_TEXT - 1) + '…';
-      this.count++;
-      if (!this.map.has(v)) { this.map.set(v, this.list.length); this.list.push(v); }
-      return this.map.get(v);
+      at = this.map.get(v);
+      if (at === undefined) { at = this.list.length; this.map.set(v, at); this.list.push(v); }
+      return at;
     }
-    xml() {
-      return XML + `<sst xmlns="${NS_MAIN}" count="${this.count}" uniqueCount="${this.list.length}">${this.list.map((s) => `<si><t xml:space="preserve">${esc(s)}</t></si>`).join('')}</sst>`;
+    async xml() {
+      const parts = [XML + `<sst xmlns="${NS_MAIN}" count="${this.count}" uniqueCount="${this.list.length}">`];
+      let xml = '';
+      for (const s of this.list) {
+        xml += `<si><t xml:space="preserve">${esc(s)}</t></si>`;
+        if (xml.length > 65536) {
+          parts.push(xml);
+          xml = '';
+          const pause = breathe();
+          if (pause) await pause;
+        }
+      }
+      parts.push(xml, '</sst>');
+      return parts;
     }
   }
 
@@ -413,9 +468,9 @@
       const types = [];
       const wbRels = [];
       let drawingSeq = 0;
-      this.sheets.forEach((s, i) => {
+      for (const [i, s] of this.sheets.entries()) {
         const n = i + 1;
-        files.push({ name: `xl/worksheets/sheet${n}.xml`, data: s.xml(sst) });
+        files.push({ name: `xl/worksheets/sheet${n}.xml`, data: await s.xml(sst) });
         types.push(`<Override PartName="/xl/worksheets/sheet${n}.xml" ContentType="${CT.sheet}"/>`);
         wbRels.push({ id: 'rId' + n, type: REL('worksheet'), target: `worksheets/sheet${n}.xml` });
         const sRels = [];
@@ -439,7 +494,7 @@
           files.push({ name: `xl/drawings/_rels/drawing${d}.xml.rels`, data: rels(dRels) });
         }
         if (sRels.length) files.push({ name: `xl/worksheets/_rels/sheet${n}.xml.rels`, data: rels(sRels) });
-      });
+      }
       const k = this.sheets.length;
       wbRels.push({ id: 'rId' + (k + 1), type: REL('styles'), target: 'styles.xml' }, { id: 'rId' + (k + 2), type: REL('sharedStrings'), target: 'sharedStrings.xml' });
       for (const m of this.media) files.push({ name: `xl/media/image${m.n}.${m.ext}`, data: m.bytes });
@@ -448,7 +503,7 @@
       files.push({ name: 'xl/workbook.xml', data: XML + `<workbook xmlns="${NS_MAIN}" xmlns:r="${NS_R}"><workbookPr/><bookViews><workbookView xWindow="0" yWindow="0" windowWidth="28800" windowHeight="15600" activeTab="${active}"/></bookViews><sheets>${this.sheets.map((s, i) => `<sheet name="${esc(s.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets>${names ? `<definedNames>${names}</definedNames>` : ''}<calcPr calcId="191029" fullCalcOnLoad="1"/></workbook>` });
       files.push({ name: 'xl/_rels/workbook.xml.rels', data: rels(wbRels) });
       files.push({ name: 'xl/styles.xml', data: this.styles.xml() });
-      files.push({ name: 'xl/sharedStrings.xml', data: sst.xml() });
+      files.push({ name: 'xl/sharedStrings.xml', data: await sst.xml() });
       const now = new Date().toISOString().replace(/\.\d+Z$/, 'Z');
       files.push({ name: 'docProps/core.xml', data: XML + `<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:dcmitype="http://purl.org/dc/dcmitype/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>${esc(this.meta.title)}</dc:title><dc:subject>${esc(this.meta.subject)}</dc:subject><dc:creator>${esc(this.meta.creator)}</dc:creator><cp:lastModifiedBy>${esc(this.meta.creator)}</cp:lastModifiedBy><dc:language>${esc(this.meta.lang)}</dc:language><dcterms:created xsi:type="dcterms:W3CDTF">${now}</dcterms:created><dcterms:modified xsi:type="dcterms:W3CDTF">${now}</dcterms:modified></cp:coreProperties>` });
       files.push({ name: 'docProps/app.xml', data: XML + `<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes"><Application>Tenant Jornada365</Application><DocSecurity>0</DocSecurity><ScaleCrop>false</ScaleCrop><Company>${esc(this.meta.company)}</Company><LinksUpToDate>false</LinksUpToDate><SharedDoc>false</SharedDoc><HyperlinksChanged>false</HyperlinksChanged><AppVersion>16.0300</AppVersion></Properties>` });
