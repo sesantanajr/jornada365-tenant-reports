@@ -1,0 +1,30 @@
+{
+  "name": "jornada365-tenant-mcp",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Servidor MCP somente leitura que verifica o portal Tenant Jornada365 e coleta evidências do WordPress.",
+  "license": "GPL-2.0-or-later",
+  "author": "Sérgio Sant'Ana Júnior – Jornada 365",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sesantanajr/jornada365-tenant-diagnostics.git"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node mcp/src/index.js",
+    "test": "node --test mcp/test/*.test.js",
+    "package": "node scripts/package.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "2.6.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "2.6.0",
+    "esbuild": "0.28.2",
+    "fflate": "0.8.4"
+  }
+}
