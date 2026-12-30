@@ -4,7 +4,7 @@ require_once ABSPATH . 'wp-admin/includes/file.php';
 use J365TD\Updater;
 
 function release( array $change = [], array $asset = [] ): array {
-	$zip = 'jornada365-tenant-diagnostics-9.0.0.zip';
+	$zip = 'jornada365-tenant-diagnostics.zip';
 	return $change + [ 'tag_name' => 'v9.0.0', 'draft' => false, 'prerelease' => false, 'body' => 'Notas <script>', 'published_at' => '2027-01-01T00:00:00Z', 'assets' => [ $asset + [ 'name' => $zip, 'browser_download_url' => Updater::REPO . '/releases/download/v9.0.0/' . $zip, 'digest' => 'sha256:' . hash( 'sha256', 'arquivo' ) ] ] ];
 }
 

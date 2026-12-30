@@ -103,7 +103,7 @@ final class Admin_Page {
 		?>
 		<div class="wrap j365td">
 			<header class="j365td-top">
-				<svg viewBox="0 0 48 32" width="48" height="32" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14 28h22a9 9 0 0 0 1.4-17.9A13 13 0 0 0 12.6 12 8 8 0 0 0 14 28Z"/><path d="m17 20 4.5 4.5 9-9"/></svg>
+				<svg viewBox="0 0 48 32" width="48" height="32" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14 28h22a9 9 0 0 0 1.4-17.9A13 13 0 0 0 12.6 12 8 8 0 0 0 14 28Z"/><path d="M13.5 21h4.5l3-6 4.5 9.5 2.5-3.5h6"/></svg>
 				<div>
 					<h1>Falhas e evidências do portal</h1>
 					<p><?php echo esc_html( '' === $version ? 'O plugin Tenant Jornada365 não está ativo.' : 'Tenant Jornada365 ' . $version . ' · registros dos últimos ' . Store::days_kept() . ' dias' ); ?></p>
@@ -180,7 +180,7 @@ final class Admin_Page {
 			[ 'Relatório', 'Gerações', 'Concluídas', 'Falhas', 'Abandonadas', 'Tempo típico', '5% mais lentas', 'Maior memória', 'Maior resultado' ],
 			array_map(
 				static fn( array $r ): array => [
-					[ 'main' => Hints::report( $r['report'] ), 'sub' => $r['last_failure'] ? 'Última falha: ' . self::when( $r['last_failure']['at'] ) . ' · ' . self::code( $r['last_failure']['code'] ) : '' ],
+					[ 'main' => $r['label'], 'sub' => $r['last_failure'] ? 'Última falha: ' . self::when( $r['last_failure']['at'] ) . ' · ' . self::code( $r['last_failure']['code'] ) : '' ],
 					self::n( $r['runs'] ),
 					self::n( $r['done'] ),
 					$r['error'] + $r['crash'] ? [ 'main' => self::n( $r['error'] + $r['crash'] ), 'state' => 'critical' ] : '0',
@@ -213,7 +213,7 @@ final class Admin_Page {
 				'graph' === $f['kind'] && preg_match( '/^(401|408|429|5\d\d|cURL|rede)/', $f['code'] ) === 1 => 'info', // the portal tries again by itself
 				default                                                                                   => 'warning',
 			};
-			$where = self::name( $f ) . ' · ' . self::code( $f['code'] );
+			$where = $f['label'] . ' · ' . self::code( $f['code'] );
 			$seen  = $out[ $f['meaning'] ] ?? null;
 			if ( '' === $f['advice'] || ( 'php' === $f['kind'] && 'critical' !== $state ) ) {
 				continue;
@@ -239,7 +239,7 @@ final class Admin_Page {
 			array_map(
 				static fn( array $f ): array => [
 					[ 'main' => '' !== $f['meaning'] ? $f['meaning'] : $f['code'], 'sub' => $f['advice'] ],
-					[ 'main' => self::KINDS[ $f['kind'] ] ?? $f['kind'], 'sub' => implode( ' · ', array_filter( [ self::name( $f ), self::code( $f['code'] ), ...self::detail( $f['detail'] ) ] ) ), 'code' => true ],
+					[ 'main' => self::KINDS[ $f['kind'] ] ?? $f['kind'], 'sub' => implode( ' · ', array_filter( [ $f['label'], self::code( $f['code'] ), ...self::detail( $f['detail'] ) ] ) ), 'code' => true ],
 					self::n( $f['hits'] ),
 					self::when( $f['last_at'] ),
 				],
@@ -254,7 +254,7 @@ final class Admin_Page {
 			[ 'Relatório', 'Resultado', 'Início', 'Duração', 'Etapas', 'Consultas', 'Memória' ],
 			array_map(
 				static fn( array $r ): array => [
-					[ 'main' => Hints::report( $r['report'] ), 'sub' => 'código ' . $r['run'] ],
+					[ 'main' => $r['label'], 'sub' => 'código ' . $r['run'] ],
 					[ 'main' => self::OUTCOMES[ $r['outcome'] ][0], 'state' => self::OUTCOMES[ $r['outcome'] ][1], 'sub' => 'abandoned' === $r['outcome'] ? 'A página foi fechada antes do fim' : self::code( $r['code'] ) ],
 					self::when( $r['started_at'] ),
 					self::seconds( $r['seconds'] ),
@@ -422,9 +422,6 @@ final class Admin_Page {
 		echo '</tbody></table></div>';
 	}
 
-	private static function name( array $failure ): string {
-		return 'job' === $failure['kind'] ? Hints::report( $failure['name'] ) : $failure['name'];
-	}
 
 	/** The portal says why a report stopped in one word. */
 	private static function code( string $code ): string {

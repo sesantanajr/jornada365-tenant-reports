@@ -192,6 +192,7 @@ final class Store {
 			$out[] = [
 				'run'          => $r['run'],
 				'report'       => $r['report'],
+				'label'        => Hints::report( $r['report'] ),
 				'outcome'      => $state,
 				'code'         => $r['code'],
 				'seconds'      => (int) strtotime( $r['updated_at'] ) - (int) strtotime( $r['started_at'] ),
@@ -228,6 +229,7 @@ final class Store {
 			$counts = array_count_values( array_column( $runs, 'outcome' ) );
 			$out[]  = [
 				'report'       => (string) $report,
+				'label'        => Hints::report( (string) $report ),
 				'runs'         => count( $runs ),
 				'done'         => $counts['done'] ?? 0,
 				'error'        => $counts['error'] ?? 0,

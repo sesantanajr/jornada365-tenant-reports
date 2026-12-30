@@ -74,7 +74,7 @@ final class Evidence {
 				continue; // an answer, not a failure
 			}
 			[ $meaning, $advice ] = Hints::explain( $e['kind'], $e['name'], $e['code'] );
-			$out[] = [ 'kind' => $e['kind'], 'name' => $e['name'], 'code' => $e['code'], 'hits' => $e['hits'], 'first_at' => $e['first_at'], 'last_at' => $e['last_at'], 'meaning' => $meaning, 'advice' => $advice, 'detail' => $e['detail'] ];
+			$out[] = [ 'kind' => $e['kind'], 'name' => $e['name'], 'label' => 'job' === $e['kind'] ? Hints::report( $e['name'] ) : $e['name'], 'code' => $e['code'], 'hits' => $e['hits'], 'first_at' => $e['first_at'], 'last_at' => $e['last_at'], 'meaning' => $meaning, 'advice' => $advice, 'detail' => $e['detail'] ];
 			if ( count( $out ) >= $limit ) {
 				break;
 			}

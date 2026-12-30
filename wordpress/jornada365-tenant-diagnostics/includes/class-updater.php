@@ -45,7 +45,7 @@ final class Updater {
 		}
 		foreach ( (array) ( $data['assets'] ?? [] ) as $asset ) {
 			$url = (string) ( $asset['browser_download_url'] ?? '' );
-			if ( self::SLUG . '-' . $version . '.zip' === ( $asset['name'] ?? '' )
+			if ( self::SLUG . '.zip' === ( $asset['name'] ?? '' )
 				&& str_starts_with( $url, self::REPO . '/releases/download/' )
 				&& preg_match( '/^sha256:([a-f0-9]{64})$/D', (string) ( $asset['digest'] ?? '' ), $hash ) ) {
 				return [
