@@ -22,6 +22,17 @@ final class Rest_Api {
 		add_action( 'rest_api_init', [ $this, 'routes' ] );
 		add_filter( 'rest_post_dispatch', [ $this, 'no_allow_header' ], 9, 3 );
 		add_filter( 'rest_post_dispatch', [ $this, 'no_store' ], 10, 3 );
+		add_filter( 'rest_pre_serve_request', [ $this, 'send_result' ], 10, 3 );
+	}
+
+	/** A finished report goes to the browser as it is unpacked, without ever being whole in memory. */
+	public function send_result( $served, $response, $request ) {
+		$result = $response->get_data();
+		if ( $served || ! $result instanceof Stored_Result || 'HEAD' === $request->get_method() ) {
+			return $served;
+		}
+		$result->send();
+		return true;
 	}
 
 	/**

@@ -2,6 +2,7 @@
 namespace J365TP\Reports;
 
 use J365TP\Graph_Exception;
+use J365TP\Row_Store;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -13,6 +14,10 @@ if ( ! defined( 'ABSPATH' ) ) {
  */
 final class Mfa extends Report_Base {
 
+	public function initial_state( array $params ): array {
+		return [ '_warnings' => [], 'reg' => new Row_Store() ];
+	}
+
 	public function step( array $state, array $params, float $deadline ): array {
 		$url = '/v1.0/reports/authenticationMethods/userRegistrationDetails?$top=999';
 		try {
@@ -23,7 +28,7 @@ final class Mfa extends Report_Base {
 			}
 			throw $e;
 		}
-		$n = count( $state['reg'] ?? [] );
+		$n = count( $state['reg'] );
 		return [ 'state' => $state, 'progress' => $n, 'total' => $done ? $n : 0, 'done' => $done, 'message' => sprintf( '%d usuários processados…', $n ) ];
 	}
 
@@ -61,14 +66,14 @@ final class Mfa extends Report_Base {
 	}
 
 	public function finalize( array $state, array $params ): array {
-		$rows    = $state['reg'] ?? [];
+		$rows    = new Row_Store();
 		// Phishing-resistant = methods accepted by the built-in "Phishing-resistant MFA" authentication
 		// strength (FIDO2/passkeys, Windows Hello for Business, Platform SSO secure enclave key).
 		// Authenticator phone sign-in and TAP are passwordless/strong but not phishing-resistant.
 		$strong  = [ 'fido2SecurityKey', 'windowsHelloForBusiness', 'passKeyDeviceBound', 'passKeyDeviceBoundAuthenticator', 'passKeyDeviceBoundWindowsHello', 'passKeySynced', 'macOsSecureEnclaveKey' ];
 		$weak    = [ 'mobilePhone', 'alternateMobilePhone', 'officePhone', 'email', 'securityQuestion' ];
 		$summary = [
-			'total'            => count( $rows ),
+			'total'            => count( $state['reg'] ),
 			'mfaRegistered'    => 0,
 			'mfaNotRegistered' => 0,
 			'mfaCapable'       => 0,
@@ -81,12 +86,13 @@ final class Mfa extends Report_Base {
 			'byMethod'         => [],
 			'byDefault'        => [],
 		];
-		foreach ( $rows as &$r ) {
+		foreach ( $state['reg'] as $r ) {
 			$has_strong = (bool) array_intersect( $r['methods'], $strong );
 			$only_weak  = $r['methods'] && ! array_diff( $r['methods'], array_merge( $weak, [ 'none' ] ) );
 			$r['phishingResistant'] = $has_strong;
 			$r['weakOnly']          = $only_weak;
-			$r['risk']              = $r['isAdmin'] && ! $r['mfaRegistered'] ? 'Crítico' : ( ! $r['mfaRegistered'] ? 'Alto' : ( $only_weak ? 'Médio' : ( $has_strong ? 'Baixo' : 'Baixo' ) ) );
+			$r['risk']              = $r['isAdmin'] && ! $r['mfaRegistered'] ? 'Crítico' : ( ! $r['mfaRegistered'] ? 'Alto' : ( $only_weak ? 'Médio' : 'Baixo' ) );
+			$rows->add( $r );
 
 			$summary[ $r['mfaRegistered'] ? 'mfaRegistered' : 'mfaNotRegistered' ]++;
 			$summary['mfaCapable']    += $r['mfaCapable'] ? 1 : 0;
@@ -106,7 +112,6 @@ final class Mfa extends Report_Base {
 			$d                        = $r['defaultMethod'] ?: 'none';
 			$summary['byDefault'][ $d ] = ( $summary['byDefault'][ $d ] ?? 0 ) + 1;
 		}
-		unset( $r );
 		arsort( $summary['byMethod'] );
 		arsort( $summary['byDefault'] );
 

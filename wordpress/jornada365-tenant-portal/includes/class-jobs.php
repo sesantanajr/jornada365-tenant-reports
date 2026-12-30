@@ -12,8 +12,8 @@ if ( ! defined( 'ABSPATH' ) ) {
  * HTTP calls. That progress (parameters, partial rows and the final result) is encrypted with the
  * DATA KEY of the user's session — a key that exists only inside the user's encrypted session
  * cookie — so the server alone cannot read it. The row is bound to that session, deleted as soon
- * as the browser collects the result, and purged after 15 minutes in any case. There is no report
- * cache on the server: results live only in the user's browser tab.
+ * as the browser confirms it has the result, and purged after 15 minutes in any case. There is no
+ * report cache on the server: results live only in the user's browser tab.
  */
 final class Jobs {
 
@@ -25,6 +25,11 @@ final class Jobs {
 	/** Reports a single session may have in progress at once (keeps abandoned work bounded). */
 	public const MAX_ACTIVE  = 8;
 	private const MAX_REPORT_RETRIES = 30;
+
+	/** Step in progress, so that a fatal error of PHP can be recorded; see crashed(). */
+	private static ?array $current = null;
+	/** Given back when PHP runs out of memory. Without it there is no room to record the failure. */
+	private static string $spare = '';
 
 	public static function registry(): array {
 		return [
@@ -165,6 +170,7 @@ final class Jobs {
 			throw new \RuntimeException( 'Não foi possível iniciar o relatório. Verifique o banco de dados do WordPress.' );
 		}
 		Audit::log( 'report_start', $session['tenant_id'], $session['upn'], [ 'report' => $type ] );
+		Telemetry::emit( 'job_start', [ 'report' => $type ] );
 		return [ 'job' => self::public_view( $row, $session ) ];
 	}
 
@@ -191,7 +197,8 @@ final class Jobs {
 			'message'  => $row['message'],
 		];
 		if ( 'error' === $row['status'] && ! empty( $row['state'] ) && ! empty( $session['data_key'] ) ) {
-			$data = self::open( $row['state'], $session['data_key'] );
+			$data            = self::open( $row['state'], $session['data_key'] );
+			$view['message'] = $data['message'] ?? $view['message'];
 			if ( isset( $data['failure'] ) && is_array( $data['failure'] ) ) {
 				$view['failure'] = $data['failure'];
 			}
@@ -223,14 +230,17 @@ final class Jobs {
 		}, $rows );
 	}
 
-	/** Remove an owned read job. A running worker can only UPDATE this row; it cannot recreate it. */
+	/**
+	 * Removes a report of this session, or an action that already ended. A running worker can only
+	 * UPDATE the row; it cannot recreate it.
+	 */
 	public static function discard_report( string $job_id, array $session ): bool {
 		global $wpdb;
 		$table = Installer::table( 'jobs' );
 		$types = array_keys( self::registry() );
 		$placeholders = implode( ', ', array_fill( 0, count( $types ), '%s' ) );
 		$count = $wpdb->query( $wpdb->prepare(
-			"DELETE FROM {$table} WHERE job_id = %s AND tenant_id = %s AND user_oid = %s AND job_type IN ({$placeholders})",
+			"DELETE FROM {$table} WHERE job_id = %s AND tenant_id = %s AND user_oid = %s AND (job_type IN ({$placeholders}) OR status IN ('done','error'))",
 			array_merge( [ $job_id, strtolower( $session['tenant_id'] ), $session['owner'] ], $types )
 		) );
 		if ( false === $count ) {
@@ -258,10 +268,12 @@ final class Jobs {
 		}
 		// Load the state after acquiring the lease. Loading it before the UPDATE could replay
 		// old progress if another request completed a step between the SELECT and the claim.
+		// A step whose worker disappeared runs once more (cache_key marks it, and must be set
+		// before status). If that one disappears too, the third would have the same end.
 		$claimable = $reports_only && $resume ? "status IN ('pending','paused')" : "status = 'pending'";
 		$claimed = $wpdb->query(
 			$wpdb->prepare(
-				"UPDATE {$table} SET status = 'running', updated_at = %s WHERE job_id = %s AND tenant_id = %s AND user_oid = %s AND ({$claimable} OR (status = 'running' AND job_type NOT IN ('act_sync','act_archive') AND updated_at < %s)){$read_guard}",
+				"UPDATE {$table} SET cache_key = CASE WHEN status = 'running' THEN 'retry' END, status = 'running', updated_at = %s WHERE job_id = %s AND tenant_id = %s AND user_oid = %s AND ({$claimable} OR (status = 'running' AND cache_key IS NULL AND job_type NOT IN ('act_sync','act_archive') AND updated_at < %s)){$read_guard}",
 				array_merge( [
 					gmdate( 'Y-m-d H:i:s' ), $job_id, strtolower( $session['tenant_id'] ), $session['owner'],
 					gmdate( 'Y-m-d H:i:s', time() - self::LOCK_SECONDS ),
@@ -281,37 +293,39 @@ final class Jobs {
 		if ( ! $claimed ) {
 			// An abandoned write might already have reached Microsoft Graph or Exchange. Its lease
 			// is never re-acquired. Stop polling and let the user check the operation remotely.
-			if ( 'running' === $row['status'] && strtotime( $row['updated_at'] . ' UTC' ) < time() - self::LOCK_SECONDS
-				&& array_key_exists( $row['job_type'], self::action_registry() ) ) {
-				$view            = self::public_view( $row );
-				$view['status']  = 'error';
-				$view['message'] = 'A ação perdeu a conexão com o portal. Confira o estado no Microsoft 365 antes de executá-la novamente.';
-				return $view;
+			if ( 'running' === $row['status'] && strtotime( $row['updated_at'] . ' UTC' ) < time() - self::LOCK_SECONDS ) {
+				return [ 'status' => 'error', 'message' => self::interrupted( $row, 'killed' ) ] + self::public_view( $row );
 			}
 			return self::public_view( $row, $session ) + ( 'running' === $row['status'] ? [ 'retryAfter' => 2 ] : [] );
 		}
+		self::guard( $row );
 
 		$box = self::open( $row['state'], $session['data_key'] );
 		if ( null === $box ) {
 			$wpdb->delete( $table, [ 'job_id' => $job_id ] );
+			self::$current = null;
 			throw new \InvalidArgumentException( 'Não foi possível abrir os dados temporários deste relatório. Execute novamente.' );
 		}
 		$class = self::report_class( $row['job_type'] ) ?? self::action_class( $row['job_type'] );
 		if ( ! $class ) {
 			$wpdb->delete( $table, [ 'job_id' => $job_id ] );
+			self::$current = null;
 			throw new \InvalidArgumentException( 'Relatório ou ação indisponível.' );
 		}
 		/** @var Reports\Report_Base $report */
 		$report = new $class( $session['tenant_id'] );
 		$report->set_session( $session );
 		$params = (array) ( $box['params'] ?? [] );
-		$state  = (array) ( $box['state'] ?? $report->initial_state( $params ) );
+		$saved_state = (array) ( $box['state'] ?? [] );
+		$state       = Row_Store::restore( $saved_state );
 		unset( $box, $row['state'] );
 
 		// Graph asked to wait (Retry-After): don't call it again before that, whatever the poll rate.
 		$wait = (int) ( $state['_retry_at'] ?? 0 ) - time();
 		if ( $wait > 0 ) {
-			if ( false === $wpdb->update( $table, [ 'status' => 'pending', 'updated_at' => gmdate( 'Y-m-d H:i:s' ) ], [ 'job_id' => $job_id ] ) ) {
+			$saved         = $wpdb->update( $table, [ 'status' => 'pending', 'updated_at' => gmdate( 'Y-m-d H:i:s' ) ], [ 'job_id' => $job_id ] );
+			self::$current = null;
+			if ( false === $saved ) {
 				throw new \RuntimeException( 'Não foi possível salvar o progresso no banco de dados do WordPress.' );
 			}
 			$row['status'] = 'pending';
@@ -325,7 +339,8 @@ final class Jobs {
 		$advanced = false;
 		$paused   = false;
 
-		$deadline = microtime( true ) + self::STEP_BUDGET;
+		$started  = microtime( true );
+		$deadline = $started + self::STEP_BUDGET;
 		$report->set_deadline( $deadline );
 
 		try {
@@ -335,12 +350,15 @@ final class Jobs {
 				if ( $is_action ) {
 					throw $e; // A mutating action can only reschedule a request it knows did not run.
 				}
+				// The step starts over from its checkpoint: the lists in $state may already hold
+				// rows of the part that was interrupted.
+				$state = $saved_state;
 				$state['_retry_at'] = time() + $e->retry_after;
 				$state['_retry_reason'] = $e->reason;
 				$result = [ 'state' => $state, 'done' => false, 'progress' => $row['progress'], 'total' => $row['total'], 'message' => $e->getMessage() ];
 			}
 			$state  = $result['state'];
-			unset( $result['state'] );
+			unset( $result['state'], $saved_state );
 			$advanced = $previous_phase !== ( $state['phase'] ?? null ) || (int) ( $state['_pages_read'] ?? 0 ) > $previous_pages || (int) ( $result['progress'] ?? 0 ) > (int) $row['progress'];
 			$retry  = max( 0, (int) ( $state['_retry_at'] ?? 0 ) - time() );
 			$reason = $state['_retry_reason'] ?? 'throttled';
@@ -396,7 +414,7 @@ final class Jobs {
 						'progress'   => (int) ( $result['total'] ?? $result['progress'] ?? 0 ),
 						'total'      => (int) ( $result['total'] ?? 0 ),
 						'message'    => 'Concluído',
-						'state'      => self::seal( [ 'result' => $payload ], $session['data_key'] ),
+						'state'      => Crypto::seal( Report_Cache::document( $payload ), $session['data_key'] ),
 						'updated_at' => gmdate( 'Y-m-d H:i:s' ),
 					],
 					[ 'job_id' => $job_id ]
@@ -424,7 +442,9 @@ final class Jobs {
 					: 'Não foi possível salvar o progresso no banco de dados do WordPress.' );
 			}
 			if ( $saved && ! empty( $result['done'] ) ) {
-				Audit::log( 'report_done', $session['tenant_id'], $session['upn'], [ 'report' => $row['job_type'], 'rows' => $payload['_meta']['rows'] ?? null ] );
+				$rows = $payload['_meta']['rows'] ?? null;
+				Audit::log( 'report_done', $session['tenant_id'], $session['upn'], [ 'report' => $row['job_type'], 'rows' => $rows ] );
+				Telemetry::emit( 'job_done', [ 'report' => $row['job_type'], 'rows' => $rows, 'seconds' => time() - (int) strtotime( $row['created_at'] . ' UTC' ) ] );
 			}
 		} catch ( Graph_Exception $e ) {
 			if ( 'j365_token' !== $e->graph_code() ) {
@@ -433,13 +453,23 @@ final class Jobs {
 				// Per-tenant model: the admin's delegated token expired mid-step. Nothing is lost — the
 				// pre-step state stays; the browser renews the token and repeats this step.
 				$wpdb->update( $table, [ 'status' => 'pending', 'updated_at' => gmdate( 'Y-m-d H:i:s' ) ], [ 'job_id' => $job_id ] );
+				self::$current = null;
 				throw $e;
 			}
 		} catch ( \Throwable $e ) {
 			self::fail( $job_id, $row, $session, $e );
 		}
+		self::$current = null;
 
-		$row = self::get( $job_id, $session, false );
+		$type = $row['job_type'];
+		$row  = self::get( $job_id, $session, false );
+		Telemetry::emit( 'job_step', [
+			'report'  => $type,
+			'status'  => $row['status'] ?? 'gone',
+			'ms'      => (int) round( ( microtime( true ) - $started ) * 1000 ),
+			'peak_mb' => (int) ceil( memory_get_peak_usage() / MB_IN_BYTES ),
+			'pages'   => (int) ( $state['_pages_read'] ?? 0 ),
+		] );
 		if ( ! $row ) {
 			return [ 'job_id' => $job_id, 'status' => 'error', 'progress' => 0, 'total' => 0, 'message' => 'Job expirado.' ];
 		}
@@ -455,27 +485,83 @@ final class Jobs {
 		return $view;
 	}
 
+	/**
+	 * The text of an error can name people, groups or devices of the tenant: it is kept sealed with
+	 * the session key, like the report. In clear there are only codes.
+	 */
 	private static function fail( string $job_id, array $row, array $session, \Throwable $e ): void {
 		global $wpdb;
-		$diagnostic = $e instanceof Graph_Exception && isset( self::registry()[ $row['job_type'] ] )
-			? self::seal( [ 'failure' => $e->report_issue() ], $session['data_key'] ) : null;
+		$graph  = $e instanceof Graph_Exception ? $e->report_issue() : null;
+		$sealed = [ 'message' => mb_substr( $e->getMessage(), 0, 2000 ) ];
+		if ( $graph && isset( self::registry()[ $row['job_type'] ] ) ) {
+			$sealed['failure'] = $graph;
+		}
 		$wpdb->update(
 			Installer::table( 'jobs' ),
 			[
 				'status'     => 'error',
-				'message'    => mb_substr( Privacy::mask_emails( $e->getMessage() ), 0, 500 ),
-				'state'      => $diagnostic,
+				'message'    => 'A consulta não foi concluída.',
+				'state'      => self::seal( $sealed, $session['data_key'] ),
 				'updated_at' => gmdate( 'Y-m-d H:i:s' ),
 			],
 			[ 'job_id' => $job_id ]
 		);
-		Audit::log( 'report_error', $session['tenant_id'], $session['upn'], [ 'report' => $row['job_type'], 'error' => $e->getMessage() ] );
+		$details = [ 'report' => $row['job_type'] ] + ( $graph ?? Telemetry::trace( $e ) );
+		Audit::log( 'report_error', $session['tenant_id'], $session['upn'], $details );
+		Telemetry::emit( 'job_error', $details );
+	}
+
+	/** Records the step that starts now, in case PHP ends the request in the middle of it. */
+	private static function guard( array $row ): void {
+		static $registered = false;
+		if ( ! $registered ) {
+			$registered = true;
+			register_shutdown_function( [ self::class, 'crashed' ] );
+		}
+		wp_raise_memory_limit( 'j365tp' );
+		ignore_user_abort( true ); // a browser that gives up does not throw away the step: it is saved for the next try
+		self::$spare   = str_repeat( ' ', MB_IN_BYTES );
+		self::$current = [ 'job_id' => $row['job_id'], 'job_type' => $row['job_type'] ];
+	}
+
+	/** Shutdown function: a fatal error of PHP during a step becomes an answer the user can read. */
+	public static function crashed(): void {
+		$row = self::$current;
+		if ( ! $row ) {
+			return;
+		}
+		self::$current = null;
+		self::$spare   = '';
+		$error         = (string) ( error_get_last()['message'] ?? '' );
+		$reason        = str_contains( $error, 'memory' ) ? 'memory' : ( str_contains( $error, 'execution time' ) ? 'time' : 'killed' );
+		self::interrupted( $row, $reason );
+	}
+
+	/** Closes a job whose worker is gone. Returns the explanation for the user. */
+	private static function interrupted( array $row, string $reason ): string {
+		global $wpdb;
+		if ( isset( self::action_registry()[ $row['job_type'] ] ) ) {
+			$message = 'A ação perdeu a conexão com o portal. Confira o estado no Microsoft 365 antes de executá-la novamente.';
+		} elseif ( 'memory' === $reason ) {
+			$message = 'O servidor do portal ficou sem memória para este relatório. O administrador do site precisa aumentar o limite de memória do PHP (hoje: ' . ini_get( 'memory_limit' ) . ').';
+		} else {
+			$message = 'O servidor do portal interrompeu este relatório. Tente novamente. Se repetir, o administrador do site deve conferir os limites de memória e de tempo do PHP.';
+		}
+		$wpdb->update(
+			Installer::table( 'jobs' ),
+			[ 'status' => 'error', 'message' => $message, 'state' => null, 'updated_at' => gmdate( 'Y-m-d H:i:s' ) ],
+			[ 'job_id' => $row['job_id'] ]
+		);
+		Telemetry::emit( 'job_crash', [ 'report' => $row['job_type'], 'reason' => $reason, 'limit' => (string) ini_get( 'memory_limit' ) ] );
+		return $message;
 	}
 
 	/**
-	 * Returns the result exactly once and deletes the row immediately (nothing stays on the server).
+	 * The finished report. It stays here until the browser confirms the delivery (discard_report) or
+	 * the TTL ends: a connection that drops during the transfer no longer costs the whole report.
 	 */
-	public static function result( string $job_id, array $session, bool $reports_only = false ): ?array {
+	public static function result( string $job_id, array $session, bool $reports_only = false ): ?Stored_Result {
+		wp_raise_memory_limit( 'j365tp' );
 		$row = self::get( $job_id, $session );
 		if ( ! $row || 'done' !== $row['status'] ) {
 			return null;
@@ -485,23 +571,20 @@ final class Jobs {
 			|| strtotime( $row['updated_at'] . ' UTC' ) < time() - self::TTL ) ) {
 			return null;
 		}
-		$box = self::open( $row['state'], $session['data_key'] );
-		global $wpdb;
-		$deleted = $wpdb->delete( Installer::table( 'jobs' ), [
-			'job_id' => $job_id, 'tenant_id' => strtolower( $session['tenant_id'] ), 'user_oid' => $session['owner'], 'status' => 'done',
-		] );
-		// Only one tab wins collection, including a race with an explicit discard.
-		if ( 1 !== $deleted || ! is_array( $box['result'] ?? null ) ) {
+		$document = Crypto::open( $row['state'], $session['data_key'] );
+		if ( null === $document ) {
 			return null;
 		}
 		if ( 'identityscore' === $row['job_type'] ) {
-			$generation = $box['result']['_historyGeneration'] ?? '';
-			unset( $box['result']['_historyGeneration'] );
+			$payload    = Report_Cache::decode( $document );
+			$generation = $payload['_historyGeneration'] ?? '';
+			unset( $payload['_historyGeneration'] );
 			if ( in_array( 'identityscore', Settings::active_reports(), true ) ) {
-				$box['result']['tracking'] = Identity_History::status( $session['tenant_id'], $generation );
+				$payload['tracking'] = Identity_History::status( $session['tenant_id'], $generation );
 			}
+			$document = Report_Cache::document( $payload );
 		}
-		return $box['result'];
+		return new Stored_Result( $document );
 	}
 
 	/** Deletes every job older than the TTL (abandoned tabs, expired sessions). */

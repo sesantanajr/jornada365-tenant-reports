@@ -2,6 +2,7 @@
 namespace J365TP\Reports;
 
 use J365TP\Graph_Exception;
+use J365TP\Row_Store;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -29,7 +30,7 @@ final class Usage extends Report_Base {
 	}
 
 	public function initial_state( array $params ): array {
-		return [ 'phase' => 0, '_warnings' => [], 'active' => [], 'teams' => [] ];
+		return [ 'phase' => 0, '_warnings' => [], 'active' => new Row_Store(), 'teams' => new Row_Store() ];
 	}
 
 	public function step( array $state, array $params, float $deadline ): array {
@@ -50,7 +51,7 @@ final class Usage extends Report_Base {
 		return [ 'state' => $state, 'progress' => 2, 'total' => 2, 'done' => true, 'message' => 'Concluído' ];
 	}
 
-	private function fetch_report( array &$state, string $fn ): array {
+	private function fetch_report( array &$state, string $fn ): Row_Store {
 		$teams = str_starts_with( $fn, 'getTeams' );
 		$columns = $teams
 			? [ 'userPrincipalName', 'teamChatMessageCount', 'privateChatMessageCount', 'meetingCount', 'callCount', 'lastActivityDate', 'reportRefreshDate' ]
@@ -66,12 +67,12 @@ final class Usage extends Report_Base {
 			}
 			// Teams detail only adds message/meeting/call counts; the rest of the report stays valid (warning shown).
 			$this->optional_error( $state, 'Detalhes de atividade do Teams indisponíveis', $e );
-			return [];
+			return new Row_Store();
 		}
 	}
 
 	public function finalize( array $state, array $params ): array {
-		$active = $state['active'] ?? [];
+		$active = $state['active'];
 		$period = $this->normalize_params( $params )['period'];
 		$refresh_dates = [];
 		foreach ( $active as $row ) {
@@ -93,13 +94,19 @@ final class Usage extends Report_Base {
 		}
 		$summary = [ 'users' => 0, 'eligible' => 0, 'activeUsers' => 0, 'licensedNoActivity' => 0, 'insufficient' => 0, 'deleted' => 0, 'unknownAccount' => 0, 'period' => $period, 'startDate' => $start, 'refreshDate' => $end ];
 		$teams_by_upn = [];
-		foreach ( $state['teams'] ?? [] as $t ) {
+		foreach ( $state['teams'] as $t ) {
 			$key = strtolower( trim( (string) ( $t['userPrincipalName'] ?? '' ) ) );
 			if ( '' !== $key ) {
-				$teams_by_upn[ $key ] = $t;
+				$teams_by_upn[ $key ] = [
+					self::metric( $t['teamChatMessageCount'] ?? null ),
+					self::metric( $t['privateChatMessageCount'] ?? null ),
+					self::metric( $t['meetingCount'] ?? null ),
+					self::metric( $t['callCount'] ?? null ),
+					self::valid_day( $t['reportRefreshDate'] ?? '' ),
+				];
 			}
 		}
-		$rows = [];
+		$rows = new Row_Store();
 		$concealed = false;
 		foreach ( $active as $u ) {
 			$upn = trim( (string) ( $u['userPrincipalName'] ?? '' ) );
@@ -108,15 +115,13 @@ final class Usage extends Report_Base {
 			// Products are joined with "+"; " + " can be part of a product name.
 			$list = is_array( $product_field ) ? $product_field : preg_split( '/(?<!\s)\+(?!\s)/', trim( (string) $product_field ), -1, PREG_SPLIT_NO_EMPTY );
 			$deleted = self::flag( $u['isDeleted'] ?? null );
-			$t = $teams_by_upn[ strtolower( $upn ) ] ?? [];
-			$channel = self::metric( $t['teamChatMessageCount'] ?? null );
-			$private = self::metric( $t['privateChatMessageCount'] ?? null );
+			[ $channel, $private, $meetings, $calls, $teams_refresh ] = $teams_by_upn[ strtolower( $upn ) ] ?? [ null, null, null, null, '' ];
 			$row = [
 				'upn' => $upn, 'displayName' => (string) ( $u['displayName'] ?? '' ), 'deleted' => $deleted,
 				'products' => array_values( array_filter( array_map( static fn( $p ) => \J365TP\Sku_Catalog::product( (string) $p ), $list ) ) ),
 				'teamsMessages' => null !== $channel && null !== $private ? $channel + $private : null,
-				'teamsMeetings' => self::metric( $t['meetingCount'] ?? null ), 'teamsCalls' => self::metric( $t['callCount'] ?? null ),
-				'teamsRefreshDate' => self::valid_day( $t['reportRefreshDate'] ?? '' ),
+				'teamsMeetings' => $meetings, 'teamsCalls' => $calls,
+				'teamsRefreshDate' => $teams_refresh,
 				'serviceStatus' => [],
 			];
 			foreach ( self::SERVICES as $key => $name ) {
@@ -168,7 +173,7 @@ final class Usage extends Report_Base {
 				}
 			}
 			$row['noActivity'] = 'inactive' === $row['usageStatus'];
-			$rows[] = $row;
+			$rows->add( $row );
 		}
 		foreach ( $services as &$service ) {
 			$service['pct'] = $service['licensed'] && ! $service['unknown'] ? 100 * $service['active'] / $service['licensed'] : null;

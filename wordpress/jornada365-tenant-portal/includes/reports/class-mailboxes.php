@@ -2,7 +2,7 @@
 namespace J365TP\Reports;
 
 use J365TP\Graph_Exception;
-use J365TP\Sku_Catalog;
+use J365TP\Row_Store;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -12,8 +12,8 @@ if ( ! defined( 'ABSPATH' ) ) {
  * Exchange Online mailboxes: size against the quotas (warning / prohibit send / prohibit send and
  * receive), archive status and whether the license allows auto-expanding archiving.
  *
- * Sources: getMailboxUsageDetail (Reports.Read.All, CSV via 302) + /users assignedPlans
- * (Directory.Read.All) mapped to service plan ids with the official SKU catalog.
+ * Sources: getMailboxUsageDetail (Reports.Read.All, CSV via 302) + licenses of each user and the
+ * service plans of each product (Directory.Read.All).
  */
 final class Mailboxes extends Report_Base {
 
@@ -25,9 +25,11 @@ final class Mailboxes extends Report_Base {
 	public const EXPAND_PLANS = '/^EXCHANGE_S_(ENTERPRISE|ARCHIVE_ADDON)(_GOV)?$/';
 	/** Plans with an Exchange Online mailbox that includes an archive mailbox. */
 	private const ARCHIVE_PLANS = '/^EXCHANGE_S_(ENTERPRISE|STANDARD|ARCHIVE_ADDON|ESSENTIALS)(_GOV|_MIDMARKET)?$/';
+	private const EXPAND  = 1;
+	private const ARCHIVE = 2;
 
 	public function initial_state( array $params ): array {
-		return [ 'phase' => 0, '_warnings' => [], 'mbx' => [], 'plans' => [] ];
+		return [ 'phase' => 0, '_warnings' => [], 'mbx' => new Row_Store(), 'licensed' => new Row_Store(), 'complete' => false ];
 	}
 
 	public function step( array $state, array $params, float $deadline ): array {
@@ -48,50 +50,64 @@ final class Mailboxes extends Report_Base {
 		}
 
 		if ( 1 === $state['phase'] ) {
-			// Licenses → archive / auto-expanding eligibility (only Exchange plans are kept).
+			// Licenses → archive / auto-expanding eligibility. The plans come once per product, not
+			// once per user (assignedPlans has more than a hundred entries for each person).
 			try {
-				$done = $this->fetch_collection(
-					$state,
-					'plans',
-					'/v1.0/users?$select=userPrincipalName,assignedPlans&$top=999',
-					$deadline,
-					[],
-					static function ( $u ) {
-						$codes = [];
-						foreach ( (array) ( $u['assignedPlans'] ?? [] ) as $p ) {
-							if ( 'Enabled' === ( $p['capabilityStatus'] ?? '' ) && 'exchange' === strtolower( (string) ( $p['service'] ?? '' ) ) ) {
-								$codes[] = Sku_Catalog::plan_code( (string) ( $p['servicePlanId'] ?? '' ) );
-							}
-						}
-						return [ 'u' => strtolower( (string) ( $u['userPrincipalName'] ?? '' ) ), 'p' => array_values( array_unique( array_filter( $codes ) ) ) ];
-					}
-				);
+				$done = $this->fetch_collection( $state, 'products', '/v1.0/subscribedSkus?$select=skuId,capabilityStatus,servicePlans', $deadline, [], [ self::class, 'exchange_plans' ] )
+					&& $this->read_licensed( $state, $deadline );
+				$state['complete'] = $done;
 			} catch ( Graph_Exception $e ) {
-				if ( 'j365_token' === $e->graph_code() ) {
-					throw $e;
-				}
-				$this->warn( $state, 'Licenças (assignedPlans): ' . $e->getMessage() );
+				$this->optional_error( $state, 'Licenças', $e );
 				$done = true;
 			}
 			if ( ! $done ) {
-				return [ 'state' => $state, 'progress' => 1, 'total' => 2, 'done' => false, 'message' => sprintf( '%d usuários…', count( $state['plans'] ) ) ];
+				return [ 'state' => $state, 'progress' => 1, 'total' => 2, 'done' => false, 'message' => sprintf( '%d usuários com licença…', count( $state['licensed'] ) ) ];
 			}
 			$state['phase'] = 2;
 		}
 		return [ 'state' => $state, 'progress' => 2, 'total' => 2, 'done' => true, 'message' => 'Concluído' ];
 	}
 
-	public function finalize( array $state, array $params ): array {
-		$plans = [];
-		foreach ( (array) ( $state['plans'] ?? [] ) as $p ) {
-			if ( ! empty( $p['u'] ) ) {
-				$plans[ $p['u'] ] = (array) $p['p'];
+	/** Service plan ID => EXPAND and/or ARCHIVE, for the plans of a product that matter here. */
+	public static function exchange_plans( array $sku ): array {
+		$plans  = [];
+		$active = in_array( $sku['capabilityStatus'] ?? '', [ 'Enabled', 'Warning' ], true );
+		foreach ( $active ? (array) ( $sku['servicePlans'] ?? [] ) : [] as $p ) {
+			$name  = strtoupper( (string) ( $p['servicePlanName'] ?? '' ) );
+			$flags = ( preg_match( self::EXPAND_PLANS, $name ) ? self::EXPAND : 0 ) | ( preg_match( self::ARCHIVE_PLANS, $name ) ? self::ARCHIVE : 0 );
+			if ( $flags ) {
+				$plans[ strtolower( (string) $p['servicePlanId'] ) ] = $flags;
 			}
 		}
-		$rows      = [];
+		return [ 'skuId' => strtolower( (string) ( $sku['skuId'] ?? '' ) ), 'plans' => $plans ];
+	}
+
+	/** What the licenses of each user allow, without the plans an administrator turned off. */
+	private function read_licensed( array &$state, float $deadline ): bool {
+		$products = array_column( $state['products'], 'plans', 'skuId' );
+		$url      = '/v1.0/users?$filter=' . rawurlencode( 'assignedLicenses/$count ne 0' ) . '&$count=true&$select=userPrincipalName,assignedLicenses&$top=999';
+		return $this->fetch_collection( $state, 'licensed', $url, $deadline, [ 'ConsistencyLevel' => 'eventual' ], static function ( array $u ) use ( $products ): array {
+			$flags = 0;
+			foreach ( (array) ( $u['assignedLicenses'] ?? [] ) as $l ) {
+				$off = array_flip( array_map( 'strtolower', (array) ( $l['disabledPlans'] ?? [] ) ) );
+				foreach ( array_diff_key( $products[ strtolower( (string) ( $l['skuId'] ?? '' ) ) ] ?? [], $off ) as $flag ) {
+					$flags |= $flag;
+				}
+			}
+			return [ 'u' => strtolower( (string) ( $u['userPrincipalName'] ?? '' ) ), 'flags' => $flags ];
+		} );
+	}
+
+	public function finalize( array $state, array $params ): array {
+		$licensed = [];
+		foreach ( $state['licensed'] as $u ) {
+			$licensed[ $u['u'] ] = $u['flags'];
+		}
+		$rows      = new Row_Store();
 		$concealed = false;
 		$refresh   = '';
-		foreach ( (array) ( $state['mbx'] ?? [] ) as $m ) {
+		$summary   = array_fill_keys( [ 'total', 'used', 'warning', 'sendBlocked', 'blocked', 'near', 'withArchive', 'noArchive', 'nearNoArchive', 'expandEligible' ], 0 );
+		foreach ( $state['mbx'] as $m ) {
 			if ( self::truthy( $m['isDeleted'] ?? null ) ) {
 				continue;
 			}
@@ -111,9 +127,9 @@ final class Mailboxes extends Report_Base {
 				$warn > 0 && $used >= $warn => 'warning',
 				default                     => 'ok',
 			};
-			$codes    = $hide ? null : ( $plans[ strtolower( $upn ) ] ?? null );
-			$eligible = null === $codes ? null : (bool) preg_grep( self::EXPAND_PLANS, $codes );
-			$rows[]   = [
+			// Not in the complete list of licensed users: no license. Otherwise it is not known.
+			$flags = $hide || ! $state['complete'] ? null : ( $licensed[ strtolower( $upn ) ] ?? 0 );
+			$row   = [
 				'upn'          => $upn,
 				'displayName'  => (string) ( $m['displayName'] ?? '' ),
 				'type'         => (string) ( $m['recipientType'] ?? '' ),
@@ -127,28 +143,27 @@ final class Mailboxes extends Report_Base {
 				'quota'        => $st,
 				'deletedSize'  => (float) ( $m['deletedItemSizeByte'] ?? 0 ),
 				'hasArchive'   => self::truthy( $m['hasArchive'] ?? null ),
-				'expandOk'     => $eligible,
-				'archiveOk'    => null === $codes ? null : (bool) preg_grep( self::ARCHIVE_PLANS, $codes ),
+				'expandOk'     => null === $flags ? null : (bool) ( $flags & self::EXPAND ),
+				'archiveOk'    => null === $flags ? null : (bool) ( $flags & self::ARCHIVE ),
 				'concealed'    => $hide,
 			];
+			$rows->add( $row );
+
+			$near = null !== $pct && $pct >= 80;
+			$summary['total']++;
+			$summary['used']           += $used;
+			$summary['warning']        += (int) ( 'warning' === $st );
+			$summary['sendBlocked']    += (int) ( 'send_blocked' === $st );
+			$summary['blocked']        += (int) ( 'blocked' === $st );
+			$summary['near']           += (int) $near;
+			$summary['withArchive']    += (int) $row['hasArchive'];
+			$summary['noArchive']      += (int) ! $row['hasArchive'];
+			$summary['nearNoArchive']  += (int) ( $near && ! $row['hasArchive'] );
+			$summary['expandEligible'] += (int) $row['expandOk'];
 		}
-		usort( $rows, static fn( $a, $b ) => $b['used'] <=> $a['used'] );
-		$count   = static fn( callable $f ) => count( array_filter( $rows, $f ) );
-		$summary = [
-			'total'          => count( $rows ),
-			'used'           => array_sum( array_column( $rows, 'used' ) ),
-			'warning'        => $count( static fn( $r ) => 'warning' === $r['quota'] ),
-			'sendBlocked'    => $count( static fn( $r ) => 'send_blocked' === $r['quota'] ),
-			'blocked'        => $count( static fn( $r ) => 'blocked' === $r['quota'] ),
-			'near'           => $count( static fn( $r ) => null !== $r['pct'] && $r['pct'] >= 80 ),
-			'withArchive'    => $count( static fn( $r ) => $r['hasArchive'] ),
-			'noArchive'      => $count( static fn( $r ) => ! $r['hasArchive'] ),
-			'nearNoArchive'  => $count( static fn( $r ) => ! $r['hasArchive'] && null !== $r['pct'] && $r['pct'] >= 80 ),
-			'expandEligible' => $count( static fn( $r ) => true === $r['expandOk'] ),
-			'refreshDate'    => $refresh,
-		];
+		$summary['refreshDate'] = $refresh;
 		return [
-			'rows'    => $rows,
+			'rows'    => $rows->sorted( 'used' ),
 			'summary' => $summary,
 			'_meta'   => [ 'rows' => count( $rows ), 'concealed' => $concealed, 'warnings' => $state['_warnings'] ?? [] ],
 		];

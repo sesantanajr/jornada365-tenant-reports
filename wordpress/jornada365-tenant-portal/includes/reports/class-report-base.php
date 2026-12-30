@@ -4,6 +4,8 @@ namespace J365TP\Reports;
 use J365TP\Graph_Client;
 use J365TP\Graph_Exception;
 use J365TP\Graph_Throttled;
+use J365TP\Row_Store;
+use J365TP\Sku_Catalog;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -65,7 +67,8 @@ abstract class Report_Base {
 
 	/**
 	 * Fetch pages of $url into $state[$bucket], resuming from $state["{$bucket}_next"].
-	 * Returns true when the collection is exhausted.
+	 * Returns true when the collection is exhausted. A bucket that starts as a Row_Store takes
+	 * collections of any size; there, a $map that returns null leaves the item out.
 	 */
 	protected function fetch_collection( array &$state, string $bucket, string $url, float $deadline, array $headers = [], ?callable $map = null, ?callable $collect = null, int $max_pages = 0 ): bool {
 		$next_key = $bucket . '_next';
@@ -91,6 +94,10 @@ abstract class Report_Base {
 				$row = $map ? $map( $item ) : $item;
 				if ( $collect ) {
 					$collect( $state, $row );
+				} elseif ( $state[ $bucket ] instanceof Row_Store ) {
+					if ( null !== $row ) {
+						$state[ $bucket ]->add( $row );
+					}
 				} else {
 					$state[ $bucket ][] = $row;
 				}
@@ -112,6 +119,37 @@ abstract class Report_Base {
 			return true;
 		}
 		return false;
+	}
+
+	/**
+	 * Products of the tenant, named and classified, into $state['skus'], and the purchases and trials
+	 * behind them into $state['subscriptions']. Returns false while there is more to read.
+	 */
+	protected function fetch_skus( array &$state, float $deadline, bool $plans = false ): bool {
+		if ( ! $this->fetch_collection( $state, 'sku_pages', '/v1.0/subscribedSkus', $deadline ) ) {
+			return false;
+		}
+		try {
+			if ( ! $this->fetch_collection( $state, 'subscriptions', '/v1.0/directory/subscriptions', $deadline, [], [ Sku_Catalog::class, 'subscription' ] ) ) {
+				return false;
+			}
+		} catch ( Graph_Exception $e ) {
+			$this->optional_error( $state, 'Datas das assinaturas', $e );
+		}
+		$trials        = Sku_Catalog::trials( $state['subscriptions'] );
+		$state['skus'] = [];
+		foreach ( $state['sku_pages'] as $page ) {
+			$sku = Sku_Catalog::describe( $page, $trials );
+			if ( $plans ) {
+				$sku['plans'] = array_values( array_filter( array_map(
+					static fn( $p ) => Sku_Catalog::plan( (string) ( $p['servicePlanId'] ?? '' ), (string) ( $p['servicePlanName'] ?? '' ) ),
+					(array) ( $page['servicePlans'] ?? [] )
+				) ) );
+			}
+			$state['skus'][ $sku['skuId'] ] = $sku;
+		}
+		unset( $state['sku_pages'], $state['sku_pages_next'], $state['sku_pages_done'], $state['subscriptions_next'], $state['subscriptions_done'] );
+		return true;
 	}
 
 	/**
@@ -184,6 +222,22 @@ abstract class Report_Base {
 	protected static function ts( $value ): string {
 		$v = is_string( $value ) ? trim( $value ) : '';
 		return ( '' === $v || str_starts_with( $v, '0001-01-01' ) ) ? '' : $v;
+	}
+
+	/**
+	 * Last time the account really signed in. The other two dates Microsoft keeps also count failed
+	 * attempts, so an attacked account would look active. Successful sign-ins are recorded since
+	 * December 2023; an attempt from before that is the best that is known about older accounts.
+	 */
+	protected static function last_sign_in( array $activity ): string {
+		$success = self::ts( $activity['lastSuccessfulSignInDateTime'] ?? '' );
+		$attempt = max( self::ts( $activity['lastSignInDateTime'] ?? '' ), self::ts( $activity['lastNonInteractiveSignInDateTime'] ?? '' ) );
+		return '' !== $success || $attempt >= '2023-12' ? $success : $attempt;
+	}
+
+	/** No sign-in for more than $days. An account younger than that still has time to be used. */
+	protected static function inactive( string $last_sign_in, string $created, int $days ): bool {
+		return ( self::days_since( $last_sign_in ) ?? self::days_since( $created ) ?? $days + 1 ) > $days;
 	}
 
 	protected static function days_since( ?string $iso ): ?int {

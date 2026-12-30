@@ -26,8 +26,11 @@ function same( $expected, $actual, string $what = '' ): void {
 }
 function ok( $value, string $what = 'condition' ): void { same( true, (bool) $value, $what ); }
 register_shutdown_function( static function (): void {
-	ob_end_clean();
 	$r = $GLOBALS['results'];
+	if ( null === $r ) {
+		return; // a process that a test started: exit() here would stop the plugin's own shutdown function
+	}
+	ob_end_clean();
 	echo json_encode( $r + [ 'fatal' => error_get_last()['message'] ?? '' ] ), "\n";
 	exit( $r['failed'] ? 1 : 0 );
 } );
@@ -69,6 +72,22 @@ function graph( array $routes ): void {
 		return http( 200, [ 'value' => [] ] );
 	};
 }
+/** The report as the browser receives it, whatever the server keeps long lists in. */
+function delivered( array $payload ): array {
+	if ( ! method_exists( J365TP\Report_Cache::class, 'document' ) ) {
+		return $payload;
+	}
+	$out = J365TP\Report_Cache::decode( J365TP\Report_Cache::document( $payload ) );
+	ok( ! str_contains( json_encode( $out ), '@rows' ), 'no internal shape reaches the browser' );
+	return $out;
+}
+/** A usage report in CSV, with the byte order mark and the headers Microsoft sends. */
+function csv( array $headers, array $rows ): string {
+	return "\xEF\xBB\xBF" . implode( "\r\n", array_map( static fn( $r ) => implode( ',', $r ), array_merge( [ $headers ], $rows ) ) ) . "\r\n";
+}
+/** The rows of a list, by one of their fields. */
+function by( array $rows, string $field ): array { return array_column( $rows, null, $field ); }
+
 /** Runs a report class to the end, without the jobs table. */
 function report( string $class, array $params = [] ): array {
 	sign_in();
@@ -82,7 +101,7 @@ function report( string $class, array $params = [] ): array {
 		$state = $out['state'];
 		unset( $state['_retry_at'], $state['_retry_reason'] );
 		if ( ! empty( $out['done'] ) ) {
-			return $r->finalize( $state, $params ) + [ '_warnings' => $state['_warnings'] ?? [], '_steps' => $i + 1 ];
+			return delivered( $r->finalize( $state, $params ) ) + [ '_warnings' => $state['_warnings'] ?? [], '_steps' => $i + 1 ];
 		}
 	}
 	throw new RuntimeException( 'the report never finished' );

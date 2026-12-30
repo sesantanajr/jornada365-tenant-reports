@@ -26,13 +26,31 @@ final class Report_Cache {
 	public static function purge_expired(): void {
 	}
 
-	public static function encode( array $data ): string {
-		$json = wp_json_encode( $data, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE );
-		$compressed = is_string( $json ) ? gzcompress( $json, 3 ) : false;
-		if ( false === $compressed ) {
+	public static function json( $data ): string {
+		$json = wp_json_encode( $data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE );
+		if ( ! is_string( $json ) ) {
 			throw new \RuntimeException( 'Não foi possível preparar os dados temporários deste relatório.' );
 		}
-		return $compressed;
+		return $json;
+	}
+
+	public static function encode( array $data ): string {
+		return (string) gzcompress( self::json( $data ), 3 );
+	}
+
+	/** Finished report: one JSON document, compressed while it is written. Long lists go in a part at a time. */
+	public static function document( array $payload ): string {
+		$deflate = deflate_init( ZLIB_ENCODING_DEFLATE, [ 'level' => 3 ] );
+		$out     = '';
+		$glue    = '{';
+		foreach ( $payload as $key => $value ) {
+			$out .= deflate_add( $deflate, $glue . self::json( (string) $key ) . ':', ZLIB_NO_FLUSH );
+			foreach ( $value instanceof Row_Store ? $value->pieces() : [ self::json( $value ) ] as $piece ) {
+				$out .= deflate_add( $deflate, $piece, ZLIB_NO_FLUSH );
+			}
+			$glue = ',';
+		}
+		return $out . deflate_add( $deflate, '{' === $glue ? '{}' : '}', ZLIB_FINISH );
 	}
 
 	public static function decode( string $blob ): ?array {

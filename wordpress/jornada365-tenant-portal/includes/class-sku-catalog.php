@@ -20,6 +20,10 @@ final class Sku_Catalog {
 
 	/** Not sold per user (credits / resource accounts / free room licenses, incl. EDU/GOV variants) — kept out of seat totals. */
 	private const NON_SEAT_RX = '/^(MCOPSTNC|PHONESYSTEM_VIRTUALUSER|MCOEV_VIRTUALUSER|MICROSOFT_TEAMS_ROOMS_BASIC)($|_)/';
+	/** Bought for the organization: capacity, storage, environments, bots, servers and services. */
+	private const CAPACITY_RX = '/CAPACITY|STORAGE|_ADD_ENV_|^CRMINSTANCE|^CRMTESTINSTANCE|^CRM_ONLINE_PORTAL|HYBRIDCONNECTOR|AUTO_ROUTING|POWERAPPS_PORTALS|^POWER_?PAGES|PER_APP|PER_PROCESS|FLOW_BUSINESS_PROCESS|UNATTENDED_RPA|MULTIGEO|^PBI_PREMIUM_(EM|P)\d|IOT_INTELLIGENCE|SUB_RIGHTS_REQ|^MDATP_SERVER|^WORKLOAD_IDENTITIES|^POWER_VIRTUAL_AGENTS|VIRTUAL_AGENT_BASE|SUSTAINABILITY_MANAGER_PREMIUM$|EXPERTS_ON_DEMAND|COMPLIANCE_PROGRAM|^CMPA_ADDON|^MCOPSTNPP|^MCOMEETACPEA|PROPLUS_DEVICE|^INTUNE_A_D($|_)|SANDBOX|CUSTOMER_INSIGHTS_(BASE|ATTACH|JOURNEYS)|MARKETING_(APP|CONTACT|SANDBOX)|BUSINESS_MARKETING|CUSTOMER_VOICE_(ADDON|BASE)|FORMS_PRO_ADDON|ASSETMANAGEMENT|OPERATIONS_DEVICES/';
+	/** Also free: self-service and preview products that come with huge quantities. */
+	private const FREE_RX = '/^(STREAM|FORMS_PRO_USL|DYN365_FINANCIALS_ACCOUNTANT_SKU|MICROSOFT365_LIGHTHOUSE)$|^VIRTUAL_AGENT_USL|INDIVIDUAL_USER|USER_LED|_TEST($|_GCC)/';
 	/**
 	 * Free SKUs whose names don't say so. EDU: Office 365 A1 (no cost), A1 Plus (no-cost benefit) and the
 	 * student use benefits granted with faculty licenses.
@@ -201,14 +205,75 @@ final class Sku_Catalog {
 			return 'nonseat';
 		}
 		if ( in_array( $p, self::FREE, true ) || preg_match( '/(^|_)FREE($|_)|DEVELOPERPACK|_DEV$|STUUSEBNFT|STUDENTS?_USE_BENEFIT/', $p )
-			|| preg_match( '/\b(free|developer|use benefits?)\b/i', $name ) ) {
+			|| preg_match( self::FREE_RX, $p ) || preg_match( '/\b(free|developer|use benefits?)\b/i', $name ) ) {
 			return 'free';
 		}
 		// "(Preview)" is kept out on purpose: some paid SKUs (Windows 365 Enterprise) still carry it.
 		if ( preg_match( '/(TRIAL|VIRAL|EXPLORATORY)/', $p ) || preg_match( '/\b(trial|vtrial|viral|exploratory)\b/i', $name ) ) {
 			return 'trial';
 		}
-		return 'paid';
+		return preg_match( self::CAPACITY_RX, $p ) ? 'nonseat' : 'paid';
+	}
+
+	/**
+	 * One entry of /subscribedSkus, named and classified. What kind() takes for paid is checked against
+	 * what Microsoft says about this tenant: products of the organization, subscriptions that are all
+	 * trials ($trials, see trials()) and, for a person to decide ("review"), products that are not in
+	 * the catalog or that have ten thousand units or more with almost none in use.
+	 */
+	public static function describe( array $sku, array $trials = [] ): array {
+		$id       = strtolower( (string) ( $sku['skuId'] ?? '' ) );
+		$part     = (string) ( $sku['skuPartNumber'] ?? '' );
+		$name     = self::name( $id, $part );
+		$kind     = self::kind( $part, $name );
+		$consumed = (int) ( $sku['consumedUnits'] ?? 0 );
+		$units    = (array) ( $sku['prepaidUnits'] ?? [] );
+		$usable   = (int) ( $units['enabled'] ?? 0 ) + (int) ( $units['warning'] ?? 0 );
+		if ( 'paid' === $kind ) {
+			$known = isset( self::data()['skus'][ $id ] ) || isset( self::by_part()[ strtoupper( $part ) ] );
+			$kind  = match ( true ) {
+				'Company' === ( $sku['appliesTo'] ?? '' ) => 'nonseat',
+				isset( $trials[ $id ] )                   => 'trial',
+				! $known, $usable >= 10000 && $consumed * 100 < $usable => 'review',
+				default                                   => 'paid',
+			};
+		}
+		return [
+			'skuId'     => $id,
+			'part'      => $part,
+			'name'      => $name,
+			'kind'      => $kind,
+			'consumed'  => $consumed,
+			'enabled'   => (int) ( $units['enabled'] ?? 0 ),
+			'warning'   => (int) ( $units['warning'] ?? 0 ),
+			'suspended' => (int) ( $units['suspended'] ?? 0 ),
+			'status'    => (string) ( $sku['capabilityStatus'] ?? '' ),
+			'appliesTo' => (string) ( $sku['appliesTo'] ?? '' ),
+		];
+	}
+
+	/** One entry of /directory/subscriptions: a purchase or a trial of a product. */
+	public static function subscription( array $s ): array {
+		return [
+			'skuId'   => strtolower( (string) ( $s['skuId'] ?? '' ) ),
+			'part'    => (string) ( $s['skuPartNumber'] ?? '' ),
+			'trial'   => ! empty( $s['isTrial'] ),
+			'status'  => (string) ( $s['status'] ?? '' ),
+			'units'   => (int) ( $s['totalLicenses'] ?? 0 ),
+			'created' => (string) ( $s['createdDateTime'] ?? '' ),
+			'next'    => (string) ( $s['nextLifecycleDateTime'] ?? '' ),
+		];
+	}
+
+	/** Products the tenant only has as a trial (SKU ID => true). */
+	public static function trials( array $subscriptions ): array {
+		$trials = [];
+		foreach ( $subscriptions as $s ) {
+			if ( ! in_array( $s['status'], [ 'Deleted', 'LockedOut' ], true ) ) {
+				$trials[ $s['skuId'] ] = $s['trial'] && ( $trials[ $s['skuId'] ] ?? true );
+			}
+		}
+		return array_filter( $trials );
 	}
 
 	/** Built-in catalog date (for the UI footnote). */

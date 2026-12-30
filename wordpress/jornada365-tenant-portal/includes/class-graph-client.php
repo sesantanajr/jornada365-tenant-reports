@@ -183,14 +183,16 @@ final class Graph_Client {
 					'status' => (int) ( $resp['status'] ?? 0 ),
 					'body'   => $resp['body'] ?? null,
 				];
-				if ( $read && 401 === $results[ $id ]['status'] && Settings::per_tenant() ) {
-					throw new Graph_Exception( 'A autorização da Microsoft expirou ou foi revogada. A página vai renová-la.', 401, 'j365_token' );
-				}
 				$status = $results[ $id ]['status'];
 				if ( in_array( $status, $read ? self::RETRYABLE_READ_STATUS : [ 429, 503, 504 ], true ) ) {
 					$results[ $id ]['retryAfter'] = self::retry_interval( (array) ( $resp['headers'] ?? [] ) );
 					$results[ $id ]['retryReason'] = 429 === $status ? 'throttled' : 'network';
 				}
+			}
+			// One service refusing the token (Intune does it when it is not set up) must not discard the
+			// answers of the others. When every request is refused, the token itself is the problem.
+			if ( $read && Settings::per_tenant() && [ 401 ] === array_values( array_unique( array_column( $results, 'status' ) ) ) ) {
+				throw new Graph_Exception( 'A autorização da Microsoft expirou ou foi revogada. A página vai renová-la.', 401, 'j365_token' );
 			}
 			// Job reports save completed responses and retry the throttled subset in a later poll.
 			foreach ( $retry_throttled && $read && $this->deadline <= 0 ? $chunk : [] as $req ) {
@@ -326,7 +328,7 @@ final class Graph_Client {
 	 * never sent to the download host. Returns the rows keyed by camelCase column names, which match the
 	 * JSON property names of the same report (e.g. "User Principal Name" → userPrincipalName).
 	 */
-	public function get_report_csv( string $path, array $columns = [] ): array {
+	public function get_report_csv( string $path, array $columns = [] ): Row_Store {
 		$attempt = 0;
 		$token   = Token_Service::acquire( $this->tenant_id );
 		$ua      = 'Jornada365-TenantPortal/' . J365TP_VERSION;
@@ -351,11 +353,12 @@ final class Graph_Client {
 			if ( 200 === $status ) {
 				$json = json_decode( $raw, true );
 				if ( is_array( $json ) && isset( $json['value'] ) && is_array( $json['value'] ) ) {
-					if ( ! $columns ) {
-						return $json['value'];
-					}
 					$keys = array_flip( $columns );
-					return array_map( static fn( $row ) => array_intersect_key( (array) $row, $keys ), $json['value'] );
+					$rows = new Row_Store();
+					foreach ( $json['value'] as $row ) {
+						$rows->add( $keys ? array_intersect_key( (array) $row, $keys ) : (array) $row );
+					}
+					return $rows;
 				}
 				return self::parse_csv( $raw, $columns, $this->deadline > 0 );
 			}
@@ -415,11 +418,12 @@ final class Graph_Client {
 	}
 
 	/** RFC 4180 CSV (UTF-8, optional BOM, quoted fields) → list of rows keyed by camelCase headers. */
-	public static function parse_csv( string $csv, array $columns = [], bool $expect_report = false ): array {
-		$csv = (string) preg_replace( '/^\xEF\xBB\xBF/', '', $csv );
-		$fh = fopen( 'php://temp', 'r+' );
+	public static function parse_csv( string $csv, array $columns = [], bool $expect_report = false ): Row_Store {
+		// In memory only: php://temp would write the names in the report to a file on the server.
+		$fh = fopen( 'php://memory', 'r+' );
 		fwrite( $fh, $csv );
-		rewind( $fh );
+		fseek( $fh, str_starts_with( $csv, "\xEF\xBB\xBF" ) ? 3 : 0 );
+		unset( $csv );
 		$head = fgetcsv( $fh, 0, ',', '"', '' );
 		$keys = is_array( $head ) && [ null ] !== $head ? array_map( [ self::class, 'camel' ], $head ) : [];
 		if ( $columns ) {
@@ -429,7 +433,7 @@ final class Graph_Client {
 			fclose( $fh );
 			throw new Graph_Throttled( 'O arquivo recebido não contém o cabeçalho do relatório. Tentando novamente.', 2, 502, 'network' );
 		}
-		$rows = [];
+		$rows = new Row_Store();
 		while ( false !== ( $line = fgetcsv( $fh, 0, ',', '"', '' ) ) ) {
 			if ( [ null ] === $line ) {
 				continue; // blank line
@@ -438,7 +442,7 @@ final class Graph_Client {
 			foreach ( $keys as $i => $k ) {
 				$row[ $k ] = $line[ $i ] ?? '';
 			}
-			$rows[] = $row;
+			$rows->add( $row );
 		}
 		fclose( $fh );
 		return $rows;

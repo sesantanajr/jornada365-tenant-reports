@@ -75,7 +75,7 @@ final class Diagnostics {
 				return [ 'type' => $type, 'ok' => false, 'error' => 'Tempo de diagnóstico excedido (relatório grande — funciona em etapas no portal).', 'steps' => $steps, 'ms' => (int) ( ( microtime( true ) - $t0 ) * 1000 ) ];
 			}
 			$payload = $report->finalize( $state, $params );
-			$rows    = (int) ( $payload['_meta']['rows'] ?? ( is_array( $payload['rows'] ?? null ) ? count( $payload['rows'] ) : 0 ) );
+			$rows    = (int) ( $payload['_meta']['rows'] ?? ( is_countable( $payload['rows'] ?? null ) ? count( $payload['rows'] ) : 0 ) );
 			return [
 				'type'     => $type,
 				'ok'       => true,

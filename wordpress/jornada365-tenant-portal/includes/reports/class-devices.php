@@ -2,6 +2,8 @@
 namespace J365TP\Reports;
 
 use J365TP\Graph_Exception;
+use J365TP\Report_Cache;
+use J365TP\Row_Store;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -14,8 +16,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 final class Devices extends Report_Base {
 
 	// Microsoft Graph v1.0 schemas only (managedDevice has no joinType/autopilotEnrolled in v1.0).
-	private const ENTRA_SELECT  = 'id,deviceId,displayName,operatingSystem,operatingSystemVersion,trustType,approximateLastSignInDateTime,accountEnabled,isCompliant,isManaged,registrationDateTime,profileType,deviceOwnership,enrollmentType,managementType,onPremisesSyncEnabled,onPremisesLastSyncDateTime,mdmAppId,manufacturer,model,enrollmentProfileName,physicalIds';
-	private const INTUNE_SELECT = 'id,azureADDeviceId,deviceName,operatingSystem,osVersion,complianceState,lastSyncDateTime,managementAgent,enrolledDateTime,userPrincipalName,userDisplayName,model,manufacturer,serialNumber,isEncrypted,azureADRegistered,deviceEnrollmentType,managedDeviceOwnerType,deviceCategoryDisplayName,totalStorageSpaceInBytes,freeStorageSpaceInBytes,isSupervised';
+	private const ENTRA_SELECT  = 'id,deviceId,displayName,operatingSystem,operatingSystemVersion,trustType,approximateLastSignInDateTime,accountEnabled,isCompliant,isManaged,registrationDateTime,profileType,deviceOwnership,managementType,onPremisesSyncEnabled,manufacturer,model,enrollmentProfileName,physicalIds';
+	private const INTUNE_SELECT = 'id,azureADDeviceId,deviceName,operatingSystem,osVersion,complianceState,lastSyncDateTime,managementAgent,enrolledDateTime,userPrincipalName,model,manufacturer,serialNumber,isEncrypted,azureADRegistered,deviceEnrollmentType,managedDeviceOwnerType,deviceCategoryDisplayName,isSupervised';
 
 	/** Join type as Intune names it, derived from the Entra trustType (managedDevice.joinType is beta-only). */
 	private static function join_type( string $trust, ?array $m = null ): string {
@@ -50,7 +52,7 @@ final class Devices extends Report_Base {
 	}
 
 	public function initial_state( array $params ): array {
-		return [ 'phase' => 0, '_warnings' => [], 'intune' => true ];
+		return [ 'phase' => 0, '_warnings' => [], 'intune' => true, 'entra' => new Row_Store(), 'intune_devices' => new Row_Store() ];
 	}
 
 	public function step( array $state, array $params, float $deadline ): array {
@@ -69,12 +71,11 @@ final class Devices extends Report_Base {
 				} catch ( Graph_Exception $e ) {
 					// 403/404: permission or service missing; 400 "Request not applicable to target tenant": no Intune licence.
 					$no_intune = 400 === $e->getCode() && (bool) preg_match( '/not applicable|not licensed|no license|licen[cs]/i', $e->getMessage() );
-					if ( ( in_array( $e->getCode(), [ 403, 404 ], true ) || $no_intune ) && empty( $state['intune_devices'] ) ) {
+					if ( ( in_array( $e->getCode(), [ 403, 404 ], true ) || $no_intune ) && 0 === count( $state['intune_devices'] ) ) {
 						$state['intune_error'] = $no_intune ? 'license' : ( 403 === $e->getCode() ? 'forbidden' : 'unavailable' );
 						$this->optional_error( $state, 'Intune indisponível', $e );
-						$state['intune']         = false;
-						$state['intune_devices'] = [];
-						$done                    = true;
+						$state['intune'] = false;
+						$done            = true;
 					} else {
 						throw $e;
 					}
@@ -86,36 +87,39 @@ final class Devices extends Report_Base {
 			$state['phase'] = 2;
 		}
 
-		$n = count( $state['entra'] ) + count( $state['intune_devices'] ?? [] );
+		$n = count( $state['entra'] ) + count( $state['intune_devices'] );
 		return [ 'state' => $state, 'progress' => $n, 'total' => $n, 'done' => true, 'message' => 'Concluído' ];
 	}
 
 	public function finalize( array $state, array $params ): array {
 		$stale_days = (int) $params['stale_days'];
+		// JSON of each managed device, by Entra device ID. Those enrolled without one (userless
+		// Android/AOSP, failed registration…) are kept by Intune ID.
 		$intune     = [];
 		$intune_available = ! empty( $state['intune'] );
 		$enrollments = [];
-		$unjoined   = []; // enrolled in Intune without an Entra device id (userless Android/AOSP, failed registration…)
-		foreach ( $state['intune_devices'] ?? [] as $d ) {
+		foreach ( $state['intune_devices'] as $d ) {
 			$id = strtolower( (string) ( $d['id'] ?? '' ) );
 			if ( '' === $id || isset( $enrollments[ $id ] ) ) {
 				continue;
 			}
 			$enrollments[ $id ] = true;
 			$key = strtolower( (string) ( $d['azureADDeviceId'] ?? '' ) );
-			if ( '' !== $key && '00000000-0000-0000-0000-000000000000' !== $key ) {
-				$old = $intune[ $key ] ?? null;
-				// Re-enrolling a device can leave older Intune records for the same Entra ID.
-				// Use the latest sync, then enrollment and ID, independently of Graph page order.
-				if ( null === $old || self::enrollment_order( $d ) > self::enrollment_order( $old ) ) {
-					$intune[ $key ] = $d;
-				}
-			} else {
-				$unjoined[ 'intune:' . $id ] = $d;
+			if ( '' === $key || '00000000-0000-0000-0000-000000000000' === $key ) {
+				$key = 'intune:' . $id;
+			}
+			// Re-enrolling a device can leave older Intune records for the same Entra ID.
+			// Use the latest sync, then enrollment and ID, independently of Graph page order.
+			if ( ! isset( $intune[ $key ] ) || self::enrollment_order( $d ) > self::enrollment_order( json_decode( $intune[ $key ], true ) ) ) {
+				$intune[ $key ] = Report_Cache::json( $d );
 			}
 		}
+		$managed_count    = count( $intune );
+		$enrollment_count = count( $enrollments );
+		unset( $enrollments );
 
-		$rows    = [];
+		$rows          = new Row_Store();
+		$unknown_stale = false;
 		$summary = [
 			'total'          => 0,
 			'hybrid'         => 0,
@@ -136,10 +140,9 @@ final class Devices extends Report_Base {
 			'unencrypted'    => 0,
 			'personal'       => 0,
 		];
-		$seen_intune = [];
 
 		$seen_entra = [];
-		foreach ( $state['entra'] ?? [] as $d ) {
+		foreach ( $state['entra'] as $d ) {
 			$object_id = strtolower( (string) ( $d['id'] ?? '' ) );
 			if ( '' === $object_id || isset( $seen_entra[ $object_id ] ) ) {
 				continue;
@@ -154,17 +157,17 @@ final class Devices extends Report_Base {
 			};
 			$last_entra = (string) ( $d['approximateLastSignInDateTime'] ?? '' );
 			$key        = strtolower( (string) ( $d['deviceId'] ?? '' ) );
-			$m          = isset( $seen_intune[ $key ] ) ? null : ( $intune[ $key ] ?? null );
-			if ( $m ) {
-				$seen_intune[ $key ] = true;
-			}
+			$m          = isset( $intune[ $key ] ) ? json_decode( $intune[ $key ], true ) : null;
+			unset( $intune[ $key ] ); // what is left at the end has no device in Entra ID
 			$last_sync   = $m ? (string) ( $m['lastSyncDateTime'] ?? '' ) : '';
 			$days_entra  = self::days_since( $last_entra );
 			$days_sync   = self::days_since( $last_sync );
 			$stale       = ( null === $days_entra || $days_entra > $stale_days ) && ( null === $days_sync || $days_sync > $stale_days );
 			if ( $stale && ! $intune_available ) {
-				$stale = null; // A recent Intune sync cannot be ruled out without access to Intune.
+				$stale         = null; // A recent Intune sync cannot be ruled out without access to Intune.
+				$unknown_stale = true;
 			}
+			$enrollment_profile = (string) ( $d['enrollmentProfileName'] ?? '' );
 
 			$row = [
 				'id'               => (string) $d['id'],
@@ -184,7 +187,7 @@ final class Devices extends Report_Base {
 				'syncedFromAd'     => ! empty( $d['onPremisesSyncEnabled'] ),
 				'manufacturer'     => (string) ( $d['manufacturer'] ?? ( $m['manufacturer'] ?? '' ) ),
 				'model'            => (string) ( $d['model'] ?? ( $m['model'] ?? '' ) ),
-				'autopilotProfile' => (string) ( $d['enrollmentProfileName'] ?? '' ),
+				'enrollmentProfile' => $enrollment_profile,
 				'inIntune'         => $intune_available ? (bool) $m : null,
 				'intuneId'         => $m ? (string) $m['id'] : '',
 				'compliance'       => $m ? (string) ( $m['complianceState'] ?? '' ) : '',
@@ -197,13 +200,14 @@ final class Devices extends Report_Base {
 				'primaryUser'      => $m ? (string) ( $m['userPrincipalName'] ?? '' ) : '',
 				'serial'           => $m ? (string) ( $m['serialNumber'] ?? '' ) : '',
 				'encrypted'        => $m['isEncrypted'] ?? null,
-				'autopilot'        => ! empty( $d['_autopilot'] ) || '' !== (string) ( $d['enrollmentProfileName'] ?? '' ),
+				// Apple and Android devices have enrollment profiles too; only Windows has Autopilot.
+				'autopilot'        => ! empty( $d['_autopilot'] ) || ( '' !== $enrollment_profile && 0 === stripos( (string) ( $d['operatingSystem'] ?? '' ), 'Windows' ) ),
 				'category'         => $m ? (string) ( $m['deviceCategoryDisplayName'] ?? '' ) : '',
 				'supervised'       => $m['isSupervised'] ?? null,
 				'stale'            => $stale,
 			];
 			$row    = self::with_lifecycle( $row, (string) ( $d['operatingSystem'] ?? '' ), $m ? (string) ( $m['operatingSystem'] ?? '' ) : '', $m ? (string) ( $m['osVersion'] ?? '' ) : '', (string) ( $d['operatingSystemVersion'] ?? '' ) );
-			$rows[] = $row;
+			$rows->add( $row );
 			self::tally( $summary, $row, $stale_days );
 
 			$summary['total']++;
@@ -221,10 +225,8 @@ final class Devices extends Report_Base {
 		}
 
 		// Intune devices with no matching Entra object (orphans), including those enrolled without an Entra device id.
-		foreach ( $intune + $unjoined as $key => $m ) {
-			if ( isset( $seen_intune[ $key ] ) || empty( $m['id'] ) ) {
-				continue;
-			}
+		foreach ( $intune as $json ) {
+			$m = json_decode( $json, true );
 			$summary['intuneOrphans']++;
 			$last_sync = (string) ( $m['lastSyncDateTime'] ?? '' );
 			$days_sync = self::days_since( $last_sync );
@@ -248,7 +250,7 @@ final class Devices extends Report_Base {
 				'syncedFromAd'     => null,
 				'manufacturer'     => (string) ( $m['manufacturer'] ?? '' ),
 				'model'            => (string) ( $m['model'] ?? '' ),
-				'autopilotProfile' => '',
+				'enrollmentProfile' => '',
 				'inIntune'         => true,
 				'intuneId'         => (string) $m['id'],
 				'compliance'       => (string) ( $m['complianceState'] ?? '' ),
@@ -267,18 +269,17 @@ final class Devices extends Report_Base {
 				'stale'            => null === $days_sync || $days_sync > $stale_days,
 			];
 			$row    = self::with_lifecycle( $row, '', (string) ( $m['operatingSystem'] ?? '' ), (string) ( $m['osVersion'] ?? '' ), '' );
-			$rows[] = $row;
+			$rows->add( $row );
 			self::tally( $summary, $row, $stale_days );
 		}
 		arsort( $summary['byOs'] );
 		arsort( $summary['byPlatform'] );
 		arsort( $summary['byRelease'] );
-		$managed_count = count( $intune ) + count( $unjoined );
 		if ( ! $intune_available ) {
 			foreach ( [ 'intuneManaged', 'notInIntune', 'nonCompliant', 'intuneStale', 'intuneOrphans', 'unencrypted' ] as $key ) {
 				$summary[ $key ] = null;
 			}
-			if ( in_array( null, array_column( $rows, 'stale' ), true ) ) {
+			if ( $unknown_stale ) {
 				$summary['stale'] = null;
 			}
 		}
@@ -286,7 +287,7 @@ final class Devices extends Report_Base {
 		return [
 			'rows'    => $rows,
 			'summary' => $summary,
-			'_meta'   => [ 'rows' => count( $rows ), 'intune' => $intune_available, 'intuneError' => (string) ( $state['intune_error'] ?? '' ), 'intuneCount' => $intune_available ? $managed_count : null, 'previousEnrollments' => $intune_available ? count( $enrollments ) - $managed_count : null, 'stale_days' => $stale_days, 'lifecycleAsOf' => \J365TP\Os_Lifecycle::AS_OF ],
+			'_meta'   => [ 'rows' => count( $rows ), 'intune' => $intune_available, 'intuneError' => (string) ( $state['intune_error'] ?? '' ), 'intuneCount' => $intune_available ? $managed_count : null, 'previousEnrollments' => $intune_available ? $enrollment_count - $managed_count : null, 'stale_days' => $stale_days, 'lifecycleAsOf' => \J365TP\Os_Lifecycle::AS_OF ],
 		];
 	}
 

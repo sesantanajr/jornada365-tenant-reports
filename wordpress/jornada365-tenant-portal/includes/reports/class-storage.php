@@ -2,6 +2,7 @@
 namespace J365TP\Reports;
 
 use J365TP\Graph_Exception;
+use J365TP\Row_Store;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -14,7 +15,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 final class Storage extends Report_Base {
 
 	public function initial_state( array $params ): array {
-		return [ 'phase' => 0, '_warnings' => [], 'od' => [], 'sp' => [] ];
+		return [ 'phase' => 0, '_warnings' => [], 'od' => new Row_Store(), 'sp' => new Row_Store() ];
 	}
 
 	public function step( array $state, array $params, float $deadline ): array {
@@ -51,8 +52,9 @@ final class Storage extends Report_Base {
 	public function finalize( array $state, array $params ): array {
 		$concealed = false;
 		$refresh   = '';
-		$od        = [];
-		foreach ( (array) ( $state['od'] ?? [] ) as $r ) {
+		$summary   = array_fill_keys( [ 'odAccounts', 'odUsed', 'odNear', 'odFull', 'odEmpty', 'spSites', 'spUsed', 'spNear', 'spInactive' ], 0 );
+		$od        = new Row_Store();
+		foreach ( $state['od'] as $r ) {
 			if ( self::truthy( $r['isDeleted'] ?? null ) ) {
 				continue;
 			}
@@ -62,7 +64,13 @@ final class Storage extends Report_Base {
 			$refresh   = $refresh ?: (string) ( $r['reportRefreshDate'] ?? '' );
 			$used      = (float) ( $r['storageUsedByte'] ?? 0 );
 			$alloc     = (float) ( $r['storageAllocatedByte'] ?? 0 );
-			$od[]      = [
+			$pct       = $alloc > 0 ? round( 100 * $used / $alloc, 1 ) : null;
+			$summary['odAccounts']++;
+			$summary['odUsed']  += $used;
+			$summary['odNear']  += (int) ( null !== $pct && $pct >= 90 );
+			$summary['odFull']  += (int) ( null !== $pct && $pct >= 100 );
+			$summary['odEmpty'] += (int) ( 0 === (int) ( $r['fileCount'] ?? 0 ) );
+			$od->add( [
 				'upn'          => $upn,
 				'displayName'  => (string) ( $r['ownerDisplayName'] ?? '' ),
 				'url'          => self::site_url( $r ),
@@ -71,54 +79,46 @@ final class Storage extends Report_Base {
 				'activeFiles'  => (int) ( $r['activeFileCount'] ?? 0 ),
 				'used'         => $used,
 				'allocated'    => $alloc,
-				'pct'          => $alloc > 0 ? round( 100 * $used / $alloc, 1 ) : null,
+				'pct'          => $pct,
 				'concealed'    => $hide,
-			];
+			] );
 		}
-		$sp = [];
-		foreach ( (array) ( $state['sp'] ?? [] ) as $r ) {
+		$sp = new Row_Store();
+		foreach ( $state['sp'] as $r ) {
 			if ( self::truthy( $r['isDeleted'] ?? null ) ) {
 				continue;
 			}
 			$used  = (float) ( $r['storageUsedByte'] ?? 0 );
 			$alloc = (float) ( $r['storageAllocatedByte'] ?? 0 );
+			$pct   = $alloc > 0 ? round( 100 * $used / $alloc, 1 ) : null;
+			$last  = (string) ( $r['lastActivityDate'] ?? '' );
 			$url   = self::site_url( $r );
-			$sp[]  = [
+			$summary['spSites']++;
+			$summary['spUsed']     += $used;
+			$summary['spNear']     += (int) ( null !== $pct && $pct >= 90 );
+			$summary['spInactive'] += (int) ( '' === $last || ( strtotime( $last ) ?: 0 ) < time() - 180 * DAY_IN_SECONDS );
+			$sp->add( [
 				'url'          => $url,
 				'owner'        => (string) ( $r['ownerDisplayName'] ?? '' ),
 				'ownerUpn'     => (string) ( $r['ownerPrincipalName'] ?? '' ),
 				'template'     => (string) ( $r['rootWebTemplate'] ?? '' ),
-				'lastActivity' => (string) ( $r['lastActivityDate'] ?? '' ),
+				'lastActivity' => $last,
 				'files'        => (int) ( $r['fileCount'] ?? 0 ),
 				'views'        => (int) ( $r['pageViewCount'] ?? 0 ),
 				'used'         => $used,
 				'allocated'    => $alloc,
-				'pct'          => $alloc > 0 ? round( 100 * $used / $alloc, 1 ) : null,
-			];
+				'pct'          => $pct,
+			] );
 		}
-		usort( $od, static fn( $a, $b ) => $b['used'] <=> $a['used'] );
-		usort( $sp, static fn( $a, $b ) => $b['used'] <=> $a['used'] );
-		$near    = static fn( array $list, float $min ) => count( array_filter( $list, static fn( $r ) => null !== $r['pct'] && $r['pct'] >= $min ) );
-		$summary = [
-			'odAccounts' => count( $od ),
-			'odUsed'     => array_sum( array_column( $od, 'used' ) ),
-			'odNear'     => $near( $od, 90 ),
-			'odFull'     => $near( $od, 100 ),
-			'odEmpty'    => count( array_filter( $od, static fn( $r ) => 0 === $r['files'] ) ),
-			'spSites'    => count( $sp ),
-			'spUsed'     => array_sum( array_column( $sp, 'used' ) ),
-			'spNear'     => $near( $sp, 90 ),
-			'spInactive' => count( array_filter( $sp, static fn( $r ) => '' === $r['lastActivity'] || ( strtotime( $r['lastActivity'] ) ?: 0 ) < time() - 180 * DAY_IN_SECONDS ) ),
-			'refreshDate' => $refresh,
-		];
+		$summary['refreshDate'] = $refresh;
 		if ( ! empty( $state['spIncomplete'] ) ) {
 			foreach ( [ 'spSites', 'spUsed', 'spNear', 'spInactive' ] as $metric ) {
 				$summary[ $metric ] = null;
 			}
 		}
 		return [
-			'onedrive'   => $od,
-			'sharepoint' => $sp,
+			'onedrive'   => $od->sorted( 'used' ),
+			'sharepoint' => $sp->sorted( 'used' ),
 			'summary'    => $summary,
 			'_meta'      => [ 'rows' => count( $od ) + count( $sp ), 'concealed' => $concealed, 'warnings' => $state['_warnings'] ?? [] ],
 		];

@@ -140,6 +140,10 @@ final class Installer {
 	 * prepared and logo assets built in the background.
 	 */
 	public static function migrate_settings(): void {
+		global $wpdb;
+		// Reports still on the server were saved in the shape of the previous version. They start again.
+		$wpdb->query( 'DELETE FROM ' . self::table( 'jobs' ) . " WHERE job_type NOT IN ('act_sync','act_archive')" ); // phpcs:ignore WordPress.DB.PreparedSQL
+
 		$s       = get_option( Settings::OPTION, [] );
 		$s       = is_array( $s ) ? $s : [];
 		$legacy  = [ '', 'Jornada 365 · Tenant Portal', 'Jornada 365 Tenant Portal', 'Jornada 365 - Tenant Portal' ];
