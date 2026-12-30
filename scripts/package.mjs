@@ -31,6 +31,7 @@ function version() {
   };
   const values = [...new Set(Object.values(found))];
   if (values.length !== 1 || !/^\d+\.\d+\.\d+$/.test(values[0])) throw new Error(`These versions must be the same: ${JSON.stringify(found, null, 2)}`);
+  if (!text('CHANGELOG.md').split(/^## /m).some((part) => part.startsWith(`${values[0]}\n`) && part.trim() !== values[0])) throw new Error(`CHANGELOG.md has no notes for ${values[0]}`);
   return values[0];
 }
 
