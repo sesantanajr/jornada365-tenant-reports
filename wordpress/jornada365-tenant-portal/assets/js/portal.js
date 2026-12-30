@@ -4761,6 +4761,7 @@
       ['Registro de segurança', t('Pseudonimizado (sem nomes, e-mails ou IP completo) e apagado após {n} dias.', { n: P.auditDays || 30 })],
       ['O que fica no servidor', t('O WordPress mantém os identificadores e as configurações do tenant, as regras de acesso e o registro de segurança pseudonimizado.') + ' ' + t('O histórico opcional do Identity Score mantém até 24 fechamentos mensais por tenant.')],
     ];
+    if (CFG.telemetry) facts.push(['Diagnóstico do portal', t('O operador registra a duração e as falhas técnicas dos relatórios: códigos de erro, arquivo e linha do portal. O registro não inclui nomes, contas nem o conteúdo dos relatórios.')]);
     box.append(h('div', { class: 'panel' }, h('h2', null, 'Privacidade e dados'),
       h('dl', { class: 'kv' }, ...facts.flatMap(([k, v]) => [h('dt', null, k), h('dd', null, raw(v))])),
       scoreTrackingControls(null),

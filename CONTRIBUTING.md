@@ -2,7 +2,7 @@
 
 To report an issue, include the WordPress, PHP and plugin versions, the report name, expected result and what happened. Use fictional data in examples and screenshots. Report security issues through the private channel described in the [security policy](SECURITY.md).
 
-Work in a branch of your fork. The plugin source is in `wordpress/jornada365-tenant-portal/`. To build an installable archive, run `python scripts/package.py` at the repository root. Install the ZIP from `dist/` on a staging WordPress site. In your pull request, describe the change and how you verified it. Preserve third-party notices when adding assets. [Project license](LICENSE)
+Work in a branch of your fork. The plugin source is in `wordpress/jornada365-tenant-portal/`. The tests need PHP 8.1 or newer (with the `gd`, `mbstring`, `openssl`, `pdo_sqlite` and `sodium` extensions) and Node.js 22 or newer. They use a fictional tenant and never contact Microsoft. Run `php tests/php/run.php` for the server and `node --test tests/js/*.test.js` for the browser. GitHub Actions runs both before a version is published. To build an installable archive, run `python scripts/package.py` at the repository root. Install the ZIP from `dist/` on a staging WordPress site. In your pull request, describe the change and how you verified it. Preserve third-party notices when adding assets. [Project license](LICENSE)
 
 For changes to the 2.0 Overview, check the banner and paid-seat indicator on desktop and mobile. Open the report links from the charts and export the executive workbook. If the layout changes, refresh the English and Brazilian Portuguese screenshots in `docs/assets/` with fictional tenant data.
 
@@ -17,14 +17,21 @@ Para comunicar um erro, abra uma issue informando as versões do plugin, do Word
 ## Preparar uma alteração
 
 1. Crie uma branch em seu fork. O plugin fica em `wordpress/jornada365-tenant-portal/`.
-2. Use WordPress 6.4 ou superior e PHP 8.1 ou superior no ambiente de desenvolvimento. Para empacotar a alteração, execute o comando abaixo na raiz do repositório com Python 3.
+2. Use WordPress 6.4 ou superior e PHP 8.1 ou superior no ambiente de desenvolvimento. Execute os testes na raiz do repositório. Eles precisam das extensões `gd`, `mbstring`, `openssl`, `pdo_sqlite` e `sodium` do PHP e do Node.js 22 ou superior. Usam um tenant fictício e nunca acessam a Microsoft.
+
+```bash
+php tests/php/run.php
+node --test tests/js/*.test.js
+```
+
+3. Para empacotar a alteração, execute o comando abaixo com Python 3.
 
 ```bash
 python3 scripts/package.py
 ```
 
-3. Instale o ZIP de `dist/` pelo painel do WordPress em um ambiente de homologação. Para mudanças de interface, verifique o relatório em tela pequena e em tela grande. Para mudanças no Microsoft Graph, confira o resultado com dados conhecidos de um tenant de homologação.
-4. No pull request, explique o problema observado, a mudança e como você verificou o resultado. Inclua uma captura com dados de exemplo se houver mudança visual.
+4. Instale o ZIP de `dist/` pelo painel do WordPress em um ambiente de homologação. Para mudanças de interface, verifique o relatório em tela pequena e em tela grande. Para mudanças no Microsoft Graph, confira o resultado com dados conhecidos de um tenant de homologação.
+5. No pull request, explique o problema observado, a mudança e como você verificou o resultado. Inclua uma captura com dados de exemplo se houver mudança visual.
 
 Ao alterar a Visão geral da 2.0, confira o banner e o indicador de licenças pagas em um computador e em um celular. Abra os relatórios pelos gráficos e exporte o Excel executivo. Se o layout mudar, atualize as capturas em português e inglês de `docs/assets/` usando dados fictícios.
 
@@ -32,6 +39,6 @@ O código do projeto é distribuído sob a GPL-2.0-or-later. Ao incluir recursos
 
 ## Publicar uma versão
 
-O mantenedor atualiza o cabeçalho `Version`, a constante `J365TP_VERSION`, o campo `Stable tag` e o changelog do `readme.txt`. Quando essa alteração chega à branch padrão, o GitHub Actions confere a versão do plugin, verifica a integridade do ZIP e publica a tag `vX.Y.Z` e o arquivo `jornada365-tenant-portal.zip` em Releases. O texto da versão vem do changelog.
+O mantenedor atualiza o cabeçalho `Version`, a constante `J365TP_VERSION`, o campo `Stable tag` e o changelog do `readme.txt`. Quando essa alteração chega à branch padrão, o GitHub Actions executa os testes, confere a versão do plugin, verifica a integridade do ZIP e publica a tag `vX.Y.Z` e o arquivo `jornada365-tenant-portal.zip` em Releases. O texto da versão vem do changelog.
 
 Para retomar uma publicação, use **Actions → CI → Run workflow** na branch padrão. O fluxo preserva as versões já publicadas. Um fork pode usar o mesmo processo habilitando o GitHub Actions e permitindo a criação de releases no próprio repositório.

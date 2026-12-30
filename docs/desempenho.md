@@ -14,6 +14,23 @@ O Tenant Jornada365 é um portal de código aberto para relatórios de Microsoft
 
 Na validação local com 2.400 versões distribuídas por 100 aplicativos fictícios, as linhas brutas da coleta anterior ocupavam 443.001 bytes em JSON. O estado completo da coleta agrupada ocupou 198.627 bytes, uma redução de 55,2%. Com a homologação automática pelo Intune desabilitada, a consulta ao catálogo foi dispensada. O tempo em um tenant real depende do volume de dados, do tempo de resposta do Graph e dos intervalos de espera indicados pela Microsoft. [Relatórios do Intune](https://learn.microsoft.com/intune/device-management/reports/ref-graph-available-reports) · [Limites do Microsoft Graph](https://learn.microsoft.com/graph/throttling)
 
+## Memória do servidor na versão 2.1
+
+As listas longas ficam comprimidas no banco em partes de 500 linhas, e o resultado é enviado ao navegador enquanto é descomprimido. A tabela mostra o maior uso de memória de uma etapa em uma simulação do Microsoft Graph, com limite de 256 MB e 40 MB reservados para o WordPress.
+
+| Relatório | Volume | Pico |
+| --- | --- | --- |
+| Usuários | 60 mil contas | 86 MB |
+| MFA | 60 mil contas | 74 MB |
+| Uso e adoção | 60 mil contas | 82 MB |
+| Caixas de correio | 60 mil caixas | 96 MB |
+| Armazenamento | 60 mil itens | 104 MB |
+| Dispositivos | 40 mil dispositivos | 140 MB |
+
+Um limite de 256 MB no PHP atende a esses volumes. Outros plugins e o tema também usam essa memória, então confira o valor em **Ferramentas → Saúde do Site → Informações → Servidor**. Se a hospedagem interromper uma etapa duas vezes, o portal encerra o relatório e informa se a causa foi memória ou tempo.
+
+O navegador pede o resultado novamente se a conexão cair durante a entrega. O servidor só apaga a cópia depois da confirmação de recebimento.
+
 ## O que causava a espera
 
 - O tempo anunciado para uma etapa do relatório podia ser menor que o tempo de uma chamada ou de uma espera por limite do Microsoft Graph.

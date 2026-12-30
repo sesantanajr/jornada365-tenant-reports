@@ -32,9 +32,10 @@ The Users report places account status and directory origin side by side, with a
 
 | Area | What the portal helps you do |
 | --- | --- |
-| Identity and security | Review users, guests, inactive accounts, MFA, privileged roles, Conditional Access and Secure Score. |
-| Applications and credentials | Inspect OAuth consents and plan secret and certificate renewals. See upcoming expirations in three windows and identify objects with no credential of the same type active beyond 90 days. |
-| Microsoft 365 and devices | Review licenses, groups, service usage, mailbox quotas, OneDrive, SharePoint and Intune inventory. |
+| Identity and security | Review users, guests, inactive accounts, MFA, privileged roles, Conditional Access and Secure Score. Administrators include eligible accounts and members of groups that hold a role. |
+| Applications and credentials | Inspect OAuth consents and plan secret and certificate renewals. See upcoming expirations in three windows and identify objects with no credential of the same type active beyond 90 days. Review the applications that read or change data without a signed-in user. |
+| Licenses and subscriptions | See paid seats, products over the limit, licenses assigned directly or by a group, assignment errors and the end dates of subscriptions and trials. |
+| Microsoft 365 and devices | Review groups, service usage, mailbox quotas, OneDrive, SharePoint and Intune inventory. |
 | Groups | Search the inventory immediately after directory enumeration. Open one group for member and owner counts, or request counts for every group to filter and export them together. |
 | Microsoft 365 adoption | Compare activity by service within the chosen period and open the underlying users. Each service shows its own licensed population. [Calculation and example](docs/usage-and-adoption.md) |
 | My reports | Choose a report, reopen a result in this tab, or resume an interrupted request. An empty queue means there is nothing waiting for your attention. Export a result to keep it after you close or reload the tab. |
@@ -68,7 +69,7 @@ In **Overview**, select **Build executive Excel** to choose the sections for you
 4. In **Configurações**, set your company name, logo, support contact, policy links and enabled modules. For a single-company login, enter the Microsoft Entra directory ID under **Login corporativo**, customize the button and copy the sign-in link for your intranet.
 5. Open your new portal and connect the directory with an authorized administrator. Use the exact SPA redirect URI shown by your installation when configuring the app registration.
 
-**Data handling.** WordPress stores portal settings, tenant bindings and a pseudonymized audit trail. A tenant can also retain its fallback logo and opt in to a 24-month archive of aggregate Identity Score measurements. During generation, it temporarily stores encrypted report state. Collecting the completed result removes the job. Abandoned jobs are cleaned up periodically. The browser builds the final workbook. Credential reports use identifiers and validity dates.
+**Data handling.** WordPress stores portal settings, tenant bindings and a pseudonymized audit trail. A tenant can also retain its fallback logo and opt in to a 24-month archive of aggregate Identity Score measurements. During generation, it temporarily stores encrypted report state. The job is removed when the browser confirms that the result arrived. Abandoned jobs are cleaned up periodically. The browser builds the final workbook. Credential reports use identifiers and validity dates.
 
 The installer is built from `wordpress/jornada365-tenant-portal/`. To build it locally, run `python scripts/package.py` from the repository root. The ZIP is written to `dist/`. Created by Sérgio Sant'Ana Júnior, Jornada 365. [GPL-2.0-or-later](LICENSE) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Releases](https://github.com/sesantanajr/jornada365-tenant-reports/releases)
 
@@ -102,9 +103,10 @@ Em **Usuários**, compare a situação e a origem das contas. No ranking abaixo,
 
 | Área | O que o portal permite fazer |
 | --- | --- |
-| Identidade e segurança | Revisar usuários, convidados, contas inativas, MFA, funções privilegiadas, Acesso Condicional e Secure Score. |
-| Aplicativos e credenciais | Revisar consentimentos OAuth e planejar a renovação de segredos e certificados. Identifique vencimentos em três faixas e objetos sem outra credencial do mesmo tipo ativa além de 90 dias. |
-| Microsoft 365 e dispositivos | Analisar licenças, grupos, uso dos serviços, cotas de caixas de correio, OneDrive, SharePoint e inventário do Intune. |
+| Identidade e segurança | Revisar usuários, convidados, contas inativas, MFA, funções privilegiadas, Acesso Condicional e Secure Score. Os administradores incluem contas elegíveis e membros de grupos que têm uma função. |
+| Aplicativos e credenciais | Revisar consentimentos OAuth e planejar a renovação de segredos e certificados. Identifique vencimentos em três faixas e objetos sem outra credencial do mesmo tipo ativa além de 90 dias. Confira os aplicativos que leem ou alteram dados sem um usuário conectado. |
+| Licenças e assinaturas | Consultar licenças pagas, produtos acima do limite, licenças atribuídas diretamente ou por grupo, erros de atribuição e o fim de assinaturas e avaliações. |
+| Microsoft 365 e dispositivos | Analisar grupos, uso dos serviços, cotas de caixas de correio, OneDrive, SharePoint e inventário do Intune. |
 | Meus relatórios | Escolher um relatório, reabrir um resultado nesta aba ou retomar uma consulta interrompida. A fila vazia indica que não há consultas pendentes. Exporte o resultado para mantê-lo depois de recarregar ou fechar a aba. |
 | Grupos | Pesquisar o inventário assim que o diretório carregar. Consultar membros e proprietários de um grupo ou solicitar todas as contagens para filtrar e exportar o conjunto. |
 | Adoção do Microsoft 365 | Comparar a atividade por serviço no período escolhido e abrir a lista de usuários correspondente. Cada serviço identifica sua população licenciada. [Cálculo e exemplo](docs/usage-and-adoption.md) |
@@ -138,7 +140,7 @@ Em **Visão geral**, selecione **Gerar Excel executivo** e escolha as seções d
 4. Em **Configurações**, defina nome, logo, contato de suporte, links das políticas e módulos habilitados. Para usar um login exclusivo da empresa, informe o ID do diretório Microsoft Entra em **Login corporativo**, personalize o botão e copie o link para a intranet. [Guia do login corporativo](docs/login-corporativo.md)
 5. Abra o portal da empresa e conecte o diretório com um administrador autorizado. Ao configurar o registro de aplicativo, use exatamente o endereço de retorno SPA mostrado na sua instalação.
 
-**Uso dos dados.** O WordPress guarda as configurações do portal, os vínculos dos tenants e a auditoria pseudonimizada. Cada empresa pode guardar uma imagem alternativa e ativar um histórico agregado de até 24 meses do Identity Score. Durante a geração, o progresso do relatório fica temporariamente cifrado. A coleta do resultado remove o trabalho concluído. Uma rotina periódica limpa os trabalhos abandonados. O navegador gera a planilha final. Os relatórios de credenciais usam identificadores e datas de validade. [Desempenho e implantação](docs/desempenho.md)
+**Uso dos dados.** O WordPress guarda as configurações do portal, os vínculos dos tenants e a auditoria pseudonimizada. Cada empresa pode guardar uma imagem alternativa e ativar um histórico agregado de até 24 meses do Identity Score. Durante a geração, o progresso do relatório fica temporariamente cifrado. O trabalho é removido quando o navegador confirma que recebeu o resultado. Uma rotina periódica limpa os trabalhos abandonados. O navegador gera a planilha final. Os relatórios de credenciais usam identificadores e datas de validade. [Desempenho e implantação](docs/desempenho.md)
 
 O instalador é gerado a partir de `wordpress/jornada365-tenant-portal/`. Para compilá-lo localmente, execute `python scripts/package.py` na raiz do repositório. O ZIP fica em `dist/`. Projeto criado por Sérgio Sant'Ana Júnior, da Jornada 365. [GPL-2.0-or-later](LICENSE) · [Contribuições](CONTRIBUTING.md) · [Segurança](SECURITY.md) · [Lançamentos](https://github.com/sesantanajr/jornada365-tenant-reports/releases)
 

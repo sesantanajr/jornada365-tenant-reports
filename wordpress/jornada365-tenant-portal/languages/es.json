@@ -619,7 +619,7 @@
  "Ver permissões dos módulos e fluxo de dados": "Ver permisos de los módulos y flujo de datos",
  "Depois de receber o resultado, você pode consultá-lo na aba ou exportá-lo para um arquivo.": "Cuando recibas el resultado, puedes consultarlo en la pestaña o exportarlo a un archivo.",
  "O aplicativo usado para entrar pertence ao diretório da sua empresa. O WordPress mantém o vínculo entre o tenant e esse aplicativo.": "La aplicación de inicio de sesión pertenece al directorio de tu empresa. WordPress guarda la conexión entre el tenant y esa aplicación.",
- "O WordPress guarda o vínculo do tenant e as configurações. A auditoria pseudonimizada segue a retenção definida pelo operador. Durante a geração, o portal guarda o progresso e o resultado cifrados. Ele remove o resultado ao entregá-lo ao navegador e limpa trabalhos inativos periodicamente.": "WordPress guarda la conexión del tenant y la configuración. Los registros de auditoría seudonimizados se conservan durante el plazo configurado por el operador. Mientras se genera un informe, WordPress guarda el progreso y el resultado cifrados. El portal elimina el resultado al entregarlo al navegador y borra periódicamente los trabajos inactivos.",
+ "O WordPress guarda o vínculo do tenant e as configurações. A auditoria pseudonimizada segue a retenção definida pelo operador. Durante a geração, o portal guarda o progresso e o resultado cifrados. Ele remove o resultado quando o navegador confirma o recebimento e limpa trabalhos inativos periodicamente.": "WordPress guarda la conexión del tenant y la configuración. Los registros de auditoría seudonimizados se conservan durante el plazo configurado por el operador. Mientras se genera un informe, WordPress guarda el progreso y el resultado cifrados. El portal elimina el resultado cuando el navegador confirma que lo recibió y borra periódicamente los trabajos inactivos.",
  "Aplicativo multi-tenant com certificado": "Aplicación multiinquilino con certificado",
  "Entre com um administrador do tenant para criar o aplicativo Tenant Jornada365 e revisar as permissões dos módulos habilitados.": "Inicia sesión como administrador del tenant para crear la aplicación Tenant Jornada365 y revisar los permisos de los módulos habilitados.",
  "O acesso depende dos escopos aprovados, da função da conta e das políticas do tenant.": "El acceso depende de los ámbitos concedidos, del rol de la cuenta y de las políticas del tenant.",
@@ -2929,5 +2929,7 @@
  "Exchange Online respondeu HTTP {n}.": "Exchange Online respondió HTTP {n}.",
  "Falha ao entrar na Microsoft ({s}).": "Error al iniciar sesión en Microsoft ({s}).",
  "Ativada": "Activada",
- "Outro": "Otro"
+ "Outro": "Otro",
+ "Diagnóstico do portal": "Diagnóstico del portal",
+ "O operador registra a duração e as falhas técnicas dos relatórios: códigos de erro, arquivo e linha do portal. O registro não inclui nomes, contas nem o conteúdo dos relatórios.": "El operador registra la duración y los errores técnicos de los informes: códigos de error, archivo y línea del portal. El registro no incluye nombres, cuentas ni el contenido de los informes."
 }

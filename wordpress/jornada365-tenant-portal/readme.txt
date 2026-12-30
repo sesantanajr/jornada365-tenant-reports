@@ -4,7 +4,7 @@ Tags: microsoft 365, entra id, intune, microsoft graph, reports
 Requires at least: 6.4
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 2.0.0
+Stable tag: 2.1.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
 
@@ -27,6 +27,27 @@ Soluções com a conta de quem clica (permissões delegadas, RBAC da Microsoft):
 O login usa o Microsoft Entra ID. Ao entrar, a organização fornece sua identidade à Microsoft e aprova as permissões do aplicativo do seu diretório. Ao gerar um relatório, o WordPress envia a consulta ao Microsoft Graph com a credencial delegada do usuário. Os dados consultados dependem do relatório escolhido. As ações de Intune e Exchange enviam à Microsoft a operação e os recursos selecionados quando o usuário a confirma. O catálogo de nomes de licenças pode consultar periodicamente a lista pública da Microsoft. Consulte a [política de privacidade da Microsoft](https://privacy.microsoft.com/pt-br/privacystatement) e os [termos dos produtos](https://www.microsoft.com/licensing/terms/).
 
 == Changelog ==
+= 2.1.0 =
+English
+
+* Security update, recommended for every installation. The portal works only with the app registered for each tenant and removes credentials and addresses it did not create when that app is updated. The Overview warns when it finds them.
+* Large tenants need much less server memory. If the host stops a report, the screen says why. A finished report stays on the server until the browser confirms that it arrived.
+* A lost connection no longer repeats a remote action, discards a result or ends the connection of a tenant by code.
+* Corrected numbers. Inactivity uses the last successful sign-in. Administrators include eligible accounts and members of groups. Paid license totals leave out free and capacity products. Legacy authentication counts as blocked only when everyone is covered. Information that could not be read appears as unavailable, never as secure.
+* New information: end dates of subscriptions and trials, licenses assigned directly or by a group with their errors, applications that have access without a user, and locations of Conditional Access policies.
+* Search finds the text shown on the screen. Names, versions and numbers are sorted as people read them. Changing the language keeps search, order and page. The page keeps responding while Excel and CSV files are created.
+* WordPress: updates from the Plugins screen with a verified download, checks for scheduled tasks and portal tables in Diagnostics, and a message when a setting is refused.
+
+Português do Brasil
+
+* Atualização de segurança, recomendada para todas as instalações. O portal trabalha somente com o aplicativo registrado para cada tenant e, ao atualizar esse aplicativo, remove credenciais e endereços que ele não criou. A Visão geral avisa quando os encontra.
+* Tenants grandes exigem muito menos memória do servidor. Se a hospedagem interromper um relatório, a tela informa o motivo. O relatório pronto fica no servidor até o navegador confirmar o recebimento.
+* Uma queda de conexão não repete mais uma ação remota, não descarta o resultado e não encerra a conexão de um tenant por código.
+* Números corrigidos. A inatividade usa o último login bem-sucedido. Os administradores incluem contas elegíveis e membros de grupos. O total de licenças pagas exclui produtos gratuitos e de capacidade. A autenticação legada só aparece como bloqueada quando todos estão cobertos. A informação que não pôde ser lida aparece como indisponível, nunca como segura.
+* Novas informações: fim de assinaturas e avaliações, licenças atribuídas diretamente ou por grupo com os erros de cada uma, aplicativos com acesso sem usuário e locais das políticas de Acesso Condicional.
+* A busca encontra o texto que aparece na tela. Nomes, versões e números seguem a ordem de leitura. Trocar o idioma mantém busca, ordem e página. A página continua respondendo enquanto o Excel e o CSV são gerados.
+* WordPress: atualização pela tela de Plugins com download verificado, conferência de tarefas agendadas e das tabelas do portal no Diagnóstico e aviso quando uma configuração é recusada.
+
 = 2.0.0 =
 English
 

@@ -212,7 +212,7 @@
   }
 
   function faq() {
-    const storageAnswer = t('O WordPress guarda o vínculo do tenant e as configurações. A auditoria pseudonimizada segue a retenção definida pelo operador. Durante a geração, o portal guarda o progresso e o resultado cifrados. Ele remove o resultado ao entregá-lo ao navegador e limpa trabalhos inativos periodicamente.') + ' ' + t('O histórico opcional do Identity Score mantém até 24 fechamentos mensais por tenant.');
+    const storageAnswer = t('O WordPress guarda o vínculo do tenant e as configurações. A auditoria pseudonimizada segue a retenção definida pelo operador. Durante a geração, o portal guarda o progresso e o resultado cifrados. Ele remove o resultado quando o navegador confirma o recebimento e limpa trabalhos inativos periodicamente.') + ' ' + t('O histórico opcional do Identity Score mantém até 24 fechamentos mensais por tenant.');
     const qa = PER ? [
       ['Preciso instalar alguma coisa?', 'Não. Um administrador conecta o tenant pelo portal e o aplicativo Tenant Jornada365 é criado dentro do próprio tenant, sem script.'],
       ['Quem pode conectar?', 'Global Administrator, Cloud Application Administrator ou Application Administrator do seu tenant, uma única vez.'],

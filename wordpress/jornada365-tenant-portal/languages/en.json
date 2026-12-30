@@ -616,7 +616,7 @@
  "Ver permissões dos módulos e fluxo de dados": "View module permissions and data flow",
  "Depois de receber o resultado, você pode consultá-lo na aba ou exportá-lo para um arquivo.": "Once you receive the result, you can view it in the tab or export it to a file.",
  "O aplicativo usado para entrar pertence ao diretório da sua empresa. O WordPress mantém o vínculo entre o tenant e esse aplicativo.": "The sign-in app belongs to your company directory. WordPress stores the connection between the tenant and that app.",
- "O WordPress guarda o vínculo do tenant e as configurações. A auditoria pseudonimizada segue a retenção definida pelo operador. Durante a geração, o portal guarda o progresso e o resultado cifrados. Ele remove o resultado ao entregá-lo ao navegador e limpa trabalhos inativos periodicamente.": "WordPress stores the tenant connection and settings. Pseudonymized audit records follow the retention period set by the operator. During report generation, WordPress also stores encrypted progress and results. The portal removes the result when delivering it to the browser and periodically clears inactive jobs.",
+ "O WordPress guarda o vínculo do tenant e as configurações. A auditoria pseudonimizada segue a retenção definida pelo operador. Durante a geração, o portal guarda o progresso e o resultado cifrados. Ele remove o resultado quando o navegador confirma o recebimento e limpa trabalhos inativos periodicamente.": "WordPress stores the tenant connection and settings. Pseudonymized audit records follow the retention period set by the operator. During report generation, WordPress also stores encrypted progress and results. The portal removes the result when the browser confirms that it arrived and periodically clears inactive jobs.",
  "Aplicativo multi-tenant com certificado": "Multitenant app with a certificate",
  "Entre com um administrador do tenant para criar o aplicativo Tenant Jornada365 e revisar as permissões dos módulos habilitados.": "Sign in as a tenant administrator to create the Tenant Jornada365 app and review the permissions for enabled modules.",
  "O acesso depende dos escopos aprovados, da função da conta e das políticas do tenant.": "Access depends on the granted scopes, the account role and the tenant policies.",
@@ -3100,5 +3100,7 @@
  "Exchange Online respondeu HTTP {n}.": "Exchange Online returned HTTP {n}.",
  "Falha ao entrar na Microsoft ({s}).": "Microsoft sign-in failed ({s}).",
  "Ativada": "Enabled",
- "Outro": "Other"
+ "Outro": "Other",
+ "Diagnóstico do portal": "Portal diagnostics",
+ "O operador registra a duração e as falhas técnicas dos relatórios: códigos de erro, arquivo e linha do portal. O registro não inclui nomes, contas nem o conteúdo dos relatórios.": "The operator records how long reports take and their technical failures: error codes, portal file and line. The record does not include names, accounts or the content of reports."
 }
