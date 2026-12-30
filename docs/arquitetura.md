@@ -120,8 +120,13 @@ Sem credencial, a resposta é 401 com o código `j365td_no_credentials`. Com usu
 
 ## Testes
 
+`npm run check -- <pasta do WordPress>` roda tudo, com limite de tempo em cada etapa. No fim, nenhum processo continua aberto.
+
 | Onde | O que confere |
 | --- | --- |
+| `mcp/test/` | O servidor MCP contra um site de mentira: configuração, recusas, redirecionamentos, respostas e comparação de coletas |
 | `tests/php/` | O plugin dentro de um WordPress de verdade, com um portal substituto: coleta, erros fatais, limpeza, consultas, telas, atualização e remoção |
-| `mcp/test/` | O servidor contra um site simulado: recusas, redirecionamentos, arquivos e protocolo |
-| `scripts/package.mjs` | Cada pacote é aberto e iniciado, e precisa oferecer as mesmas ferramentas |
+| `scripts/package.mjs` | Os três pacotes, abertos e executados depois de prontos |
+| `tests/e2e/` | Os pacotes prontos, instalados em um WordPress ligado: o MCP usa todas as ferramentas, as evidências não trazem dados privados e a porta fecha quando o acesso é removido |
+
+No GitHub, o mesmo comando roda com WordPress 6.9 e MySQL e com a versão mais recente do WordPress e MariaDB. A tabela de falhas da wiki sai do código do plugin, com `php scripts/wiki.php`, e o CI recusa uma tabela desatualizada.
