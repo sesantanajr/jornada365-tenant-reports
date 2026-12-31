@@ -1,6 +1,6 @@
-# Edição independente • 3.0.5
+# Edição independente • 3.0.6
 
-O arquivo [jornada365-standalone.zip](https://github.com/sesantanajr/jornada365-tenant-reports/releases/download/v3.0.5/jornada365-standalone.zip) contém o serviço ASP.NET Core 10 e a interface compilada. A edição de leitura atende uma organização por instância. Há 23 relatórios incluindo Intune, Entra, Defender, Copilot e agentes.
+O arquivo [jornada365-standalone.zip](https://github.com/sesantanajr/jornada365-tenant-reports/releases/download/v3.0.6/jornada365-standalone.zip) contém o serviço ASP.NET Core 10 e a interface compilada. A edição de leitura atende uma organização por instância. Há 23 relatórios incluindo Intune, Entra, Defender, Copilot e agentes.
 
 ![Visão geral da edição independente com dados fictícios](https://raw.githubusercontent.com/sesantanajr/jornada365-tenant-reports/main/docs/assets/standalone-305.webp)
 

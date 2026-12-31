@@ -4,7 +4,7 @@ Tags: microsoft 365, entra id, intune, microsoft graph, reports
 Requires at least: 6.4
 Tested up to: 7.2
 Requires PHP: 8.1
-Stable tag: 3.0.5
+Stable tag: 3.0.6
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
 
@@ -13,7 +13,7 @@ Portal open source de relatórios Microsoft 365, Entra ID e Intune. Cada organiz
 == Description ==
 O serviço da Jornada 365 está disponível gratuitamente para todos em [tenant.jornada365.cloud](https://tenant.jornada365.cloud/). Sua empresa também pode modificar o código aberto, personalizar a marca e o login e hospedar o portal no próprio WordPress.
 
-Um administrador com função de registro e consentimento conecta a empresa pelo portal. O aplicativo de página única é registrado no diretório da empresa. Os relatórios usam as permissões delegadas de leitura da conta que entra. Os módulos de ação habilitados requerem permissões adicionais. O portal oferece relatórios de identidade, MFA, contas inativas, dispositivos (híbridos, cloud-only, obsoletos, suporte do SO, filtro por plataforma), aplicativos e versões (com homologação), Acesso Condicional, grupos, licenciamento & custo, colaboração externa (convidados), domínios, políticas de autenticação, acessos privilegiados (PIM), risco (Identity Protection), consentimentos/credenciais de apps, Secure Score, uso do M365, caixas de correio (cotas e arquivamento) e OneDrive/SharePoint (limites e Top N).
+Um administrador com função de registro e consentimento conecta a empresa pelo portal. O aplicativo de página única é registrado no diretório da empresa. Por padrão, os relatórios usam as permissões delegadas da conta que entra. Uma organização pode habilitar um aplicativo de leitura separado para relatórios e leitores específicos. Os módulos de ação habilitados requerem permissões adicionais. O portal oferece relatórios de identidade, MFA, contas inativas, dispositivos (híbridos, cloud-only, obsoletos, suporte do SO, filtro por plataforma), aplicativos e versões (com homologação), Acesso Condicional, grupos, licenciamento & custo, colaboração externa (convidados), domínios, políticas de autenticação, acessos privilegiados (PIM), risco (Identity Protection), consentimentos/credenciais de apps, Secure Score, uso do M365, caixas de correio (cotas e arquivamento) e OneDrive/SharePoint (limites e Top N).
 
 Soluções com a conta de quem clica (permissões delegadas, RBAC da Microsoft): ações remotas do Intune (sincronizar, reiniciar, verificação e atualização do Microsoft Defender), arquivamento de caixas (ativar ou desativar o arquivo morto, expansão automática e sincronização imediata) e exibição dos nomes nos relatórios de uso. Exportação Excel nativa com resumo executivo, gráficos e tabelas filtráveis, gerada no navegador. O WordPress guarda configurações, auditoria limitada e estado temporário dos relatórios em processamento. Se o tenant optar, também armazena a imagem alternativa da organização e os fechamentos mensais do Identity Score por até 24 meses.
 
@@ -24,9 +24,22 @@ Soluções com a conta de quem clica (permissões delegadas, RBAC da Microsoft):
 4. Depois disso, quem tem uma função autorizada no tenant entra com o app do próprio tenant.
 
 == External services ==
-O login usa o Microsoft Entra ID. Ao entrar, a organização fornece sua identidade à Microsoft e aprova as permissões do aplicativo do seu diretório. Ao gerar um relatório, o WordPress envia a consulta ao Microsoft Graph com a credencial delegada do usuário. Os dados consultados dependem do relatório escolhido. As ações de Intune e Exchange enviam à Microsoft a operação e os recursos selecionados quando o usuário a confirma. O catálogo de nomes de licenças pode consultar periodicamente a lista pública da Microsoft. Consulte a [política de privacidade da Microsoft](https://privacy.microsoft.com/pt-br/privacystatement) e os [termos dos produtos](https://www.microsoft.com/licensing/terms/).
+O login usa o Microsoft Entra ID. Ao entrar, a organização fornece sua identidade à Microsoft e aprova as permissões do aplicativo do seu diretório. Ao gerar um relatório, o WordPress envia a consulta ao Microsoft Graph com a credencial delegada do usuário ou, em leituras configuradas pelo administrador, com uma identidade de aplicativo da organização. Os dados consultados dependem do relatório escolhido. As ações de Intune e Exchange enviam à Microsoft a operação e os recursos selecionados quando o usuário a confirma. O catálogo de nomes de licenças pode consultar periodicamente a lista pública da Microsoft. Consulte a [política de privacidade da Microsoft](https://privacy.microsoft.com/pt-br/privacystatement) e os [termos dos produtos](https://www.microsoft.com/licensing/terms/).
 
 == Changelog ==
+= 3.0.6 =
+**Análise de resultados e Microsoft Graph**
+
+* Analise todos os resultados filtrados por categoria, selecione uma barra para ver os registros e exporte o recorte atual. A visão geral, a análise das tabelas e a geração do Excel agora usam TypeScript estrito.
+* O motor local Rust/WebAssembly calcula distribuições e ordena categorias repetidas. O portal continua funcionando com JavaScript quando o navegador bloqueia o módulo.
+* O administrador pode habilitar uma identidade de leitura do Graph por organização, relatório e leitor. O recurso começa desligado. O login e as ações permanecem delegados. A instalação não concede permissões.
+* [Instruções, cobertura e limites](https://github.com/sesantanajr/jornada365-tenant-reports/blob/main/docs/graph-aplicativo.md).
+
+**Results analysis and Microsoft Graph**
+
+* Explore filtered results across pages, drill into a category and export the subset. Strict TypeScript for tables, overview and workbooks. Rust/WebAssembly handles category counts and ordering with a JavaScript fallback.
+* Optional per-tenant, reader and report allowlists for Graph application reads. Sign-in and actions remain delegated. Updating does not grant permissions.
+
 = 3.0.5 =
 **Edição independente e WordPress**
 

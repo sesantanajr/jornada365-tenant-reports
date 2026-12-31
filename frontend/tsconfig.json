@@ -9,5 +9,5 @@
     "newLine": "lf",
     "outDir": "../wordpress/jornada365-tenant-portal/assets/js"
   },
-  "files": ["finder.ts", "charts.ts"]
+  "files": ["finder.ts", "charts.ts", "tables.ts", "xlsx.ts", "views/overview.ts"]
 }

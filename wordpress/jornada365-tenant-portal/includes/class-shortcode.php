@@ -43,6 +43,7 @@ final class Shortcode {
 		$scripts = array_merge( self::SIGN_IN_SCRIPTS, [ 'finder', 'landing' ] );
 		if ( $signed_in ) {
 			$scripts[] = 'charts';
+			$scripts[] = 'tables';
 			foreach ( self::VIEWS as $view ) {
 				$scripts[] = 'views/' . $view;
 			}

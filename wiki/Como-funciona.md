@@ -1,19 +1,22 @@
 # Como funciona
 
-Três partes, cada uma no lugar em que funciona melhor: o **PHP coleta**, o **Rust analisa** e o **JavaScript mostra**.
+O servidor WordPress consulta o Microsoft Graph. O navegador analisa os resultados e apresenta os relatórios.
 
 | Parte | Onde roda | O que faz |
 | --- | --- | --- |
-| Coleta | Servidor WordPress (PHP 8.1 ou superior) | Consulta o Microsoft Graph em passos curtos, com o acesso de quem entrou |
+| Coleta | Servidor WordPress (PHP 8.1 ou superior) | Consulta o Microsoft Graph em passos curtos com a conta conectada ou, nas fontes autorizadas, com o aplicativo de leitura |
 | Análise | Navegador (Rust compilado para WebAssembly) | Calcula a nota, os caminhos de ataque e as recomendações de [Ataque e defesa](Ataque-e-defesa) |
-| Interface | Navegador (JavaScript, sem etapa de compilação) | Telas, gráficos, busca, Excel e CSV, em português, inglês e espanhol |
+| Interface | Navegador (JavaScript incluído no ZIP) | Telas, gráficos, busca, Excel e CSV em português, inglês e espanhol. O pacote inclui os componentes compilados a partir de TypeScript. |
 
 ## Onde ficam os dados do tenant
 
-- **O acesso fica no navegador.** Quem entra recebe o acesso da Microsoft no próprio navegador. A página envia esse acesso ao servidor em cada pedido. O servidor não guarda credencial do tenant.
+- **Entrada e leitura delegada.** O navegador obtém os tokens da pessoa conectada e os envia ao servidor quando a consulta exige. O aplicativo de entrada por tenant dispensa segredo no WordPress.
+- **Leitura por aplicação, opcional desde a 3.0.6.** O servidor guarda no arquivo de configuração os identificadores do tenant, do aplicativo e dos leitores, a lista de relatórios e os nomes das variáveis de ambiente. O certificado e a chave privada, ou o segredo de cliente, ficam no ambiente do processo PHP. O token desse aplicativo fica na memória da requisição e não é entregue ao navegador. Proteja a configuração do servidor e as cópias de segurança.
 - **O resultado fica no navegador.** Enquanto um relatório é gerado, o servidor guarda o progresso cifrado. Quando o navegador confirma que recebeu, o servidor apaga. Fechar ou recarregar a aba descarta o resultado. Para guardar, exporte.
 - **A análise não sai da página.** O motor roda no navegador. Os sinais do tenant não são enviados a nenhum serviço para serem avaliados.
 - **O WordPress guarda pouco.** As configurações do portal, o vínculo de cada tenant e uma auditoria pseudonimizada. Cada empresa pode ligar um histórico agregado do Identity Score.
+
+A aplicação pode ter acesso mais amplo do que a pessoa conectada. A seleção de leitores se soma às restrições do perfil e dos módulos do portal. Confira a [configuração do aplicativo](https://github.com/sesantanajr/jornada365-tenant-reports/blob/main/docs/graph-aplicativo.md) e as [fontes de cada relatório](https://github.com/sesantanajr/jornada365-tenant-reports/blob/main/docs/graph-leituras.md) antes de permitir esse modo.
 
 ## O motor de análise
 

@@ -71,7 +71,14 @@ final class Admin_Ui {
 					<?php if ( '' !== Settings::company_tenant_id() ) : ?>
 					<tr><th>Link para o login corporativo</th><td><a href="<?php echo esc_url( Spa_Auth::signin_url() ); ?>"><code><?php echo esc_html( Spa_Auth::signin_url() ); ?></code></a></td></tr>
 					<?php endif; ?>
-					<tr><th>Microsoft Graph (delegadas)</th><td><code><?php echo esc_html( implode( ', ', Settings::graph_scopes() ) ); ?></code><p class="description">Determinadas pelos módulos habilitados abaixo. Ao mudar, os administradores de cada tenant veem no portal o aviso <em>Atualizar o aplicativo</em>.</p></td></tr>
+					<?php $readers = Report_Identity::summary(); ?>
+					<tr><th>Microsoft Graph<br>Leitura por aplicativo</th><td>
+						<strong><?php echo esc_html( sprintf( 'Organizações configuradas localmente — %d', $readers['enabled'] ) ); ?></strong>
+						<?php if ( $readers['invalid'] ) : ?><p><?php echo esc_html( sprintf( 'Configurações a revisar — %d', $readers['invalid'] ) ); ?></p><?php endif; ?>
+						<p class="description">Opcional. Defina os leitores e os relatórios permitidos por organização em <code>J365TP_REPORT_APPS</code> no wp-config.php. A credencial fica no ambiente do servidor. A contagem local não valida o consentimento no Entra.</p>
+						<a href="https://github.com/sesantanajr/jornada365-tenant-reports/blob/main/docs/graph-aplicativo.md" target="_blank" rel="noopener noreferrer">Como configurar e testar as leituras</a>
+					</td></tr>
+					<tr><th>Microsoft Graph<br>Permissões delegadas</th><td><code><?php echo esc_html( implode( ', ', Settings::graph_scopes( Settings::company_tenant_id() ) ) ); ?></code><p class="description">Referência dos módulos ativos. O assistente calcula a lista por organização ao atualizar o aplicativo. Uma leitura exclusiva pode dispensar um escopo usado apenas por ela. Login e ações continuam delegados.</p></td></tr>
 					<tr><th>Exchange Online (delegada)</th><td><code><?php echo esc_html( implode( ', ', Settings::exchange_scopes() ) ?: '—' ); ?></code></td></tr>
 					<tr><th>Login</th><td><code><?php echo esc_html( implode( ', ', Settings::OIDC_SCOPES ) ); ?></code></td></tr>
 				</tbody>

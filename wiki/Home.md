@@ -35,6 +35,14 @@ O portal, o diagnóstico e o MCP usam a versão do lançamento. O motor Rust tem
 | Entender onde ficam os dados | [Como funciona](Como-funciona) |
 | Descobrir por que um relatório falhou | [Diagnóstico](Diagnostico) |
 
+## Novidades da versão 3.0.6
+
+O [ZIP do WordPress](https://github.com/sesantanajr/jornada365-tenant-reports/releases/download/v3.0.6/jornada365-tenant-portal.zip) traz a visão geral, as tabelas e a exportação para Excel compiladas a partir de TypeScript. Quem já usa o portal pode [atualizar pelo painel](Portal-Instalar-e-atualizar) e manter a entrada com a conta Microsoft.
+
+Agora cada organização pode escolher quem consulta determinados relatórios com uma identidade de leitura separada. Essa opção vem desligada. A conta da pessoa continua necessária para entrar e executar ações administrativas. A [matriz de leituras](https://github.com/sesantanajr/jornada365-tenant-reports/blob/main/docs/graph-leituras.md) explica as permissões de cada relatório e quais consultas precisam da conta conectada.
+
+Para quem hospeda o portal, o [guia do aplicativo de leitura](https://github.com/sesantanajr/jornada365-tenant-reports/blob/main/docs/graph-aplicativo.md) mostra como configurar um tenant por vez. Revise os leitores com o administrador da organização antes de ativar a opção.
+
 ## Novidades da versão 3.0.5
 
 Para hospedagem WordPress, use somente o [ZIP do plugin](https://github.com/sesantanajr/jornada365-tenant-reports/releases/download/v3.0.5/jornada365-tenant-portal.zip). A busca, os gráficos e o motor Rust/WebAssembly estão incluídos. Não é necessário adicionar um servidor .NET. [Ver como conferir o pacote, a atualização e os relatórios](https://github.com/sesantanajr/jornada365-tenant-reports/blob/main/docs/wordpress-3.0.5.md)

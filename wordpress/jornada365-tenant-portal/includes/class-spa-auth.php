@@ -79,7 +79,7 @@ final class Spa_Auth {
 			'redirectUri' => self::redirect_uri(),
 			// Signing in takes what the tenant granted; the names are for the consent of a manual connection.
 			'loginScopes' => array_merge( Settings::OIDC_SCOPES, [ Token_Service::GRAPH . '/.default' ] ),
-			'scopes'      => array_merge( Settings::OIDC_SCOPES, array_map( static fn( $s ) => Token_Service::GRAPH . '/' . $s, Settings::graph_scopes() ) ),
+			'scopes'      => array_merge( Settings::OIDC_SCOPES, array_map( static fn( $s ) => Token_Service::GRAPH . '/' . $s, Settings::graph_scopes( $company ) ) ),
 			'exoScopes'   => array_map( static fn( $s ) => Settings::RESOURCE_APPS['exchange']['audience'] . '/' . $s, Settings::exchange_scopes() ),
 			'connectRoles' => array_values( Settings::CONNECT_ROLES ),
 			'companyLogin' => '' !== $company ? [
@@ -397,7 +397,7 @@ final class Spa_Auth {
 			}
 		}
 
-		$consent        = Token_Service::delegated_state( Settings::active_permissions() );
+		$consent        = Token_Service::delegated_state( Settings::delegated_reads( $tid ) );
 		$ctx['consent'] = $consent;
 		if ( 'blocked' === $consent['state'] ) {
 			return self::problem( 'consent_incomplete', $ctx );

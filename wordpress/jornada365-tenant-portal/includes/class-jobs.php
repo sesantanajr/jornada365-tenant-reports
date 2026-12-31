@@ -117,6 +117,10 @@ final class Jobs {
 		$table  = Installer::table( 'jobs' );
 		/** @var Reports\Report_Base $report */
 		$report = new $class( $session['tenant_id'] );
+		$identity = $action ? null : Report_Identity::for_session( $session, $type );
+		if ( ! $action && ! $identity && in_array( $type, Report_Identity::exclusive( $session['tenant_id'] ), true ) ) {
+			throw new Graph_Exception( 'Seu perfil não tem acesso à leitura por aplicativo deste relatório.', 403, 'report_reader' );
+		}
 		$params = $report->normalize_params( $params );
 
 		// Actions too: the same request arriving twice gets the job it already has ('repeated'), so the
@@ -160,7 +164,7 @@ final class Jobs {
 			'user_oid'   => $session['owner'],
 			'job_type'   => $type,
 			'params'     => $person, // the parameters of the job are sealed in its state
-			'state'      => self::seal( [ 'params' => $params, 'state' => $initial ], $session['data_key'] ),
+			'state'      => self::seal( [ 'params' => $params, 'state' => $initial, 'binding' => $identity?->binding() ], $session['data_key'] ),
 			'status'     => 'pending',
 			'progress'   => 0,
 			'total'      => 0,
@@ -383,6 +387,8 @@ final class Jobs {
 		$report = new $class( $session['tenant_id'] );
 		$report->set_session( $session );
 		$params = (array) ( $box['params'] ?? [] );
+		$binding = $box['binding'] ?? null;
+		$mixed = ! empty( $box['mixed'] );
 		$saved_state = (array) ( $box['state'] ?? [] );
 		$state       = Row_Store::restore( $saved_state );
 		unset( $box, $row['state'] );
@@ -413,6 +419,16 @@ final class Jobs {
 		$report->set_deadline( $deadline );
 
 		try {
+			// The selected identity is part of the encrypted job. Re-check on every
+			// step so a removed reader or client change cannot switch modes mid-read.
+			$identity = $is_action ? null : Report_Identity::for_session( $session, $row['job_type'] );
+			if ( $binding !== $identity?->binding() || ( ! $is_action && ! $identity && in_array( $row['job_type'], Report_Identity::exclusive( $session['tenant_id'] ), true ) ) ) {
+				throw new Graph_Exception( 'A origem de leitura mudou. Inicie um novo relatório.', 403, 'report_reader' );
+			}
+			if ( $identity ) {
+				$report->use_report_identity( $identity );
+				$identity->token(); // Fail before an optional source can hide a credential failure.
+			}
 			try {
 				$result = $report->step( $state, $params, $deadline );
 			} catch ( Graph_Throttled $e ) {
@@ -462,6 +478,7 @@ final class Jobs {
 			} else {
 				unset( $state['_read_retries'] );
 			}
+			$mixed = $mixed || ( $identity && $report->used_interactive_read() );
 			foreach ( $report->graph_notes() as $note ) {
 				$state['_warnings'][] = $note;
 			}
@@ -470,7 +487,7 @@ final class Jobs {
 				$payload          = $report->finalize( $state, $params );
 				if ( 'identityscore' === $row['job_type'] ) {
 					$payload['_historyGeneration'] = $state['_historyGeneration'] ?? '';
-					if ( ! Identity_History::collect( $session['tenant_id'], $payload['_historyGeneration'], $payload['history'] ) ) {
+					if ( ! $identity && ! Identity_History::collect( $session['tenant_id'], $payload['_historyGeneration'], $payload['history'] ) ) {
 						$state['_warnings'][] = 'Não foi possível salvar o fechamento mensal. Atualize o relatório para tentar novamente.';
 					}
 				}
@@ -487,11 +504,15 @@ final class Jobs {
 						'stored'       => false,
 					]
 				);
+				if ( $identity ) {
+					$payload['_meta']['graphAccess'] = $mixed ? 'mixed' : 'application';
+				}
 				// Kept even if the job was given up or taken over meanwhile: it is complete.
 				$saved = $wpdb->update(
 					$table,
 					[
 						'status'     => 'done',
+						'cache_key'  => $binding, // completed rows no longer need the running/retry marker
 						'progress'   => (int) ( $result['total'] ?? $result['progress'] ?? 0 ),
 						'total'      => (int) ( $result['total'] ?? 0 ),
 						'message'    => 'Concluído',
@@ -511,7 +532,7 @@ final class Jobs {
 						'message'    => $paused ? self::PAUSED : ( $retry > 0 && 'budget' !== $reason
 							? self::waiting( $reason )
 							: mb_substr( Privacy::mask_emails( (string) ( $result['message'] ?? '' ) ), 0, 500 ) ),
-						'state'      => self::seal( [ 'params' => $params, 'state' => $state ], $session['data_key'] ),
+						'state'      => self::seal( [ 'params' => $params, 'state' => $state, 'binding' => $binding, 'mixed' => $mixed ], $session['data_key'] ),
 					]
 				);
 			}
@@ -670,6 +691,18 @@ final class Jobs {
 		}
 		if ( $reports_only && ( ! isset( self::registry()[ $row['job_type'] ] )
 			|| ! in_array( $row['job_type'], Settings::active_reports(), true ) ) ) {
+			return null;
+		}
+		// A completed application report is still private to the original
+		// reader. Older rows had no binding (or the transient retry marker).
+		$binding = (string) ( $row['cache_key'] ?? '' );
+		if ( '' !== $binding && 'retry' !== $binding ) {
+			$identity = Report_Identity::for_session( $session, $row['job_type'] );
+			if ( ! $identity || ! hash_equals( $binding, $identity->binding() ) ) {
+				return null;
+			}
+		} elseif ( in_array( $row['job_type'], Report_Identity::exclusive( $session['tenant_id'] ), true ) ) {
+			// A completed delegated query predating the exclusive policy must be rerun.
 			return null;
 		}
 		$document = Crypto::open( $row['state'], $session['data_key'] );

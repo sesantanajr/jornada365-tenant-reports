@@ -563,6 +563,38 @@ form.inline.rule-form { display: grid; grid-template-columns: repeat(auto-fit, m
 .overview-intelligence button:hover { background: #164477; }
 .overview-intelligence button:focus-visible { outline: 3px solid #88ecff; outline-offset: -4px; }
 .overview-intelligence small { color: #ffda91; font-weight: 500; }
+/* The analysis reads all filtered rows. It gets its own line so the search,
+   jump control and export buttons retain their keyboard order and width. */
+.dt .dt-analysis { margin: .3rem 0 .7rem; min-width: 0; }
+.dt .da-toggle, .dt .da-row { color: var(--text); font: inherit; text-align: start; border: 0; background: transparent; cursor: pointer; }
+.dt .da-toggle { display: inline-flex; align-items: center; gap: .6rem; padding: .45rem .65rem; min-height: 36px; color: var(--accent); font-weight: 600; font-size: .875rem; border-radius: 7px; }
+.dt .da-toggle::before { content: ''; display: inline-block; width: 15px; height: 14px; background: linear-gradient(currentColor,currentColor) left bottom / 3px 47% no-repeat, linear-gradient(currentColor,currentColor) center bottom / 3px 100% no-repeat, linear-gradient(currentColor,currentColor) right bottom / 3px 73% no-repeat; }
+.dt .da-toggle::after { content: ''; display: inline-block; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg); }
+.dt .da-toggle[aria-expanded=true]::after { transform: translateY(2px) rotate(225deg); }
+.dt .da-toggle:hover, .dt .da-toggle[aria-expanded=true], .dt .da-row:hover { background: var(--accent-soft); }
+.dt .da-toggle:focus-visible, .dt .da-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.dt .da-body { margin-top: .5rem; padding: 1rem 1.1rem; background: var(--surface); border: 1px solid var(--line-2); border-radius: 10px; }
+.dt .da-body[hidden] { display: none; }
+.dt .da-top, .dt .da-field { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .85rem; min-width: 0; font-size: .875rem; font-weight: 600; }
+.dt .da-top { justify-content: space-between; margin: 0 0 .7rem; }
+.dt .da-field select { width: auto; min-width: 0; max-width: min(100%, 23rem); }
+.dt .da-total, .dt .da-note, .dt .da-share { color: var(--muted); font-weight: 500; font-size: .825rem; }
+.dt .da-note { margin: .75rem 0 0; }
+.dt .da-row { display: grid; grid-template-columns: minmax(7rem, 28%) minmax(2rem,1fr) minmax(4rem,auto) 5rem; width: 100%; gap: .9rem; align-items: center; padding: .55rem .45rem; font-variant-numeric: tabular-nums; border-radius: 5px; font-size: .9rem; }
+.dt .da-name { overflow-wrap: anywhere; }
+.dt .da-track, .dt .da-fill { display: block; height: .55rem; border-radius: 2px; background: var(--line); }
+.dt .da-fill { min-width: 2px; background: var(--accent); }
+.dt .da-count, .dt .da-share { text-align: end; }
+@media (max-width: 800px) {
+  .dt .da-body { padding: .8rem; }
+  .dt .da-field { width: 100%; }
+  .dt .da-field select { flex: 1 1 9rem; }
+  .dt .da-row { grid-template-columns: minmax(0,1fr) auto auto; gap: .5rem; }
+  .dt .da-track { grid-column: 1/-1; grid-row: 2; }
+}
+@media (forced-colors: active) { .dt .da-fill { background: Highlight; forced-color-adjust: none; } }
+@media print { .dt .dt-analysis { display: none; } }
+
 @media print { .overview-intelligence { display: none; } }
 
 .overview-report { container: overview / inline-size; }

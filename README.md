@@ -4,13 +4,15 @@
 
 [**Abrir o portal**](https://tenant.jornada365.cloud/) · [Português do Brasil](#português-do-brasil) · [English](#english) · [Wiki](https://github.com/sesantanajr/jornada365-tenant-reports/wiki) · [WordPress ZIP](https://github.com/sesantanajr/jornada365-tenant-reports/releases/latest/download/jornada365-tenant-portal.zip) · [.NET 10 ZIP](https://github.com/sesantanajr/jornada365-tenant-reports/releases/latest/download/jornada365-standalone.zip) · [Releases](https://github.com/sesantanajr/jornada365-tenant-reports/releases)
 
-**3.0.5** · Microsoft 365, Entra ID, Intune, Defender XDR & Copilot
+**3.0.6** · Microsoft 365, Entra ID, Intune, Defender XDR & Copilot
 
-**WordPress é a instalação principal.** O [plugin 3.0.5](https://github.com/sesantanajr/jornada365-tenant-reports/releases/download/v3.0.5/jornada365-tenant-portal.zip) mantém o login por organização, os perfis de acesso, os relatórios, o Excel executivo e as ações administrativas. A busca e os gráficos em TypeScript e o motor Rust/WebAssembly já vêm compilados no ZIP. Não é preciso instalar .NET, Rust ou Node.js na hospedagem. [Como implantar e validar no WordPress](docs/wordpress-3.0.5.md)
+**WordPress é a instalação principal.** [Baixe o plugin 3.0.6](https://github.com/sesantanajr/jornada365-tenant-reports/releases/download/v3.0.6/jornada365-tenant-portal.zip). Busca, gráficos, tabelas, visão geral e Excel usam TypeScript. O motor local Rust/WebAssembly processa ordenações e contagens. O ZIP inclui os módulos compilados e roda na hospedagem WordPress sem Node.js, Rust ou .NET. [Instalação e testes](docs/wordpress-3.0.6.md)
 
-[![Portal WordPress 3.0.5 com a empresa fictícia Northwind Traders e os indicadores do Microsoft 365](docs/assets/wordpress-305.webp)](docs/assets/wordpress-305.webp)
+**Microsoft Graph por aplicativo.** O administrador pode migrar as leituras por organização, leitor e relatório. A opção começa desligada. O login e as ações continuam com a pessoa conectada. [Configuração do servidor](docs/graph-aplicativo.md) · [Matriz dos 32 coletores](docs/graph-leituras.md)
 
-**WordPress is the primary installation.** Install the WordPress ZIP or use the hosted portal. The plugin includes prebuilt TypeScript charts, search and the Rust/WebAssembly engine. All screenshots show a fictional organization.
+[![Portal WordPress 3.0.6 com a empresa fictícia Northwind Traders e os indicadores do Microsoft 365](docs/assets/wordpress-306.webp)](docs/assets/wordpress-306.webp)
+
+**WordPress is the primary installation.** Install the prebuilt plugin or use the hosted portal. The new category breakdown covers the entire filtered table. The optional Graph application client is isolated by tenant, user and report. Sign-in and management actions stay delegated. All screenshots use fictional data.
 
 <details>
 <summary>Servidor .NET opcional · Optional standalone server</summary>
@@ -28,9 +30,9 @@ The optional ASP.NET Core 10 server provides 23 read-only reports in Brazilian P
 
 ## English
 
-**WordPress 3.0.5** · Automatic updates use the same plugin archive. Leave the optional instance mapping empty to keep all reports in WordPress.
+**WordPress 3.0.6** · The plugin includes prebuilt TypeScript and Rust/WebAssembly modules. Existing installations keep their access model by default. [Application read setup (Portuguese)](docs/graph-aplicativo.md)
 
-**Optional hosting** · [Download the standalone server](https://github.com/sesantanajr/jornada365-tenant-reports/releases/download/v3.0.5/jornada365-standalone.zip) and extract it on a machine with ASP.NET Core Runtime 10. Real connections require a dedicated HTTPS origin, a separate Entra Web registration, an explicit reader list and delegated permissions. The WordPress plugin can link each organization to its own instance without forwarding tokens. The report descriptions below refer to WordPress.
+**Optional hosting** · [Download the standalone server](https://github.com/sesantanajr/jornada365-tenant-reports/releases/download/v3.0.6/jornada365-standalone.zip) and extract it on a machine with ASP.NET Core Runtime 10. Real connections require a dedicated HTTPS origin, a separate Entra Web registration, an explicit reader list and delegated permissions. The WordPress plugin can link each organization to its own instance without forwarding tokens. The report descriptions below refer to WordPress.
 
 **WordPress charts** · Aligned device charts, filterable group distributions and a [tenant overview](docs/assets/overview-en.webp) that shows actual license utilization when one product is available. The new TypeScript charts share data with Excel. Rust 1.3.0 accelerates multi-filter changes in large inventories. [How it works](docs/avaliacao-3.0.4.md)
 
@@ -90,7 +92,7 @@ People with an accepted Microsoft Entra role sign in with full access. For anyon
 
 ### New permissions are asked inside the portal
 
-Version 3.0.5 of the WordPress plugin keeps existing permissions by default. Only the optional Entra agent identity module adds `AgentIdentity.Read.All` for administrator review. Version 3.0.0 reads eight more signals than the versions before it, all read-only. The app that already exists in a connected tenant does not change by itself. After sign-in, a dialog lists each new permission and what it unlocks. An administrator selects **Apply now**; anyone else sees who can apply and can copy a link for that person. Until then, everything that worked keeps working, and nobody is stopped at sign-in. [Every permission and its purpose](https://github.com/sesantanajr/jornada365-tenant-reports/wiki/Permissoes)
+The 3.0.6 update grants no Microsoft permissions. Selected read jobs can use a separate, confidential Graph client with an explicit reader list. Existing users keep delegated access by default. Review the [operation matrix](docs/graph-leituras.md) before changing consent.
 
 ![Example of the permissions requested for the enabled modules, what each one unlocks and the Apply now button.](docs/assets/permissions-en.webp)
 
@@ -172,7 +174,9 @@ The bundled Fluent icons have an MIT notice, and the fonts have SIL Open Font Li
 
 ## Português do Brasil
 
-**WordPress 3.0.5** · A atualização preserva o portal atual. O administrador pode associar um endereço HTTPS a uma organização caso já tenha uma instância independente disponível. [Instalação e verificação](docs/wordpress-3.0.5.md)
+**WordPress 3.0.6** · Em **Analisar resultados**, escolha uma coluna e selecione uma barra para ver os registros daquela categoria. A contagem considera todas as páginas filtradas. Remova a seleção para voltar à consulta. [Instalação e verificação](docs/wordpress-3.0.6.md)
+
+[![Distribuição por categoria no WordPress com dados fictícios](docs/assets/wordpress-analise-306.webp)](docs/assets/wordpress-analise-306.webp)
 
 **Hospedagem opcional** · A [edição independente](docs/independente.md) permite testar a [entrada](docs/assets/standalone-entrada-305.webp), filtrar o [inventário do Intune](docs/assets/standalone-dispositivos-305.webp), consultar a [adoção do Copilot](docs/assets/standalone-copilot-305.webp) e exportar a seleção em CSV. O servidor funciona sem PHP. Para conectar dados reais, configure o domínio HTTPS, o registro Web no Entra e os leitores autorizados. As seções seguintes descrevem a edição WordPress.
 
@@ -197,7 +201,7 @@ The bundled Fluent icons have an MIT notice, and the fonts have SIL Open Font Li
 
 ### Usar o portal gratuito
 
-Abra o portal e selecione **Continuar com a Microsoft**. No primeiro acesso, um administrador autorizado conecta o diretório Microsoft Entra da empresa e revisa as permissões solicitadas. Depois, as pessoas com uma função aceita pelo portal entram com a conta corporativa. O acesso a cada serviço Microsoft depende das licenças e permissões delegadas da organização. [Abrir o portal em português](https://tenant.jornada365.cloud/?lang=pt-BR)
+Abra o portal e selecione **Continuar com a Microsoft**. No primeiro acesso, um administrador autorizado conecta o diretório Microsoft Entra da empresa e revisa as permissões solicitadas. Depois, as pessoas com uma função aceita pelo portal entram com a conta corporativa. O acesso a cada serviço Microsoft depende das licenças e das permissões concedidas à identidade usada na consulta. [Abrir o portal em português](https://tenant.jornada365.cloud/?lang=pt-BR)
 
 ### Visão geral
 
@@ -241,7 +245,7 @@ Quem tem uma função aceita no Microsoft Entra entra com acesso completo. Para 
 
 ### Novas permissões são pedidas dentro do portal
 
-A versão 3.0.5 do plugin WordPress mantém as permissões padrão. Somente o módulo opcional de identidades de agentes acrescenta `AgentIdentity.Read.All` para análise do administrador. A versão 3.0.0 lê oito sinais a mais que as anteriores, todos somente leitura. O aplicativo que já existe em um tenant conectado não muda sozinho. Depois da entrada, uma janela lista cada permissão nova e o que ela libera. Um administrador seleciona **Aplicar agora**. As outras pessoas veem quem pode aplicar e copiam um link para essa pessoa. Até lá, tudo o que funcionava continua funcionando, e ninguém é barrado na entrada. [Todas as permissões e para que servem](https://github.com/sesantanajr/jornada365-tenant-reports/wiki/Permissoes)
+A versão 3.0.6 preserva o acesso delegado por padrão. O administrador pode configurar um cliente de leitura separado no servidor e revisar as permissões de cada organização. O modo exclusivo permite reduzir escopos delegados quando todos os relatórios que os utilizam já migraram. [Como testar e reverter](docs/graph-aplicativo.md) · [Permissões por operação](docs/graph-leituras.md)
 
 ![Janela que lista as permissões dos módulos habilitados por módulo, o que cada uma libera e o botão Aplicar agora.](docs/assets/permissions-pt-br.webp)
 

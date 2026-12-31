@@ -4104,5 +4104,21 @@
  "dos grupos elegíveis com proprietário": "of eligible groups with an owner",
  "Edição independente": "Standalone edition",
  "Abre em outra aba com login próprio.": "Opens in a new tab with a separate sign-in.",
- "Abrir a edição independente em {host} em outra aba, com login próprio.": "Open the standalone edition at {host} in a new tab with a separate sign-in."
+ "Abrir a edição independente em {host} em outra aba, com login próprio.": "Open the standalone edition at {host} in a new tab with a separate sign-in.",
+ "Analisar resultados": "Analyze results",
+ "Agrupar por": "Group by",
+ "{n} registros filtrados": "{n} matching records",
+ "Escolha uma coluna com menos categorias e valores simples.": "Choose a column with fewer categories and simple values.",
+ "{a} de {b} categorias · {n} registros": "{a} of {b} categories · {n} records",
+ "As porcentagens consideram todas as páginas. Selecione uma barra para filtrar.": "Percentages cover all pages. Select a bar to filter.",
+ "Filtrar por {s}": "Filter by {s}",
+ "Microsoft Graph por aplicativo": "Microsoft Graph via application",
+ "Microsoft Graph por aplicativo e conta conectada": "Microsoft Graph via application and signed-in account",
+ "Não foi possível autorizar o aplicativo de leitura deste relatório. Peça ao administrador para verificar a configuração e o consentimento.": "Could not authorize the reader application for this report. Ask an administrator to check configuration and consent.",
+ "Abra o relatório no navegador, filtre os dados e exporte a seleção.": "Open the report in your browser, filter the data and export the selection.",
+ "Por padrão, as consultas usam sua conta. A organização pode autorizar um aplicativo separado para determinadas leituras do Microsoft Graph.": "Queries use your account by default. Your organization may authorize a separate application for selected Microsoft Graph reads.",
+ "Estas permissões delegadas usam a conta conectada e respeitam as funções dela no Microsoft Entra.": "These delegated permissions use the signed-in account and respect its Microsoft Entra roles.",
+ "O aplicativo de entrada continua sem segredo e sem certificado. Esta etapa não altera a identidade de leitura opcional.": "The sign-in application still uses no secret or certificate. This step does not change the optional reader identity.",
+ "Confira o consentimento do aplicativo de leitura e as permissões da fonte. Em relatórios mistos, confira também a conta conectada.": "Check the reader application consent and source permissions. For mixed reports also check the signed-in account.",
+ "A origem de leitura mudou. Inicie um novo relatório.": "The read identity changed. Start a new report."
 }

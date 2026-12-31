@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
 const { read, PLUGIN, VIEWS, PAGE } = require('./portal.js');
 
 /** Names between the braces of "const { a, b } = P;" or "Object.assign(P, { a, b });". */
@@ -27,7 +28,31 @@ test('a screen takes from portal.js only what portal.js hands over, and from ano
   const handed = kernel(), missing = [];
   for (const view of VIEWS) {
     const code = read('assets/js/' + view + '.js');
-    assert.match(code, /^\/\*[^]*?\*\/\n\(window\.J365Packs = window\.J365Packs \|\| \[\]\)\.push\(function \(P\) \{\n  'use strict';/, view + ' registers itself as a pack');
+    if (view === 'views/overview') {
+      // tsc hoists strict mode to the script. Its IIFE must register exactly one lazy view,
+      // leave an existing queue intact, and ask for the same dependencies checked below.
+      assert.match(code, /^"use strict";/);
+      const previous = () => {};
+      const queue = [previous];
+      const context = { window: { J365Packs: queue } };
+      vm.runInNewContext(code, context, { filename: view + '.js' });
+      assert.deepEqual(Object.keys(context), ['window']);
+      assert.equal(context.window.J365Packs, queue);
+      assert.equal(queue[0], previous);
+      assert.equal(queue.length, 2);
+      const views = {}, requested = new Set();
+      queue[1](new Proxy({ views }, { get(target, name) {
+        requested.add(name);
+        return target[name];
+      } }));
+      assert.deepEqual(Object.keys(views), ['overview']);
+      assert.equal(typeof views.overview, 'function');
+      const dependencies = code.match(/const \{([^}]+)\} = P;/);
+      assert.ok(dependencies, view + ' declares its pack dependencies');
+      assert.deepEqual(requested, new Set(names(dependencies[1])));
+    } else {
+      assert.match(code, /^\/\*[^]*?\*\/\n\(window\.J365Packs = window\.J365Packs \|\| \[\]\)\.push\(function \(P\) \{\n  'use strict';/, view + ' registers itself as a pack');
+    }
     for (const [, list] of code.matchAll(/const \{([^}]+)\} = P;/g)) for (const name of names(list)) if (!handed.has(name)) missing.push(view + ': ' + name);
     for (const [, list] of code.matchAll(/Object\.assign\(P, \{([^}]+)\}\)/g)) for (const name of names(list)) handed.add(name.split(':')[0].trim());
     for (const [, name] of code.matchAll(/\bP\.([A-Za-z_]\w*) = /g)) handed.add(name);

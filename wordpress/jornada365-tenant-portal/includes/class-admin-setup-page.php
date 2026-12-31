@@ -330,7 +330,7 @@ final class Admin_Setup_Page {
 		$connect   = Spa_Auth::connect_url();
 		$legacy    = '' !== Settings::client_id() || Client_Credential::active() || Client_Credential::pending() || '' !== (string) Settings::get( 'client_secret_enc', '' );
 		$last      = Client_Credential::state()['last_test'];
-		$graph     = Settings::graph_scopes();
+		$graph     = Settings::graph_scopes( Settings::company_tenant_id() );
 		$exchange  = Settings::exchange_scopes();
 		?>
 		<div class="wrap j365-setup">
@@ -383,7 +383,7 @@ final class Admin_Setup_Page {
 					<?php if ( $exchange ) : ?><tr><td>Exchange Online (delegada)</td><td><div class="chips"><?php foreach ( $exchange as $sc ) : ?><code class="ex"><?php echo esc_html( $sc ); ?></code><?php endforeach; ?></div></td></tr><?php endif; ?>
 					<tr><td>Login</td><td><code><?php echo esc_html( implode( ' ', Settings::OIDC_SCOPES ) ); ?></code></td></tr>
 				</table>
-				<p class="muted">A conta usa as permissões delegadas aprovadas pelos administradores e segue as políticas de acesso do tenant. As ações opcionais podem solicitar permissões adicionais. As permissões vêm dos <a href="<?php echo esc_url( admin_url( 'admin.php?page=j365tp-settings' ) ); ?>">módulos habilitados</a>; ao mudar os módulos, o portal mostra aos clientes o aviso <em>Atualizar o aplicativo</em> (1 clique de um administrador).</p>
+				<p class="muted">A lista mostra a referência do aplicativo de entrada. O assistente ajusta a solicitação por organização. A identidade opcional de leitura é cadastrada separadamente em Configurações e no servidor. As ações opcionais podem solicitar permissões adicionais. As permissões vêm dos <a href="<?php echo esc_url( admin_url( 'admin.php?page=j365tp-settings' ) ); ?>">módulos habilitados</a>; ao mudar os módulos, o portal mostra aos clientes o aviso <em>Atualizar o aplicativo</em> (1 clique de um administrador).</p>
 			</div>
 
 			<?php $this->brand_block( '✓', 'O logo é enviado ao aplicativo de cada tenant na conexão (aparece no Entra ID e na tela de login da Microsoft). O portal usa o logo original em fundos claros e uma versão clara em fundos escuros.' ); ?>

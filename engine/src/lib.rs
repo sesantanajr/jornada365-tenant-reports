@@ -7,6 +7,7 @@
 pub mod catalog;
 mod facets;
 pub mod json;
+mod ranks;
 pub mod rules;
 mod table;
 

@@ -425,7 +425,7 @@ final class Onboarding {
 			$ids[ (string) $scope['value'] ] = (string) $scope['id'];
 		}
 		$want = [];
-		foreach ( array_merge( Settings::OIDC_SCOPES, Settings::graph_scopes() ) as $sc ) {
+		foreach ( array_merge( Settings::OIDC_SCOPES, Settings::graph_scopes( (string) ( $s['tid'] ?? '' ) ) ) as $sc ) {
 			if ( empty( $ids[ $sc ] ) ) {
 				throw new \RuntimeException( sprintf( 'Permissão delegada não encontrada no Microsoft Graph: %s', $sc ) );
 			}

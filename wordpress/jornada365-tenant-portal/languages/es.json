@@ -3935,5 +3935,21 @@
  "dos grupos elegíveis com proprietário": "de los grupos aptos con propietario",
  "Edição independente": "Edición independiente",
  "Abre em outra aba com login próprio.": "Se abre en otra pestaña con inicio de sesión propio.",
- "Abrir a edição independente em {host} em outra aba, com login próprio.": "Abrir la edición independiente en {host} en otra pestaña con inicio de sesión propio."
+ "Abrir a edição independente em {host} em outra aba, com login próprio.": "Abrir la edición independiente en {host} en otra pestaña con inicio de sesión propio.",
+ "Analisar resultados": "Analizar resultados",
+ "Agrupar por": "Agrupar por",
+ "{n} registros filtrados": "{n} registros filtrados",
+ "Escolha uma coluna com menos categorias e valores simples.": "Elija una columna con menos categorías y valores simples.",
+ "{a} de {b} categorias · {n} registros": "{a} de {b} categorías · {n} registros",
+ "As porcentagens consideram todas as páginas. Selecione uma barra para filtrar.": "Los porcentajes incluyen todas las páginas. Seleccione una barra para filtrar.",
+ "Filtrar por {s}": "Filtrar por {s}",
+ "Microsoft Graph por aplicativo": "Microsoft Graph por aplicación",
+ "Microsoft Graph por aplicativo e conta conectada": "Microsoft Graph por aplicación y cuenta conectada",
+ "Não foi possível autorizar o aplicativo de leitura deste relatório. Peça ao administrador para verificar a configuração e o consentimento.": "No se pudo autorizar la aplicación de lectura de este informe. Pida al administrador que verifique la configuración y el consentimiento.",
+ "Abra o relatório no navegador, filtre os dados e exporte a seleção.": "Abra el informe en el navegador, filtre los datos y exporte la selección.",
+ "Por padrão, as consultas usam sua conta. A organização pode autorizar um aplicativo separado para determinadas leituras do Microsoft Graph.": "Las consultas usan su cuenta de forma predeterminada. Su organización puede autorizar una aplicación independiente para determinadas lecturas de Microsoft Graph.",
+ "Estas permissões delegadas usam a conta conectada e respeitam as funções dela no Microsoft Entra.": "Estos permisos delegados usan la cuenta conectada y respetan sus roles en Microsoft Entra.",
+ "O aplicativo de entrada continua sem segredo e sem certificado. Esta etapa não altera a identidade de leitura opcional.": "La aplicación de inicio de sesión sigue sin secreto ni certificado. Este paso no cambia la identidad de lectura opcional.",
+ "Confira o consentimento do aplicativo de leitura e as permissões da fonte. Em relatórios mistos, confira também a conta conectada.": "Revise el consentimiento de la aplicación de lectura y los permisos de la fuente. En los informes mixtos compruebe también la cuenta conectada.",
+ "A origem de leitura mudou. Inicie um novo relatório.": "La identidad de lectura cambió. Inicie un nuevo informe."
 }

@@ -10,6 +10,7 @@ from package import PLUGIN, ROOT, SLUG, plugin_version
 LIMIT = 64 * 1024 * 1024
 REQUIRED = (
     f'{SLUG}.php', 'assets/js/finder.js', 'assets/js/charts.js', 'assets/js/portal.js',
+    'assets/js/tables.js', 'assets/js/xlsx.js', 'assets/js/views/overview.js',
     'assets/wasm/j365-engine.wasm', 'includes/class-updater.php', 'LICENSE'
 )
 

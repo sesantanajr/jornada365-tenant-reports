@@ -139,7 +139,7 @@ app.UseRateLimiter();
 app.UseAuthentication();
 
 app.MapGet("/", () => Results.File(index, "text/html; charset=utf-8"));
-app.MapGet("/healthz", () => Results.Json(new { status = "ready", version = "3.0.5" }));
+app.MapGet("/healthz", () => Results.Json(new { status = "ready", version = "3.0.6" }));
 app.MapGet("/api/session", (HttpContext ctx) =>
 {
     var authenticated = ctx.User.Identity?.IsAuthenticated == true;
@@ -209,5 +209,5 @@ app.MapGet("/api/reports/{id}", async (string id, HttpContext ctx) =>
         return Error(502, "graph_error", "O serviço não retornou o relatório esperado. Confira a disponibilidade e as permissões.");
     }
 }).RequireRateLimiting("reports");
-log.LogInformation("Jornada365 3.0.5 {Mode} {Origin}", config.Demo ? "DEMO" : "ENTRA", config.Origin);
+log.LogInformation("Jornada365 3.0.6 {Mode} {Origin}", config.Demo ? "DEMO" : "ENTRA", config.Origin);
 await app.RunAsync();

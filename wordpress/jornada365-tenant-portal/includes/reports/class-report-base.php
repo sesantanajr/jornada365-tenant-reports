@@ -31,6 +31,14 @@ abstract class Report_Base {
 		$this->graph     = new Graph_Client( $tenant_id );
 	}
 
+	final public function use_report_identity( \J365TP\Report_Identity $identity ): void {
+		$this->graph->use_report_identity( $identity );
+	}
+
+	final public function used_interactive_read(): bool {
+		return $this->graph->used_interactive_read();
+	}
+
 	/** Bounds Graph retries to the current job step (see Graph_Client::set_deadline). */
 	public function set_deadline( float $deadline ): void {
 		$this->graph->set_deadline( $deadline );

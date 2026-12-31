@@ -454,6 +454,17 @@ test('whoever may not run an action reads the reason that is theirs', () => {
   assert.deepEqual(said({}, listed, 'en'), [dict[profile], dict[brief]]);
 });
 
+test('application refusals point to the reader instead of blaming the user or updating the SPA', () => {
+  const portal = boot({ config: { tenancy: 'per_tenant' } });
+  portal.App.me.permissions = { mode: 'per_tenant', applicationReports: ['mfa'], approveUrl: '/connect' };
+  portal.App.me.user.roles = [{ name: 'Helpdesk Administrator' }];
+  for (const kind of ['access', 'consent']) {
+    const notice = text(portal.reportNotice('mfa', { kind, status: 403 }, '').content);
+    assert.match(notice, /consentimento do aplicativo de leitura/);
+    assert.doesNotMatch(notice, /é a causa provável|Atualizar o aplicativo|Funções do Microsoft Entra/);
+  }
+});
+
 test('a refusal names the Entra roles that read the report, and says when the signed-in role is not one of them', () => {
   const portal = boot({ config: { tenancy: 'per_tenant' } });
   const notice = (type, roles, issue = { kind: 'access', status: 403 }) => {

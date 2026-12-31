@@ -127,3 +127,16 @@ Abra um relatório com volume representativo de dados, por exemplo o de privilé
 Se os relatórios demoram porque a Microsoft limita a taxa, registre o relatório afetado, a hora do teste, a quantidade aproximada de objetos e o código HTTP. Isso permite diferenciar limite remoto de interrupção na hospedagem. Remova tokens, nomes, identificadores de tenant e dados de relatórios ao compartilhar os registros. [Orientações de throttling do Microsoft Graph](https://learn.microsoft.com/en-us/graph/throttling)
 
 A duração em uso real depende da hospedagem e do tenant Microsoft Entra. Para comparar duas versões, registre o tempo de geração com o mesmo relatório, a mesma conta e volumes de dados semelhantes.
+
+## Ordenação de categorias na versão 3.0.6
+
+Em colunas com muitos valores repetidos, o navegador ordena os rótulos distintos com a comparação local do idioma. O motor em Rust/WebAssembly posiciona os índices das linhas por categoria e mantém empates na ordem original. Na ausência da função ou do módulo, o código usa JavaScript. A distribuição inclui os valores ausentes e todas as páginas do recorte.
+
+| Linhas | Rótulos | Comparação por linha em JavaScript | Categorias e WebAssembly |
+| ---: | ---: | ---: | ---: |
+| 5.000 | 64 | 13,70 ms | 1,08 ms |
+| 5.000 | 512 | 19,54 ms | 2,32 ms |
+| 60.000 | 64 | 186,34 ms | 12,58 ms |
+| 60.000 | 512 | 264,43 ms | 13,82 ms |
+
+Medições em Windows x64, Node.js 26.1.0 e pt-BR. Execute `node tests/js/measure-ranks.js` na raiz do repositório. A comparação usa medianas locais de 21 pares depois de cinco aquecimentos e verifica a ordem das linhas. A melhoria combina a mudança de algoritmo e o uso de WebAssembly. Estes tempos não incluem rede, renderização, autenticação ou consulta ao Graph.

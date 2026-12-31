@@ -24,12 +24,84 @@ final class Graph_Client {
 	/** End of the current job step (microtime). Waits that would run past it are handed back to the job. */
 	private float $deadline = 0.0;
 
-	/** Delegated access token (actions run as the signed-in admin); null = app-only token. */
+	// The explicit action token and the optional confidential report identity
+	// are mutually exclusive. A normal client keeps the site's existing model.
+	private ?Report_Identity $identity = null;
+	private bool $report_read = false;
+	private int $interactive_reads = 0;
 	private ?string $delegated;
 
 	public function __construct( string $tenant_id, ?string $delegated_token = null ) {
 		$this->tenant_id = strtolower( $tenant_id );
 		$this->delegated = $delegated_token;
+	}
+
+	public function use_report_identity( Report_Identity $identity ): void {
+		if ( null !== $this->delegated || null !== $this->identity || $identity->tenant_id() !== $this->tenant_id ) {
+			throw new \InvalidArgumentException( 'Identidade de leitura incompatível.' );
+		}
+		$this->identity = $identity;
+		$this->report_read = true;
+	}
+
+	private function read_token( bool $force = false ): string {
+		return $this->identity ? $this->identity->token( $force ) : Token_Service::acquire( $this->tenant_id, $force );
+	}
+
+	/** Keep explicitly delegated sources separate, including retries of a single subrequest. */
+	private static function needs_user( string $path ): bool {
+		$resource = (string) wp_parse_url( self::versioned( $path ), PHP_URL_PATH );
+		return '/v1.0/directory/onPremisesSynchronization' === $resource
+			|| (bool) preg_match( '~/deviceCompliancePolicyStates(?:/|$)~i', $resource )
+			|| (bool) preg_match( '~^/v1\.0/reports/authenticationMethods/usersRegisteredByFeature(?:\(|$)~D', $resource );
+	}
+
+	private function interactive(): self {
+		++$this->interactive_reads;
+		$other = new self( $this->tenant_id );
+		$other->report_read = true;
+		$other->set_deadline( $this->deadline );
+		return $other;
+	}
+
+	private function merge_stats( self $other ): void {
+		foreach ( $other->take_stats() as $key => $value ) {
+			$this->stats[ $key ] += $value;
+		}
+		$this->notes = array_merge( $this->notes, $other->take_notes() );
+	}
+
+	public function used_interactive_read(): bool {
+		return $this->interactive_reads > 0;
+	}
+
+	/** Only stable service codes reach a report, even when the service echoes request data. */
+	private static function report_error( int $status, mixed $error ): array {
+		$code = $error['code'] ?? null;
+		$known = [
+			'InvalidAuthenticationToken', 'Authorization_RequestDenied', 'AccessDenied', 'Forbidden',
+			'ErrorAccessDenied', 'Authentication_RequestFromNonPremiumTenantOrB2CTenant', 'LicenseRestriction',
+			'Request_ResourceNotFound', 'ResourceNotFound', 'Request_UnsupportedQuery', 'NotFound',
+			'Request_BadRequest', 'BadRequest', 'TooManyRequests', 'ServiceUnavailable', 'InternalServerError',
+		];
+		$code = in_array( $code, $known, true ) ? $code : 'HTTP_' . $status;
+		return [ 'code' => $code, 'message' => sprintf( 'Microsoft Graph — HTTP %d (%s).', $status, $code ) ];
+	}
+
+	/** A transport plugin may return a WP_Error or throw with the request URL in its message. */
+	private function send( string $url, array $args, bool $download = false ) {
+		try {
+			$response = $download ? wp_safe_remote_get( $url, $args ) : wp_remote_request( $url, $args );
+		} catch ( \Throwable $e ) {
+			if ( ! $this->report_read ) {
+				throw $e;
+			}
+			throw new Graph_Exception( 'Falha na conexão com o Microsoft Graph.', 0, 'network' );
+		}
+		if ( $this->report_read && is_wp_error( $response ) ) {
+			return new \WP_Error( 'network', 'Falha na conexão com o Microsoft Graph.' );
+		}
+		return $response;
 	}
 
 	public function tenant_id(): string {
@@ -191,6 +263,15 @@ final class Graph_Client {
 
 	/** These two Intune reporting actions read data. Replaying their POST after a timeout is safe. */
 	public function intune_install_report( array $body, bool $per_device ): array {
+		// Keep the two Intune report POSTs delegated pending app-only validation.
+		if ( $this->identity ) {
+			$user = $this->interactive();
+			try {
+				return $user->intune_install_report( $body, $per_device );
+			} finally {
+				$this->merge_stats( $user );
+			}
+		}
 		$path = $per_device ? '/v1.0/deviceManagement/reports/microsoft.graph.retrieveDeviceAppInstallationStatusReport'
 			: '/beta/deviceManagement/reports/microsoft.graph.getAppsInstallSummaryReport';
 		return $this->request( 'POST', $path, $body, [ 'Accept' => '*/*', 'Accept-Language' => 'en-US' ], true );
@@ -245,6 +326,29 @@ final class Graph_Client {
 	 */
 	public function batch( array $requests, bool $retry_throttled = true ): array {
 		$results = [];
+		if ( $this->identity ) {
+			// Validate the entire batch before sending any part of it.
+			$delegated = $application = [];
+			foreach ( $requests as $request ) {
+				if ( 'GET' !== strtoupper( $request['method'] ?? '' ) ) {
+					throw new Graph_Exception( 'O aplicativo de relatórios aceita somente leitura.', 403, 'report_read_only' );
+				}
+				if ( self::needs_user( (string) $request['url'] ) ) {
+					$delegated[] = $request;
+				} else {
+					$application[] = $request;
+				}
+			}
+			if ( $delegated ) {
+				$user = $this->interactive();
+				try {
+					$results = $user->batch( $delegated, $retry_throttled );
+				} finally {
+					$this->merge_stats( $user );
+				}
+			}
+			$requests = $application;
+		}
 		foreach ( array_chunk( $requests, 20 ) as $chunk ) {
 			// Each request of a batch carries its own headers: the preference goes in every one of them.
 			$payload = [ 'requests' => array_map( static fn( $req ) => array_merge( $req, [ 'headers' => self::prefer_enums( (array) ( $req['headers'] ?? [] ) ) ] ), array_values( $chunk ) ) ];
@@ -259,6 +363,9 @@ final class Graph_Client {
 					'body'   => $resp['body'] ?? null,
 				];
 				$status = $results[ $id ]['status'];
+				if ( $this->report_read && ( $status < 200 || $status >= 300 ) ) {
+					$results[ $id ]['body'] = [ 'error' => self::report_error( $status, $resp['body']['error'] ?? null ) ];
+				}
 				if ( in_array( $status, $read ? self::RETRYABLE_READ_STATUS : [ 429, 503, 504 ], true ) ) {
 					$results[ $id ]['retryAfter'] = self::retry_interval( (array) ( $resp['headers'] ?? [] ) );
 					$results[ $id ]['retryReason'] = 429 === $status ? 'throttled' : 'network';
@@ -271,7 +378,7 @@ final class Graph_Client {
 			// One service refusing the token (Intune does it when it is not set up) must not discard the
 			// answers of the others. When every request is refused and Microsoft names the token, the
 			// token itself is the problem.
-			if ( $read && $refused && Settings::per_tenant() && [ 401 ] === array_values( array_unique( array_column( $results, 'status' ) ) ) ) {
+			if ( ! $this->identity && $read && $refused && Settings::per_tenant() && [ 401 ] === array_values( array_unique( array_column( $results, 'status' ) ) ) ) {
 				throw new Graph_Exception( 'A autorização da Microsoft expirou ou foi revogada. A página vai renová-la.', 401, 'j365_token' );
 			}
 			// Job reports save completed responses and retry the throttled subset in a later poll.
@@ -294,7 +401,18 @@ final class Graph_Client {
 	private function request( string $method, string $path, ?array $body, array $headers, bool $read_batch = false ): array {
 		$attempt = 0;
 		$read    = 'GET' === $method || $read_batch;
-		$token   = $this->delegated ?? Token_Service::acquire( $this->tenant_id );
+		if ( $this->report_read && ! $read ) {
+			throw new Graph_Exception( 'O aplicativo de relatórios aceita somente leitura.', 403, 'report_read_only' );
+		}
+		if ( $this->identity && 'GET' === $method && self::needs_user( $path ) ) {
+			$user = $this->interactive();
+			try {
+				return $user->get( $path, $headers );
+			} finally {
+				$this->merge_stats( $user );
+			}
+		}
+		$token = $this->delegated ?? $this->read_token();
 
 		while ( true ) {
 			$attempt++;
@@ -317,7 +435,7 @@ final class Graph_Client {
 			}
 
 			$sent     = microtime( true );
-			$response = wp_remote_request( $this->url( $path ), $args );
+			$response = $this->send( $this->url( $path ), $args );
 			$this->record_response( $response, $sent );
 
 			if ( is_wp_error( $response ) ) {
@@ -361,14 +479,14 @@ final class Graph_Client {
 			if ( 401 === $status && null !== $this->delegated ) {
 				throw new Graph_Exception( 'Sua autorização para executar ações expirou. Autorize novamente.', 401, 'action_token_expired' );
 			}
-			if ( 401 === $status && Settings::per_tenant() ) {
+			if ( 401 === $status && ! $this->identity && Settings::per_tenant() ) {
 				// Delegated token expired or revoked (CAE): the browser renews it and repeats the call.
 				// Any other 401 is this service's own refusal and is reported as such, further down.
 				if ( self::token_refused( json_decode( $raw, true )['error'] ?? null, wp_remote_retrieve_header( $response, 'www-authenticate' ) ) ) {
 					throw new Graph_Exception( 'A autorização da Microsoft expirou ou foi revogada. A página vai renová-la.', 401, 'j365_token' );
 				}
 			} elseif ( 401 === $status && $attempt <= 2 ) {
-				$token = Token_Service::acquire( $this->tenant_id, true );
+				$token = $this->read_token( true );
 				continue;
 			}
 
@@ -389,8 +507,7 @@ final class Graph_Client {
 			}
 
 			$error   = json_decode( $raw, true )['error'] ?? [];
-			$code    = (string) ( $error['code'] ?? 'HTTP_' . $status );
-			$message = (string) ( $error['message'] ?? $raw );
+			$message = is_string( $error['message'] ?? null ) ? $error['message'] : $raw;
 
 			// Self-healing $select: a property that does not exist in this API version (schema drift,
 			// beta-only fields) is removed and the call retried, instead of failing the whole report.
@@ -402,6 +519,11 @@ final class Graph_Client {
 					continue;
 				}
 			}
+			if ( $this->report_read ) {
+				$safe = self::report_error( $status, $error );
+				throw new Graph_Exception( $safe['message'], $status, $safe['code'] );
+			}
+			$code = (string) ( $error['code'] ?? 'HTTP_' . $status );
 			throw new Graph_Exception( $this->humanize( $status, $code, $message, $path ), $status, $code );
 		}
 	}
@@ -414,12 +536,12 @@ final class Graph_Client {
 	 */
 	public function get_report_csv( string $path, array $columns = [] ): Row_Store {
 		$attempt = 0;
-		$token   = Token_Service::acquire( $this->tenant_id );
+		$token   = $this->read_token();
 		$ua      = 'Jornada365-TenantPortal/' . J365TP_VERSION;
 		while ( true ) {
 			$attempt++;
 			$sent = microtime( true );
-			$res = wp_remote_get( $this->url( $path ), [ 'timeout' => $this->http_timeout(), 'redirection' => 0, 'headers' => self::prefer_enums( [ 'Authorization' => 'Bearer ' . $token, 'User-Agent' => $ua ] ) ] );
+			$res = $this->send( $this->url( $path ), [ 'method' => 'GET', 'timeout' => $this->http_timeout(), 'redirection' => 0, 'headers' => self::prefer_enums( [ 'Authorization' => 'Bearer ' . $token, 'User-Agent' => $ua ] ) ] );
 			$this->record_response( $res, $sent );
 			if ( is_wp_error( $res ) ) {
 				if ( $this->deadline > 0 ) {
@@ -448,12 +570,12 @@ final class Graph_Client {
 				}
 				return self::parse_csv( $raw, $columns, $this->deadline > 0 );
 			}
-			if ( 401 === $status && Settings::per_tenant() ) {
+			if ( 401 === $status && ! $this->identity && Settings::per_tenant() ) {
 				if ( self::token_refused( json_decode( $raw, true )['error'] ?? null, wp_remote_retrieve_header( $res, 'www-authenticate' ) ) ) {
 					throw new Graph_Exception( 'A autorização da Microsoft expirou ou foi revogada. A página vai renová-la.', 401, 'j365_token' );
 				}
 			} elseif ( 401 === $status && $attempt <= 2 ) {
-				$token = Token_Service::acquire( $this->tenant_id, true );
+				$token = $this->read_token( true );
 				continue;
 			}
 			if ( in_array( $status, self::RETRYABLE_READ_STATUS, true ) && $attempt <= $this->max_retries ) {
@@ -469,6 +591,10 @@ final class Graph_Client {
 				continue;
 			}
 			$error = json_decode( $raw, true )['error'] ?? [];
+			if ( $this->report_read ) {
+				$safe = self::report_error( $status, $error );
+				throw new Graph_Exception( $safe['message'], $status, $safe['code'] );
+			}
 			$code  = (string) ( $error['code'] ?? 'HTTP_' . $status );
 			throw new Graph_Exception( $this->humanize( $status, $code, (string) ( $error['message'] ?? mb_substr( $raw, 0, 300 ) ), $path ), $status, $code );
 		}
@@ -483,7 +609,7 @@ final class Graph_Client {
 			// The file comes in one piece and a new try starts from the first byte, so it gets the time a
 			// change gets (up to 40 s past the step, still under the job lock), not what is left of the step.
 			$sent = microtime( true );
-			$response = wp_safe_remote_get( $location, [ 'timeout' => $this->http_timeout( false, 120 ), 'redirection' => 0, 'headers' => [ 'User-Agent' => $user_agent ] ] );
+			$response = $this->send( $location, [ 'timeout' => $this->http_timeout( false, 120 ), 'redirection' => 0, 'headers' => [ 'User-Agent' => $user_agent ] ], true );
 			$this->record_response( $response, $sent );
 			if ( is_wp_error( $response ) ) {
 				if ( $this->deadline > 0 ) {

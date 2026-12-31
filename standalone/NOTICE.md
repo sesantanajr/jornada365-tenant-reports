@@ -1,4 +1,4 @@
-# Third-party notices for Jornada365 3.0.5
+# Third-party notices for Jornada365 3.0.6
 
 Inter is distributed with its SIL Open Font License in wwwroot/assets/OFL-Inter.txt. The Rust module and the application are covered by the project LICENSE.
 

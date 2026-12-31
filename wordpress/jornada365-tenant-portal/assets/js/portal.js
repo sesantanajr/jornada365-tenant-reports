@@ -1054,10 +1054,6 @@
      One WebAssembly instance for tables and the posture screen. A table never
      waits for it and still works with an older module or with Wasm disabled. */
   const canOrder = (length) => length >= 5000 && length <= 500000;
-  // Only these bounded, ASCII-only timestamps can use the ISO path. Other
-  // strings stay with the locale-aware comparator. See engine/src/table.rs.
-  const ISO_WIDTH = 36;
-  const isoKey = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})?)?$/;
   const Engine = {
     loading: null,
     module: null,
@@ -1075,47 +1071,8 @@
       }
       return Engine.loading;
     },
-    orderedRows(entries, direction) {
-      const x = Engine.module;
-      if (!x?.j365_order || !canOrder(entries.length)) return null;
-      let dates, previous, ordered = true, missing = false;
-      for (const { value } of entries) {
-        if (value == null || value === '' || noMoment(value)) { missing = true; continue; }
-        const date = typeof value === 'string';
-        if (dates === undefined) dates = date;
-        if (date !== dates) return null;
-        if (date ? !x.j365_order_iso || value.length >= ISO_WIDTH || !isoKey.test(value) : !Number.isFinite(value)) return null;
-        if (missing || (previous !== undefined && (direction < 0 ? value > previous : value < previous))) ordered = false;
-        previous = value;
-      }
-      if (ordered) return entries.map(({ row }) => row);
-      const bytes = (dates ? ISO_WIDTH : 8) * entries.length;
-      try {
-        const at = x.j365_alloc(bytes);
-        try {
-          if (dates) {
-            // j365_alloc zeroes every slot. Keep unknown dates empty, and
-            // preserve the literal suffix and precision without Date.parse.
-            const keys = new Uint8Array(x.memory.buffer, at, bytes);
-            for (let i = 0; i < entries.length; i++) {
-              const value = entries[i].value;
-              if (!value || noMoment(value)) continue;
-              for (let j = 0; j < value.length; j++) keys[i * ISO_WIDTH + j] = value.charCodeAt(j);
-            }
-            if (!x.j365_order_iso(at, bytes, direction < 0)) return null;
-          } else {
-            const keys = new DataView(x.memory.buffer, at, bytes);
-            for (let i = 0; i < entries.length; i++) {
-              const value = entries[i].value;
-              keys.setFloat64(i * 8, typeof value === 'number' ? value : NaN, true);
-            }
-            if (!x.j365_order(at, bytes, direction < 0)) return null;
-          }
-          // Only row positions come back. The engine may have grown its memory.
-          const indices = new DataView(x.memory.buffer, at, entries.length * 4);
-          return entries.map((_, i) => entries[indices.getUint32(i * 4, true)].row);
-        } finally { x.j365_free(at, bytes); }
-      } catch { return null; }
+    orderedRows(entries, direction, compare) {
+      return window.J365Tables?.order?.(Engine.module, entries, direction, compare) ?? null;
     },
   };
 
@@ -1203,7 +1160,26 @@
     });
     const emptyState = h('div', { class: 'dt-empty', hidden: true });
     const pager = h('div', { class: 'pager' });
-    wrap.append(...(segBar ? [segBar] : []), toolbar, ...(facetBar ? [facetBar] : []), chips, frame, emptyState, pager);
+    // Build the optional distribution only for visible report categories. The
+    // original controls keep working if a previous page cached the older scripts.
+    const analysis = !compact && !select && window.J365Tables?.panel?.({
+      columns: shown, rows, locale: CFG.intl || 'pt-BR', translate: t, format: cellText,
+      engine: () => Engine.module, prepare: prepareOrder,
+      choose(group) {
+        state.group = group;
+        groupLabel = analysis.describe(group);
+        resetGroup();
+        chips.querySelector('.da-remove')?.focus({ preventScroll: true });
+      },
+    });
+    let groupLabel = '';
+    function resetGroup() {
+      state.page = 0;
+      lastSearch = null;
+      lastFacetState = '';
+      draw();
+    }
+    wrap.append(...(segBar ? [segBar] : []), toolbar, ...(facetBar ? [facetBar] : []), chips, ...(analysis ? [analysis.box] : []), frame, emptyState, pager);
 
     const keys = searchKeys || columns.map((c) => c.key).filter(Boolean);
     const searchable = keys.map((key) => columns.find((col) => col.key === key) || { key });
@@ -1268,7 +1244,7 @@
     }
     function baseMatches() {
       // A longer query can only narrow the previous result within the same segment and chip.
-      const scope = JSON.stringify([state.seg, state.filter, state.match?.key, state.match?.value, rows.length, dateQuery()]);
+      const scope = JSON.stringify([state.seg, state.filter, state.match?.key, state.match?.value, state.group, rows.length, dateQuery()]);
       if (state.q && lastSearch?.scope === scope && state.q.startsWith(lastSearch.q)) {
         if (state.q !== lastSearch.q) lastSearch = { scope, q: state.q, rows: lastSearch.rows.filter(matchesText) };
         return lastSearch.rows;
@@ -1277,6 +1253,7 @@
       const f = filters.find((x) => x.id === state.filter);
       if (f && f.fn) out = out.filter(f.fn);
       if (state.match) out = out.filter((r) => holds(r, state.match));
+      if (state.group && analysis) out = out.filter(r => analysis.matches(r, state.group));
       if (state.q) {
         out = out.filter(matchesText);
         lastSearch = { scope, q: state.q, rows: out };
@@ -1309,7 +1286,7 @@
         };
         const empty = (value) => value === null || value === undefined || value === '' || noMoment(value);
         const entries = out.map((row) => ({ row, value: val(row) }));
-        const ordered = Engine.orderedRows(entries, state.dir);
+        const ordered = Engine.orderedRows(entries, state.dir, collator.compare);
         if (ordered) return ordered;
         out = entries.sort(({ value: x }, { value: y }) => {
           if (x === y || (empty(x) && empty(y))) return 0;
@@ -1324,78 +1301,19 @@
     // codes, including a real code for '' (different from no selection).
     const facetKeys = new Set(facetInputs.map(f => f.key));
     const multiFacet = facetInputs.length >= 2 && facetInputs.length <= 8 && facetKeys.size === facetInputs.length;
-    let facetIndex = null;
-    function indexFacets(pool) {
-      const cols = facetInputs.length;
-      const codes = new Uint16Array(pool.length * cols);
-      const labels = [], dictionaries = [];
-      for (let col = 0; col < cols; col++) {
-        const key = facetInputs[col].key, dictionary = new Map();
-        dictionaries.push(dictionary);
-        for (let row = 0; row < pool.length; row++) {
-          const value = facetValue(pool[row], key);
-          let id = dictionary.get(value);
-          if (!id) {
-            if (labels.length === 8192) return false;
-            id = labels.push({ col, value });
-            dictionary.set(value, id);
-          }
-          codes[row * cols + col] = id;
-        }
-      }
-      return { codes, labels, dictionaries };
-    }
-    function countFacets(pool) {
-      const x = Engine.module;
-      if (!multiFacet || !canOrder(pool.length) || !x?.j365_facets || (!selectedFacets.size && !facetIndex)) return null;
-      for (const key of selectedFacets.keys()) if (!facetKeys.has(key)) return null;
-      try {
-        if (new Uint8Array(new Uint16Array([1]).buffer)[0] !== 1) return null;
-        facetIndex ??= indexFacets(pool);
-        if (!facetIndex) return null;
-        const { codes, labels, dictionaries } = facetIndex;
-        const cols = facetInputs.length, values = labels.length;
-        // See engine/src/facets.rs. Selections, counts, encounter order and
-        // matching positions are u32. The read-only codes are u16.
-        const words = cols + 2 * values + pool.length;
-        const bytes = words * 4 + codes.byteLength;
-        const at = x.j365_alloc(bytes);
-        try {
-          const selected = new Uint32Array(x.memory.buffer, at, cols);
-          facetInputs.forEach(({ key }, i) => {
-            selected[i] = selectedFacets.has(key) ? dictionaries[i].get(selectedFacets.get(key)) ?? 0xffffffff : 0;
-          });
-          new Uint16Array(x.memory.buffer, at + words * 4, codes.length).set(codes);
-          const n = x.j365_facets(at, bytes, pool.length, cols, values);
-          if (!Number.isInteger(n) || n < 0 || n > pool.length) return null;
-          const output = new Uint32Array(x.memory.buffer, at, words);
-          const counts = facetInputs.map(() => new Map());
-          for (let i = 0; i < values; i++) {
-            const id = output[cols + values + i];
-            if (!id) break;
-            const { col, value } = labels[id - 1];
-            counts[col].set(value, output[cols + id - 1]);
-          }
-          const matched = new Array(n);
-          for (let i = 0; i < n; i++) {
-            const position = output[cols + 2 * values + i];
-            if (position >= pool.length) return null;
-            matched[i] = pool[position];
-          }
-          return { counts, matched };
-        } finally { x.j365_free(at, bytes); }
-      } catch { return null; }
-    }
+    let countFacets = null;
     let lastFacetState = '', facetScope = '';
     function drawFacets(pool) {
       if (!facetInputs.length) return;
-      const scope = JSON.stringify([state.q, state.seg, state.filter, state.match?.key, state.match?.value, pool.length]);
+      const scope = JSON.stringify([state.q, state.seg, state.filter, state.match?.key, state.match?.value, state.group, pool.length]);
       const signature = scope + JSON.stringify([...selectedFacets]);
       if (signature === lastFacetState) return;
-      if (!lastFacetState || scope !== facetScope) facetIndex = null;
+      if (!lastFacetState || scope !== facetScope) {
+        countFacets = multiFacet ? window.J365Tables?.facets?.([...facetKeys]) : null;
+      }
       facetScope = scope;
       lastFacetState = signature;
-      const result = countFacets(pool);
+      const result = countFacets?.(Engine.module, pool, selectedFacets);
       for (const [col, { key, input }] of facetInputs.entries()) {
         const counts = result?.counts[col] ?? new Map();
         if (!result) for (const row of pool) {
@@ -1425,7 +1343,12 @@
     }
     function drawChips() {
       chips.innerHTML = '';
-      chips.hidden = !filters.length && !state.match;
+      chips.hidden = !filters.length && !state.match && !state.group;
+      if (state.group) chips.append(h('button', {
+        type: 'button', class: 'chip active da-remove', title: t('Remover filtro'),
+        'aria-label': t('Remover filtro') + ': ' + groupLabel,
+        onclick: () => { state.group = null; groupLabel = ''; resetGroup(); analysis.trigger.focus({ preventScroll: true }); },
+      }, raw(groupLabel), h('span', { class: 'chip-x', 'aria-hidden': 'true' }, raw('✕'))));
       // Drill-down from a distribution bar: exact value, removable.
       if (state.match) chips.append(h('button', { type: 'button', class: 'chip active match', title: t('Remover filtro'), 'aria-label': t('Remover filtro') + ': ' + matchLabel(), onclick: () => { state.match = null; state.page = 0; draw(); (chips.querySelector('.chip') || search).focus({ preventScroll: true }); } }, raw(matchLabel()), h('span', { class: 'chip-x', 'aria-hidden': 'true' }, raw('✕'))));
       const pool = base();
@@ -1444,7 +1367,7 @@
       clearTimeout(qTimer);
       lastSearch = null; // two numbers may have the same name and other rows ("Windows Hello", registered and by default)
       lastFacetState = '';
-      state.q = ''; search.value = ''; state.match = null; state.filter = null; state.page = 0;
+      state.group = null; groupLabel = ''; state.q = ''; search.value = ''; state.match = null; state.filter = null; state.page = 0;
       selectedFacets.clear();
       if (segments && state.seg !== 'all' && segments.items.some((s) => s.id === 'all')) {
         state.seg = 'all';
@@ -1490,6 +1413,7 @@
       const pool = samePage && lastData ? null : baseMatches();
       const data = pool ? current(pool, drawFacets(pool)) : lastData;
       lastData = data;
+      if (analysis && pool) analysis.update(data);
       count.textContent = t('{a} de {b}', { a: num(data.length), b: num(rows.length) });
       onPaper.textContent = describe();
       const pages = Math.max(1, Math.ceil(data.length / state.pageSize));
@@ -1539,7 +1463,7 @@
       emptyState.replaceChildren();
       emptyState.hidden = slice.length > 0;
       if (!slice.length) {
-        const filtered = rows.length > 0 && (state.q || state.filter || state.match || state.seg !== 'all' || selectedFacets.size);
+        const filtered = rows.length > 0 && (state.q || state.filter || state.match || state.group || state.seg !== 'all' || selectedFacets.size);
         const reset = () => { clearCriteria(); draw(); search.focus(); };
         emptyState.append(h('p', null, filtered ? 'Nenhum resultado para os filtros atuais.' : emptyText));
         if (filtered) emptyState.append(h('button', { class: 'btn sm', type: 'button', onclick: reset }, 'Limpar filtros'));
@@ -1593,6 +1517,7 @@
       const f = filters.find((x) => x.id === state.filter);
       if (f) parts.push(t('Filtro') + ': ' + t(f.label));
       if (state.match) parts.push(matchLabel());
+      if (state.group) parts.push(groupLabel);
       for (const { key, label } of facetInputs) {
         if (selectedFacets.has(key)) parts.push(t(label) + ': ' + (selectedFacets.get(key) || t('Não informado')));
       }
@@ -1603,6 +1528,10 @@
     if (left) {
       reopening.delete(name);
       Object.assign(state, left.state);
+      if (state.group) {
+        groupLabel = analysis ? analysis.describe(state.group) : '';
+        if (!groupLabel) { state.group = null; state.page = 0; }
+      }
       search.value = left.text;
       selectedFacets.clear();
       // A value written in the language of the screen (a state, a kind) does not exist after the switch: it is
@@ -1624,6 +1553,10 @@
       lastSearch = null;
       lastFacetState = '';
       lastData = null;
+      if (state.group && analysis) {
+        groupLabel = analysis.describe(state.group);
+        if (!groupLabel) { state.group = null; state.page = 0; }
+      }
       draw();
       if (state.q) warmIndex();
     };
@@ -1756,8 +1689,8 @@
           h('code', null, raw(p.name)), h('span', null, p.unlocks || p.why || '')))))),
       h('ul', { class: 'cx-list' },
         readOnly ? fact('Somente leitura: nenhuma delas altera algo no tenant.') : null,
-        fact('Delegadas: cada pessoa continua vendo só o que as funções dela no Microsoft Entra permitem.'),
-        fact('Sem segredo e sem certificado, como hoje. O que já funciona continua funcionando.')),
+        fact('Estas permissões delegadas usam a conta conectada e respeitam as funções dela no Microsoft Entra.'),
+        fact('O aplicativo de entrada continua sem segredo e sem certificado. Esta etapa não altera a identidade de leitura opcional.')),
       h('p', { class: 'perm-ask-how' }, raw(apply
         ? t(perTenant ? 'Ao aplicar, você entra de novo como administrador e o portal atualiza o aplicativo. Leva cerca de um minuto.' : 'Ao aprovar, a Microsoft mostra as permissões e pede a sua confirmação.')
         : t('Quem pode aplicar: {s}. Envie o link para uma dessas pessoas.', { s: roles.join(', ') }))),
@@ -2475,7 +2408,9 @@
         if (type === 'risk' && !issue.section) item(t('As detecções usam IdentityRiskEvent.Read.All e requerem Entra ID P1 ou P2.'));
       };
       if (issue.kind !== 'access') plan();
-      const delegated = (permissions.mode || CFG.tenancy) === 'per_tenant';
+      const application = (permissions.applicationReports || []).includes(type);
+      const delegated = !application && (permissions.mode || CFG.tenancy) === 'per_tenant';
+      if (application && issue.kind !== 'license') item(t('Confira o consentimento do aplicativo de leitura e as permissões da fonte. Em relatórios mistos, confira também a conta conectada.'));
       // A part of a report (issue.section) can be another read, with other roles: only the report as a whole is named.
       const readers = issue.section ? [] : REPORT_ROLES[type] || [];
       if (delegated && issue.kind === 'access' && readers.length) {
@@ -2494,7 +2429,7 @@
       } else if (role && delegated) item(t('No acesso delegado, uma função compatível é {s}.', { s: role }));
       if (issue.kind === 'access') plan();
       content.append(list, h('a', { href: LEARN + doc, target: '_blank', rel: 'noopener noreferrer' }, 'Requisitos na Microsoft Learn'));
-      if (issue.kind === 'consent' && permissions.approveUrl) {
+      if (issue.kind === 'consent' && !application && permissions.approveUrl) {
         const perTenant = (permissions.mode || CFG.tenancy) === 'per_tenant';
         const can = App.me?.user?.can || {};
         const actions = h('div', { class: 'actions' });
@@ -2689,6 +2624,8 @@
         // An answer this tab has kept for more than an hour says its age: whoever reads decides whether to ask again.
         const hours = Math.floor((Date.now() - Date.parse(payload._meta?.generated_at)) / 36e5) || 0;
         status.textContent = hours > 0 ? t('Gerado em {s}, há mais de {n} h', { s: lastGenerated, n: num(hours) }) : t('Gerado em {s}', { s: lastGenerated });
+        if (payload._meta?.graphAccess === 'application') status.textContent += ' · ' + t('Microsoft Graph por aplicativo');
+        if (payload._meta?.graphAccess === 'mixed') status.textContent += ' · ' + t('Microsoft Graph por aplicativo e conta conectada');
         status.classList.toggle('old', hours > 0);
         if (opts.ring) { let spec = null; try { spec = opts.ring(payload); } catch (e) { spec = null; } ctx.setRing(spec); }
       } catch (e) {

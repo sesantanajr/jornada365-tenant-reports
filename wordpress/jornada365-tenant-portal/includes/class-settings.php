@@ -19,7 +19,7 @@ final class Settings {
 	public const LOGO_SOURCE = '';
 
 	/** Settings revision for one-off migrations. */
-	public const REVISION = 18;
+	public const REVISION = 19;
 	private const GUID = '/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/';
 
 	/**
@@ -35,12 +35,48 @@ final class Settings {
 	public const OIDC_SCOPES = [ 'openid', 'profile', 'email', 'offline_access' ];
 
 	/**
-	 * Delegated Microsoft Graph scopes of the per-tenant app: the read-only report permissions (same
-	 * names as the application permissions of the classic model) + the Graph action scopes.
+	 * Scope removal needs every consumer (including optional sources), not only the
+	 * reports which would stop working. Unlisted scopes stay delegated. The SPA
+	 * still needs directory access for sign-in, plus the mixed Intune and Entra reads.
 	 */
-	public static function graph_scopes(): array {
+	public static function delegated_reads( string $tenant_id ): array {
+		$reads = self::active_permissions();
+		$exclusive = '' !== $tenant_id ? Report_Identity::exclusive( $tenant_id ) : [];
+		if ( ! $exclusive ) {
+			return $reads;
+		}
+
+		$shared = [
+			'Policy.Read.All'                        => [ 'overview', 'posture', 'aigov', 'health' ],
+			'RoleManagement.Read.All'                => [ 'identity', 'posture', 'overview' ],
+			'IdentityRiskyUser.Read.All'             => [ 'risk', 'posture' ],
+			'IdentityRiskEvent.Read.All'             => [ 'risk', 'posture' ],
+			'Application.Read.All'                   => [ 'overview', 'posture', 'aigov' ],
+			'SecurityEvents.Read.All'                => [ 'posture' ],
+			'DirectoryRecommendations.Read.All'      => [],
+			'Reports.Read.All'                       => [],
+			'AgentIdentity.Read.All'                 => [ 'aigov' ],
+			'SecurityIncident.Read.All'              => [ 'defender', 'posture' ],
+			'SecurityAlert.Read.All'                 => [ 'defender', 'posture' ],
+			'AttackSimulation.Read.All'              => [ 'defender', 'posture' ],
+			'ServiceHealth.Read.All'                 => [ 'health', 'posture' ],
+			'SharePointTenantSettings.Read.All'      => [ 'health', 'posture', 'aigov' ],
+			'DeviceManagementServiceConfig.Read.All' => [ 'health', 'posture' ],
+			'DeviceLocalCredential.ReadBasic.All'    => [ 'health', 'posture' ],
+		];
+		$active = self::active_reports();
+		foreach ( $shared as $permission => $sources ) {
+			$uses = array_intersect( $active, array_merge( self::PERMISSION_REPORTS[ $permission ] ?? [], $sources ) );
+			if ( $uses && ! array_diff( $uses, $exclusive ) ) {
+				$reads = array_diff( $reads, [ $permission ] );
+			}
+		}
+		return array_values( $reads );
+	}
+
+	public static function graph_scopes( string $tenant_id = '' ): array {
 		$actions = self::action_scopes();
-		return array_values( array_unique( array_merge( [ 'User.Read' ], self::active_permissions(), (array) ( $actions['graph'] ?? [] ) ) ) );
+		return array_values( array_unique( array_merge( [ 'User.Read' ], self::delegated_reads( $tenant_id ), (array) ( $actions['graph'] ?? [] ) ) ) );
 	}
 
 	/** Delegated Exchange Online scopes (mailbox actions; empty when the actions module is off). */

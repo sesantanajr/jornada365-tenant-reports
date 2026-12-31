@@ -440,7 +440,7 @@ test('no script translates a text while it loads: the texts may arrive later, an
   asked.length = 0; // core.js went through the dictionary once
   globalThis.J365TP.authenticated = false; // as it is while the scripts of a page load
   listeningUntilTheEnd(t, () => {
-    for (const name of ['auth', 'finder', 'landing', 'xlsx', 'charts', ...VIEWS, 'portal']) {
+    for (const name of ['auth', 'finder', 'landing', 'xlsx', 'charts', 'tables', ...VIEWS, 'portal']) {
       vm.runInThisContext(read('assets/js/' + name + '.js'), { filename: name + '.js' });
       assert.deepEqual(asked, [], name + '.js');
     }

@@ -35,6 +35,24 @@ Nos dois casos, configurações, tenants conectados e auditoria são mantidos.
 
 Em **Plugins instalados**, o texto **Desativar atualizações automáticas** na linha de Tenant Jornada365 significa que o recurso já está ligado. A descoberta de uma nova versão depende do agendamento do WordPress e do cache do plugin. Confirme a troca pelo número da versão instalada, depois abra **Verificação dos relatórios** em uma sessão autorizada.
 
+### Depois de atualizar para a 3.0.6
+
+1. Confirme a versão em **Plugins**. O ZIP já contém o JavaScript gerado a partir de TypeScript e o motor WebAssembly. Se houver cache externo de arquivos estáticos, atualize-o.
+2. Entre com uma conta autorizada, confira a visão geral, ordene uma tabela e exporte um relatório para Excel. Em **Verificação dos relatórios**, compare a cobertura com a anterior.
+3. Para continuar com a leitura em nome da pessoa conectada, mantenha a configuração atual. Instalar a versão não ativa um aplicativo de leitura.
+
+#### Habilitar o leitor de relatórios em um tenant
+
+Use a opção apenas se a empresa aprovar o acesso por aplicação. Ela exige o modo de inscrição por tenant e acesso à configuração do ambiente do PHP. Em hospedagem compartilhada, confirme com o provedor se é possível proteger as variáveis do processo que atende ao WordPress.
+
+1. Escolha um relatório na [matriz de fontes e permissões](https://github.com/sesantanajr/jornada365-tenant-reports/blob/main/docs/graph-leituras.md). Comece em homologação. Registre no Entra um aplicativo confidencial separado do aplicativo de entrada e conceda somente as leituras necessárias.
+2. Disponibilize o certificado e a chave privada, ou o segredo de cliente, no ambiente do PHP que executa o site. Em `wp-config.php`, defina `J365TP_REPORT_APPS` conforme o [exemplo de configuração](https://github.com/sesantanajr/jornada365-tenant-reports/blob/main/docs/graph-aplicativo.md). Para cada tenant, indique o ID de cliente, os **nomes** das variáveis de ambiente, os IDs de objeto dos leitores e os IDs dos relatórios. Mantenha as credenciais fora do arquivo, do repositório e dos registros de diagnóstico.
+3. Comece com `exclusive` em `false`. Teste uma conta incluída e outra com o mesmo perfil do portal fora da lista. Para a segunda, a leitura continua delegada. Um módulo desligado ou uma área bloqueada no perfil continua indisponível.
+4. Se o acesso aos relatórios selecionados precisar ficar restrito à lista de leitores, defina `exclusive` como `true`. Confira se a segunda conta perdeu acesso a esses relatórios. Verifique com a primeira conta se as fontes mistas ainda funcionam.
+5. Na próxima atualização das permissões pelo administrador da empresa, o portal pode reduzir o pedido delegado quando todas as fontes que dependem de uma permissão passarem ao aplicativo em modo exclusivo. Revise no Entra as concessões já aprovadas para ambas as inscrições. Consulte [Permissões](Permissoes) antes de remover qualquer concessão compartilhada.
+
+Para voltar ao modo delegado, confira primeiro os perfis que voltarão a usar os relatórios. Desative a exclusividade, peça ao administrador que atualize as permissões delegadas e remova a configuração daquele tenant. Teste em uma nova sessão e retire a credencial e as concessões do leitor desativado no Entra. Trocar o ZIP por si só não revoga o acesso do aplicativo.
+
 ### Depois de atualizar para a 3.0.5
 
 O arquivo do WordPress continua sendo `jornada365-tenant-portal.zip`. O pacote `jornada365-standalone.zip` contém um servidor ASP.NET Core e deve ficar fora do diretório público do WordPress.

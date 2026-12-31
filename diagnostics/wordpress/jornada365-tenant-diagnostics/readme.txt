@@ -4,7 +4,7 @@ Tags: microsoft 365, diagnostics, logs, site health, mcp
 Requires at least: 6.9
 Tested up to: 7.2
 Requires PHP: 8.1
-Stable tag: 3.0.5
+Stable tag: 3.0.6
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
 
@@ -52,6 +52,9 @@ Ler este diagnóstico, por seis endereços da API, com uma senha de aplicativo. 
 Os registros, a conta do MCP e as configurações são apagados.
 
 == Changelog ==
+
+= 3.0.6 =
+* Versão sincronizada com o portal WordPress. A identidade de leitura do portal não é necessária para o diagnóstico.
 
 = 3.0.5 =
 * Edição conjunta com o portal WordPress 3.0.5. O diagnóstico continua opcional.

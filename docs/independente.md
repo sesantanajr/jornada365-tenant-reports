@@ -1,10 +1,10 @@
-# Jornada365 3.0.5 · Edição independente
+# Jornada365 3.0.6 · Edição independente
 
 A edição independente é uma aplicação de leitura para um diretório Microsoft Entra por instância. A interface React e TypeScript, os coletores ASP.NET Core 10 e o módulo Rust/WebAssembly são distribuídos juntos. O servidor funciona sem WordPress, PHP, banco de dados e Node.js. A publicação é portátil e requer **ASP.NET Core Runtime 10** no computador que executa o serviço.
 
 ## Escolha do pacote
 
-| Arquivo do [lançamento](https://github.com/sesantanajr/jornada365-tenant-reports/releases/tag/v3.0.5) | Uso |
+| Arquivo do [lançamento](https://github.com/sesantanajr/jornada365-tenant-reports/releases/tag/v3.0.6) | Uso |
 | --- | --- |
 | `jornada365-tenant-portal.zip` | Plugin WordPress. Continua recebendo atualizações pelo WordPress e funcionando de maneira independente do novo serviço. |
 | `jornada365-standalone.zip` | Aplicação .NET completa, com a interface compilada, o catálogo, as dependências e as instruções de implantação. Extraia em diretório privado, fora da pasta pública do site. |

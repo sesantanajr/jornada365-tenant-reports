@@ -2,6 +2,10 @@
 
 O plugin de diagnóstico e o servidor MCP usam o número de versão do portal: os três são publicados juntos, no mesmo lançamento.
 
+## 3.0.6
+
+- Compatibilidade com o portal WordPress 3.0.6. O diagnóstico continua opcional e não recebe credenciais de leitura do Graph.
+
 ## 3.0.5
 
 - O diagnóstico e o servidor MCP continuam acompanhando o plugin WordPress. A edição independente tem sua própria API de relatórios.

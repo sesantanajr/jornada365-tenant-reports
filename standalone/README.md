@@ -1,4 +1,4 @@
-# Jornada365 3.0.5 · Código da edição independente
+# Jornada365 3.0.6 · Código da edição independente
 
 Para usar a aplicação compilada, siga o [guia de implantação e migração](../docs/independente.md). Para contribuir, use o SDK .NET 10, Node.js 24 com npm e Python 3.11 ou superior. Execute os comandos na raiz do repositório.
 
@@ -10,7 +10,7 @@ npm run build --prefix standalone/UI
 npm test --prefix standalone/UI
 node --experimental-strip-types --test standalone/Tests/engine.test.mjs
 python scripts/standalone.py
-python standalone/Tests/verify.py dist/jornada365-standalone-3.0.5.zip
+python standalone/Tests/verify.py dist/jornada365-standalone-3.0.6.zip
 ```
 
 O último teste verifica todos os arquivos no manifesto, inicia o serviço extraído em uma porta local temporária, percorre os 23 relatórios de demonstração e verifica o bloqueio de acesso anônimo em modo Entra. A autenticação real e a paridade com os dados da organização exigem validação na implantação.

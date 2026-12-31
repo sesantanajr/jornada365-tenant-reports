@@ -122,7 +122,7 @@ final class Token_Service {
 		$required = Settings::active_permissions();
 		$out      = [ 'state' => 'error', 'granted' => [], 'missing' => $required, 'required' => $required, 'code' => '', 'error' => '' ];
 		if ( Settings::per_tenant() ) {
-			return self::delegated_state( $required );
+			return self::delegated_state( Settings::delegated_reads( $tenant_id ) );
 		}
 		try {
 			$token = self::acquire( $tenant_id, $force );

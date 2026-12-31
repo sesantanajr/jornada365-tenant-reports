@@ -198,7 +198,7 @@
           : step('Entre com sua conta corporativa', 'Use o botão Entrar com Microsoft 365. O login pede apenas openid, profile e email.'),
         PER ? step('Conecte o seu tenant (uma vez)', 'Um administrador registra o aplicativo no diretório da empresa e aprova as permissões dos módulos habilitados.')
           : step('Aprove o Tenant Jornada365', 'Na primeira vez, o Global Administrator vê a tela de permissões da Microsoft e clica em Aceitar. O aplicativo empresarial é criado no seu tenant.'),
-        step('Relatórios prontos', PER ? 'Os relatórios são consultados com a sua própria conta e entregues direto ao seu navegador, prontos para filtrar e exportar.'
+        step('Relatórios prontos', PER ? 'Abra o relatório no navegador, filtre os dados e exporte a seleção.'
           : 'Os relatórios são gerados pelo aplicativo aprovado e entregues direto ao seu navegador, prontos para filtrar e exportar.'))), sampleReport());
   }
 
@@ -280,7 +280,7 @@
           h('ol', { class: 'flow' },
             PER ? h('li', null, 'Você informa o e-mail e entra na Microsoft com o aplicativo do seu próprio tenant.') : h('li', null, 'Você entra com a conta corporativa (openid, profile, email).'),
             h('li', null, 'O portal verifica sua função no Microsoft Entra ou o perfil de acesso concedido à sua conta.'),
-            PER ? h('li', null, 'Os relatórios são consultados no Microsoft Graph com a sua conta (permissões delegadas).') : h('li', null, 'Os relatórios são consultados no Microsoft Graph com o aplicativo aprovado pelo seu administrador.'),
+            PER ? h('li', null, 'Por padrão, as consultas usam sua conta. A organização pode autorizar um aplicativo separado para determinadas leituras do Microsoft Graph.') : h('li', null, 'Os relatórios são consultados no Microsoft Graph com o aplicativo aprovado pelo seu administrador.'),
             h('li', null, 'Depois de receber o resultado, você pode consultá-lo na aba ou exportá-lo para um arquivo.'))))));
   }
 

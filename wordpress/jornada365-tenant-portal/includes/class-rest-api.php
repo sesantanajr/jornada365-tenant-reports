@@ -370,6 +370,8 @@ final class Rest_Api {
 		$you    = '' !== (string) ( $tenant['consented_by'] ?? '' ) && hash_equals( (string) $tenant['consented_by'], Privacy::uid( $s['upn'] ) );
 		$access = Access::of( $s );
 		$can    = self::capabilities( $s['roles'] );
+		$apps   = Report_Identity::reports( $s );
+		$hidden = array_diff( Report_Identity::exclusive( $s['tenant_id'] ), $apps );
 		return new WP_REST_Response(
 			[
 				'user'     => [ 'oid' => $s['user_oid'], 'upn' => $s['upn'], 'name' => $s['display_name'], 'roles' => $s['roles'], 'can' => $can, 'access' => Access::public_view( $access ) ],
@@ -392,10 +394,10 @@ final class Rest_Api {
 					'roleCheckMinutes' => (int) ( Session::ROLE_RECHECK / MINUTE_IN_SECONDS ),
 				],
 				'session'  => [ 'expiresAt' => $s['expires_at'], 'idleMinutes' => Session::idle_minutes() ],
-				'reports'  => Access::reports( $access, Settings::active_reports() ),
+				'reports'  => Access::reports( $access, array_values( array_diff( Settings::active_reports(), $hidden ) ) ),
 				'modules'  => Settings::enabled_modules(),
 				'actions'  => Action_Auth::status( $s ),
-				'permissions' => self::permission_status( $s['tenant_id'] ),
+				'permissions' => self::permission_status( $s['tenant_id'], $apps ),
 			]
 		);
 	}
@@ -693,16 +695,17 @@ final class Rest_Api {
 	}
 
 	/** What the tenant approved vs what the enabled modules need (banner + locked reports in the UI). */
-	private static function permission_status( string $tenant_id ): array {
+	private static function permission_status( string $tenant_id, array $apps = [] ): array {
 		try {
 			$c = Token_Service::consent_state( $tenant_id, false );
 		} catch ( \Throwable $e ) {
-			return [ 'state' => 'error', 'missing' => [], 'blocked' => [] ];
+			return [ 'state' => 'error', 'missing' => [], 'blocked' => [], 'applicationReports' => $apps ];
 		}
 		return [
 			'state'      => $c['state'],
 			'missing'    => 'error' === $c['state'] ? [] : $c['missing'],
-			'blocked'    => 'error' === $c['state'] ? [] : Settings::reports_for_permissions( $c['missing'] ),
+			'blocked'    => 'error' === $c['state'] ? [] : array_values( array_diff( Settings::reports_for_permissions( $c['missing'] ), $apps ) ),
+			'applicationReports' => $apps,
 			// What each missing permission is for, so that the request for it can say so.
 			'details'    => 'error' === $c['state'] ? [] : array_map( [ Settings::class, 'describe_permission' ], $c['missing'] ),
 			// Per-tenant model: missing permissions are fixed by "Atualizar o aplicativo" (connect flow).
