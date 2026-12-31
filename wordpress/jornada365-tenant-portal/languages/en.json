@@ -4094,5 +4094,12 @@
  "Confira quem tem acesso, quais licenças estão em uso e o que os aplicativos de IA podem fazer na sua organização.": "See who has access, which licenses are in use and what AI apps can do in your organization.",
  "Ver exemplo": "View example",
  "Filtrar por área": "Filter by area",
- "Esquecer os dados de entrada neste navegador": "Forget sign-in details in this browser"
+ "Esquecer os dados de entrada neste navegador": "Forget sign-in details in this browser",
+ "Por tipo e situação. Cada conta aparece nos dois recortes.": "By type and status. Each account appears in both breakdowns.",
+ "Acesso Condicional por estado de aplicação.": "Conditional Access by enforcement state.",
+ "Até cinco produtos por número de atribuições.": "Up to five products by number of assignments.",
+ "Atribuições em relação às licenças habilitadas.": "Assignments as a share of enabled licenses.",
+ "Padrões de segurança": "Security defaults",
+ "Segurança sem e-mail": "Security without email",
+ "dos grupos elegíveis com proprietário": "of eligible groups with an owner"
 }

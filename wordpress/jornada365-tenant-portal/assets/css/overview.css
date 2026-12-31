@@ -161,25 +161,64 @@
     font: 655 1rem/1.35 var(--f-display);
     letter-spacing: -.02em;
   }
-  .overview-report .viz-head p { font-size: .785rem; }
-  .overview-report .bars { grid-template-columns: minmax(0, 1fr) auto; gap: 3px .75rem; }
+  .overview-report .viz-head p { font-size: .8rem; margin-top: .3rem; }
+  .overview-report .bars { grid-template-columns: minmax(0, 1fr) auto; gap: 0 .65rem; }
   .overview-report .bars > li, .overview-report .bars > li.bar-row { grid-column: span 2; }
-  .overview-report .bar-row { padding: .34rem 0; row-gap: .36rem; }
+  .overview-report .bar-row {
+    min-height: 3.16rem;
+    padding: .48rem 0;
+    row-gap: .48rem;
+    align-content: end;
+    align-items: end;
+    line-height: 1.42;
+  }
   .overview-report .bar-row.link:hover { box-shadow: .32rem 0 var(--accent-soft), -.32rem 0 var(--accent-soft); }
   .overview-report .bar-row .bv { grid-area: 1 / 2; }
-  .overview-report .bar-row .bt { grid-area: 2 / 1 / auto / -1; height: .4rem; border-radius: .16rem; }
+  .overview-report .bar-row .bt { grid-area: 2 / 1 / auto / -1; height: .5rem; border-radius: .22rem; }
   .overview-report .bar-row .bt i { border-radius: inherit; }
-  .overview-report .viz-card:first-child .bar-row { row-gap: .5rem; min-height: 3.2rem; }
-  .overview-report .viz-card:first-child .bt { height: .56rem; }
   .overview-report .viz-card:last-child .bars { --viz-1: var(--ov-teal); }
-  .overview-report .viz-body:has(> .donut) { align-content: start; padding-top: .35rem; }
+  .overview-report .viz-card:first-child .bars > li:nth-child(3) { border-top: 1px dashed var(--line-2); }
+  .overview-report .overview-policy, .overview-report .overview-capacity {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+  }
+  .overview-report .overview-policy .donut { min-height: 9.48rem; }
   .overview-report .d-row { padding-block: .45rem; }
+  .overview-report :is(.overview-capacity, .overview-policy) dl { display: grid; margin: 0; padding: 0; }
+  .overview-report .overview-detail {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 3.16rem;
+    gap: .2rem .75rem;
+    border-top: 1px solid var(--line);
+    color: var(--text-2);
+    font: 510 .8125rem/1.4 var(--f-ui);
+  }
+  .overview-report .overview-detail dd { margin: 0; color: var(--ov-ink); font-weight: 650; font-variant-numeric: tabular-nums; }
+  .overview-report .overview-detail dd.danger { color: var(--danger); }
   @container chart (min-width: 16rem) and (max-width: 26rem) {
     .overview-report .donut { grid-template-columns: min(37cqi, 8.25rem) minmax(0, 1fr); gap: .875rem; }
     .overview-report .d-row { grid-template-columns: .625rem minmax(0, 1fr); gap: .08rem .55rem; padding: .38rem; }
     .overview-report .d-row .dv { grid-column: 2; }
   }
-  .overview-report .overview-empty { padding-block: .75rem; color: var(--muted); }
+  .overview-report .overview-empty {
+    min-height: 6rem;
+    margin-block: .45rem;
+    padding: 1rem;
+    color: var(--text-2);
+    display: grid;
+    align-content: center;
+    justify-items: start;
+    gap: .7rem;
+    background: color-mix(in srgb, var(--ov-ink) 3%, var(--surface));
+    border-inline-start: .18rem solid var(--line-2);
+  }
+  .overview-report .overview-empty p { margin: 0; }
+  .overview-report .overview-empty .btn { max-width: 100%; white-space: normal; color: var(--ov-link); }
+  .overview-report .overview-empty .focus-go { margin: 0; width: 6px; height: 6px; border-color: currentColor; }
   @container overview (min-width: 54rem) {
     .overview-report > .viz-row { grid-template-columns: 1fr 1.18fr 1.1fr; }
     .overview-report .overview-lead { grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); }
@@ -193,6 +232,29 @@
     .overview-report .viz-card:first-child { padding-inline-end: var(--ov-pad); }
     .overview-report .viz-card:nth-child(2) { padding-inline-start: var(--ov-pad); border-top: 0; border-inline-start: 1px solid var(--line); }
     .overview-report .viz-card:last-child { grid-column: 1 / -1; }
+  }
+  /* One heading and up to five shared row tracks. A wrapping product name expands the
+     matching account row, so both bars keep their common baseline without truncation. */
+  @supports (grid-template-rows: subgrid) {
+    @container overview (min-width: 54rem) {
+      .overview-report > .viz-row { grid-template-rows: auto repeat(5, auto); }
+      .overview-report .viz-card { grid-row: span 6; grid-template-rows: subgrid; gap: 0; }
+      .overview-report .viz-head { padding-bottom: .68rem; }
+      .overview-report .viz-body { container: none; grid-row: 2 / -1; grid-template-rows: subgrid; }
+      .overview-report :is(.overview-capacity, .overview-policy), .overview-report .viz-body > .bars {
+        grid-row: 1 / -1;
+        grid-template-rows: subgrid;
+      }
+      .overview-report .overview-capacity dl { grid-row: 2 / 5; grid-template-rows: subgrid; }
+      .overview-report .overview-policy > :first-child { grid-row: 1 / 4; }
+      .overview-report .overview-policy dl { grid-row: 4; }
+      .overview-report .viz-body > .overview-empty { grid-row: 1 / 5; }
+    }
+    @container overview (min-width: 54rem) and (max-width: 82rem) {
+      .overview-report .donut { grid-template-columns: min(12cqi, 8.25rem) minmax(0, 1fr); gap: .875rem; }
+      .overview-report .d-row { grid-template-columns: .625rem minmax(0, 1fr); gap: .08rem .55rem; padding: .38rem; }
+      .overview-report .d-row .dv { grid-column: 2; }
+    }
   }
 
   /* Separate rows instead of a card within a card for every item. */

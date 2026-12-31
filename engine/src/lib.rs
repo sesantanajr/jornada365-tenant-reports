@@ -5,6 +5,7 @@
 //! the coverage by MITRE ATT&CK tactic. Nothing here talks to the network or keeps state.
 
 pub mod catalog;
+mod facets;
 pub mod json;
 pub mod rules;
 mod table;

@@ -7,7 +7,7 @@
     "noEmitOnError": true,
     "removeComments": false,
     "newLine": "lf",
-    "outFile": "../wordpress/jornada365-tenant-portal/assets/js/finder.js"
+    "outDir": "../wordpress/jornada365-tenant-portal/assets/js"
   },
-  "files": ["finder.ts"]
+  "files": ["finder.ts", "charts.ts"]
 }

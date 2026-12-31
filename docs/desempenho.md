@@ -2,6 +2,25 @@
 
 O Tenant Jornada365 é um portal de código aberto para relatórios de Microsoft 365 no WordPress. O inventário e os relatórios do Intune usam etapas curtas, compatíveis com hospedagem compartilhada. [Portal gratuito](https://tenant.jornada365.cloud/)
 
+## Filtros combinados na versão 3.0.4
+
+No inventário de dispositivos, escolha uma versão do sistema e observe as quantidades em **Release** e **Build do Windows**. Cada lista considera os filtros das outras colunas. Assim, ainda é possível trocar a própria seleção e ver quantos dispositivos cada alternativa inclui. O catálogo e as atribuições de aplicativos do Intune usam o mesmo recurso.
+
+O motor Rust/WebAssembly 1.3.0 conta as opções e identifica as linhas visíveis em uma passagem. A tabela guarda localmente um código de dois bytes por linha e filtro, além do dicionário de rótulos. Em 60 mil linhas e seis filtros, os códigos ocupam 720 mil bytes. O motor recebe apenas códigos e devolve contagens, ordem das opções e posições das linhas. O índice é descartado quando mudam a pesquisa, o segmento, o conjunto de linhas ou os dados da tabela. O arquivo WebAssembly cresceu 1.239 bytes, de 216.333 para 217.572 bytes.
+
+O cálculo aplica-se a conjuntos de 5 mil a 500 mil linhas, com 2 a 8 seletores de colunas distintas e até 8.192 opções somadas. O navegador inicia o carregamento ao apontar para um filtro ou navegar até ele pelo teclado. A seleção funciona em JavaScript enquanto o módulo carrega, se a versão em cache for antiga, em caso de erro ou fora desses limites. Não há consultas adicionais ao Graph.
+
+### Tempo para combinar filtros
+
+| Linhas e filtros | Primeira seleção em JS | Primeira com motor | Cinco seleções em JS | Cinco com motor | Ganho nas cinco |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 5.000 × 3 | 2,00 ms | 1,57 ms | 9,14 ms | 4,77 ms | 1,92× |
+| 5.000 × 6 | 3,79 ms | 2,13 ms | 15,88 ms | 7,71 ms | 2,06× |
+| 60.000 × 3 | 15,59 ms | 10,11 ms | 66,46 ms | 16,11 ms | 4,13× |
+| 60.000 × 6 | 31,16 ms | 17,56 ms | 131,19 ms | 28,14 ms | 4,66× |
+
+Para reproduzir, execute `node tests/js/measure-facets.js`. O ensaio usa dados fictícios, a tabela do plugin e o DOM simulado dos testes. A primeira seleção inclui a construção do índice. A mediana de 11 rodadas após cinco de aquecimento inclui o tratamento do evento e a atualização da tabela, com o módulo já carregado. O ensaio alterna a ordem das implementações e confere contagens, identidade e ordem das linhas. Ambiente de referência em Windows x64 com Node.js 26.1.0. Os números variam por equipamento e distribuição dos dados. Não incluem download, renderização gráfica do navegador ou coleta do relatório.
+
 ## Ordenação de datas na versão 3.0.3
 
 Ao ordenar uma tabela grande por **Último login**, **Criado em** ou **Última sincronização**, o portal pode usar o motor Rust/WebAssembly 1.2.0. A parte nova ocupa 4.835 bytes no módulo de 216.333 bytes. A página usa o mesmo arquivo para ordenar números e datas e calcular a postura de segurança.

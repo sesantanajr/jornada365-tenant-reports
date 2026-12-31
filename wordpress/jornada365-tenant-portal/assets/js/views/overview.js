@@ -16,12 +16,20 @@
   const licenseState = (l) => LICENSE_STATE[l.status] || (l.state === 'ended' ? ['Assinatura encerrada', 'danger'] : null);
 
   /** Who is in the directory, how Conditional Access stands and which products are assigned most: every part opens its rows. */
-  function overviewCharts(counts, licenses, sources, go) {
-    const empty = (text) => h('p', { class: 'overview-empty' }, text);
+  function overviewCharts(counts, licenses, sources, go, securityDefaults) {
+    const empty = (text, view, label) => {
+      const open = go(view);
+      return h('div', { class: 'overview-empty' }, h('p', null, text),
+        open ? h('button', { type: 'button', class: 'btn sm', onclick: open }, label, h('span', { class: 'focus-go', 'aria-hidden': 'true' })) : null);
+    };
+    const detail = (name, value, tone = '') => h('div', { class: 'overview-detail' },
+      h('dt', null, name), h('dd', { class: tone }, value));
     const users = overviewNumber(counts.users) ? counts.users : null;
     const members = users !== null && overviewNumber(counts.guests) && counts.guests <= users ? users - counts.guests : null;
+    const enabled = users !== null && overviewNumber(counts.disabled) && counts.disabled <= users ? users - counts.disabled : null;
     const accounts = barList([
-      ['Membros', members, go('identity', 'members')], ['Convidados', counts.guests, go('identity', 'guests')], ['Contas desabilitadas', counts.disabled, go('identity', 'disabled'), 'muted'],
+      ['Membros', members, go('identity', 'members')], ['Convidados', counts.guests, go('identity', 'guests')],
+      ['Contas habilitadas', enabled, go('identity', 'enabled'), 'ok'], ['Contas desabilitadas', counts.disabled, go('identity', 'disabled'), 'muted'],
     ], users || 0, { every: true });
 
     // A state Microsoft adds later, or one that was not read, is the rest of the total: never a part that is missing.
@@ -29,20 +37,45 @@
     if (overviewNumber(counts.caDisabled)) states.push(['Desativadas', counts.caDisabled, go('ca', 'disabled'), 'muted']);
     const rest = [counts.caTotal, ...states.map(([, n]) => n)].every(overviewNumber) ? states.reduce((left, [, n]) => left - n, counts.caTotal) : null;
     if (rest > 0) states.push(['Outros estados', rest, null, 'info']);
-    const policies = rest === null || rest < 0 ? empty('A distribuição por estado está indisponível nesta consulta.')
-      : !counts.caTotal ? empty('Nenhuma política foi retornada pelo Acesso Condicional.')
+    const policies = rest === null || rest < 0 ? empty('A distribuição por estado está indisponível nesta consulta.', 'ca', 'Acesso Condicional')
+      : !counts.caTotal ? empty('Nenhuma política foi retornada pelo Acesso Condicional.', 'ca', 'Acesso Condicional')
         : donut(states, { centerLabel: t('políticas'), every: true });
+
+    const policyChart = h('div', { class: 'overview-policy' }, policies,
+      typeof securityDefaults === 'boolean' ? h('dl', null, detail('Padrões de segurança', securityDefaults ? 'Sim' : 'Não')) : null);
 
     const seats = licenses.filter(seatKind);
     const ranked = seats.filter((l) => overviewNumber(l.consumed) && l.consumed > 0).sort((a, b) => b.consumed - a.consumed).slice(0, 5);
-    const products = ranked.length ? barList(ranked.map((l) => [raw(l.sku || l.part), l.consumed, go('licensing', { key: 'part', value: l.part, label: l.sku || l.part })]), 0)
-      : empty(sources.licenses?.status === 'unavailable' || seats.some((l) => !overviewNumber(l.consumed))
+    const licenseRow = (l, tone) => [raw(l.sku || l.part), l.consumed, go('licensing', { key: 'part', value: l.part, label: l.sku || l.part }), tone];
+    const unavailable = sources.licenses?.status === 'unavailable';
+    const single = seats.length === 1 && !unavailable && overviewNumber(seats[0].consumed) && overviewNumber(seats[0].enabled) ? seats[0] : null;
+    let products, caption = 'Até cinco produtos por número de atribuições.';
+    if (single) {
+      // Ranking a single product would always draw a full track. Use its own capacity instead.
+      caption = 'Atribuições em relação às licenças habilitadas.';
+      const spare = single.enabled - single.consumed;
+      const type = licenseType(single) || KIND[single.kind];
+      const near = single.enabled > 0 && single.consumed >= .95 * single.enabled;
+      const usage = barList([licenseRow(single, spare < 0 ? 'danger' : near ? 'warn' : 'ok')], single.enabled, { every: true });
+      // A share over 100% cannot fill a longer track. Keep the true ratio next to the count.
+      if (spare < 0 && single.enabled > 0) usage.querySelector('.bv').append(h('small', null, raw(' · ' + fmtPct(100 * single.consumed / single.enabled))));
+      products = h('div', { class: 'overview-capacity' }, usage, h('dl', null,
+        detail('Habilitadas', raw(num(single.enabled))),
+        detail(spare < 0 ? 'Excedidas' : 'Disponíveis', raw(num(Math.abs(spare))), spare < 0 ? 'danger' : ''),
+        type ? detail('Tipo', type[0]) : null));
+    } else if (ranked.length && !unavailable) {
+      const complete = (!sources.licenses || sources.licenses.status === 'ok') && seats.every(l => overviewNumber(l.consumed));
+      const total = complete ? seats.reduce((sum, l) => sum + l.consumed, 0) : 0;
+      products = barList(ranked.map(l => licenseRow(l)), total);
+    } else {
+      products = empty(unavailable || seats.some((l) => !overviewNumber(l.consumed))
         ? 'As atribuições de licenças estão indisponíveis nesta consulta.' : licenses.some((l) => !seatKind(l) && l.consumed > 0)
-          ? 'Só há licenças atribuídas de produtos que não contam como lugares: gratuitos, da organização, a classificar ou ignorados.' : 'Nenhuma atribuição de licença por usuário foi retornada.');
+          ? 'Só há licenças atribuídas de produtos que não contam como lugares: gratuitos, da organização, a classificar ou ignorados.' : 'Nenhuma atribuição de licença por usuário foi retornada.', 'licensing', 'Licenças');
+    }
     return vizRow(
-      vizCard('Contas no diretório', accounts, 'Parcela do total de contas. Uma conta desabilitada também é membro ou convidado.'),
-      vizCard('Estado das políticas', policies, 'Políticas de Acesso Condicional.'),
-      vizCard('Licenças mais atribuídas', products, 'Até cinco produtos. Os gratuitos com unidades ilimitadas ficam de fora.'));
+      vizCard('Contas no diretório', accounts, 'Por tipo e situação. Cada conta aparece nos dois recortes.'),
+      vizCard('Estado das políticas', policyChart, 'Acesso Condicional por estado de aplicação.'),
+      vizCard(single ? 'Licenças atribuídas' : 'Licenças mais atribuídas', products, caption));
   }
 
   views.overview = () => { const offscreen = Array.isArray(App.harvesting); return reportPanel('overview', {}, 'Visão geral do tenant', (p) => {
@@ -152,7 +185,7 @@
           h('span', { class: 'focus-go', 'aria-hidden': 'true' })))));
       box.append(shortcuts);
     }
-    box.append(overviewCharts(c, licenses, sources, go), h('div', { class: 'overview-lead' }, highlights, security));
+    box.append(overviewCharts(c, licenses, sources, go, p.securityDefaults), h('div', { class: 'overview-lead' }, highlights, security));
 
     const sourceNames = { organization: 'Organização', directory: 'Diretório Microsoft Entra', ca: 'Acesso Condicional', intune: 'Intune', licenses: 'Licenças' };
     const statuses = { ok: 'Consultado', partial: 'Parcial', unavailable: 'Indisponível' };

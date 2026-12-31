@@ -7,6 +7,7 @@
 //   --upgrade                   a tenant whose app lacks the permissions of this version (permissions.png)
 //   --check                     on the screen "selfcheck", runs the check of the reports before the picture and lists what it found
 //   --landing                   the public home too, as a visitor sees it (landing.png)
+//   --charts                    verify chart geometry and save detail shots (complete scenario)
 //   --access                    scroll to access profiles on the settings screen
 //   --smoke                     additionally exercise session recovery and catalog controls (use with --landing)
 //   --excel[=view,view]         the executive workbook too, built in the browser (tenant-review.xlsx): these screens, or every one
@@ -87,6 +88,9 @@ await context.addCookies([{ name: 'j365_lang', value: opt.lang ?? 'pt-BR', url }
 const page = await context.newPage();
 if (opt.media || opt.forced) await page.emulateMedia({ media: opt.media === 'print' ? 'print' : null, forcedColors: opt.forced ? 'active' : null });
 const problems = [];
+if (opt.charts) await page.addInitScript(() => {
+  window.J365Packs = [pack => { window.__demoPlot = pack; }];
+});
 if (opt.smoke) {
   // Simulate a stale nonce on the first read in the isolated demonstration only.
   let stale = true;
@@ -169,6 +173,7 @@ for (const view of views) {
   }
   if (opt.focus) await page.evaluate((selector) => document.querySelector(selector)?.focus({ focusVisible: true }), String(opt.focus));
   await page.screenshot({ path: path.join(out, `${view}.png`), fullPage: !!opt.full });
+  if (opt.charts) await (await import('./chart-check.mjs')).checkCharts(page, view, out, problems);
   if (opt.pdf) await page.pdf({ path: path.join(out, `${view}.pdf`), format: 'A4', landscape: true, printBackground: true, margin: { top: '10mm', right: '10mm', bottom: '10mm', left: '10mm' } });
   if (opt.open) {
     const there = await page.evaluate((what) => {

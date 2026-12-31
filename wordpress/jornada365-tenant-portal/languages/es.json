@@ -3925,5 +3925,12 @@
  "Confira quem tem acesso, quais licenças estão em uso e o que os aplicativos de IA podem fazer na sua organização.": "Consulta quién tiene acceso, qué licencias se utilizan y qué pueden hacer las aplicaciones de IA en tu organización.",
  "Ver exemplo": "Ver ejemplo",
  "Filtrar por área": "Filtrar por área",
- "Esquecer os dados de entrada neste navegador": "Olvidar los datos de inicio de sesión en este navegador"
+ "Esquecer os dados de entrada neste navegador": "Olvidar los datos de inicio de sesión en este navegador",
+ "Por tipo e situação. Cada conta aparece nos dois recortes.": "Por tipo y estado. Cada cuenta aparece en ambos desgloses.",
+ "Acesso Condicional por estado de aplicação.": "Acceso condicional por estado de aplicación.",
+ "Até cinco produtos por número de atribuições.": "Hasta cinco productos por número de asignaciones.",
+ "Atribuições em relação às licenças habilitadas.": "Asignaciones respecto a las licencias habilitadas.",
+ "Padrões de segurança": "Valores predeterminados de seguridad",
+ "Segurança sem e-mail": "Seguridad sin correo",
+ "dos grupos elegíveis com proprietário": "de los grupos aptos con propietario"
 }

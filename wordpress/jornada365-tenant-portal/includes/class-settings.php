@@ -19,7 +19,7 @@ final class Settings {
 	public const LOGO_SOURCE = '';
 
 	/** Settings revision for one-off migrations. */
-	public const REVISION = 16;
+	public const REVISION = 17;
 	private const GUID = '/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/';
 
 	/**

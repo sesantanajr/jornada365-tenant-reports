@@ -457,7 +457,7 @@
    */
   function scriptError(error) {
     if (!/^(Type|Reference|Range|Syntax)Error$/.test(error?.name || '') || connectionLost(error)) return false;
-    const [, file, line, column] = String(error.stack || '').match(/\b(core|auth|landing|portal|xlsx|overview|identity|devices|directory|licensing|scores|workloads|security|admin|selfcheck)\.js[^\s:)]*:(\d+):(\d+)/) || [];
+    const [, file, line, column] = String(error.stack || '').match(/\b(core|auth|finder|charts|landing|portal|xlsx|overview|identity|devices|directory|licensing|scores|workloads|security|admin|selfcheck)\.js[^\s:)]*:(\d+):(\d+)/) || [];
     const where = file ? `${file}.js:${line}:${column}` : '';
     if (where && CFG.telemetry && CFG.authenticated && reportedErrors.size < 10 && !reportedErrors.has(where)) {
       reportedErrors.add(where);

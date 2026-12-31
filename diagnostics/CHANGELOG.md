@@ -2,6 +2,10 @@
 
 O plugin de diagnóstico e o servidor MCP usam o número de versão do portal: os três são publicados juntos, no mesmo lançamento.
 
+## 3.0.4
+
+- Diagnóstico e servidor MCP publicados com o portal 3.0.4. As permissões existentes foram mantidas.
+
 ## 3.0.3
 
 - Publicação compatível com o portal 3.0.3. O diagnóstico e o servidor MCP continuam opcionais e somente leitura.

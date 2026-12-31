@@ -31,6 +31,12 @@ Depois disso, cada empresa conecta o próprio tenant pelo portal. Veja [Conectar
 
 Nos dois casos, configurações, tenants conectados e auditoria são mantidos.
 
+### Depois de atualizar para a 3.0.4
+
+1. Confira a versão em **Plugins**. O ZIP já contém o JavaScript gerado a partir de TypeScript e o motor WebAssembly. As dependências de compilação ficam fora da hospedagem.
+2. Confira **Dispositivos** com pelo menos duas versões do sistema. Use uma legenda clicável e confira as linhas da tabela. A plataforma e o suporte devem ter os anéis alinhados quando aparecem lado a lado.
+3. Em **Grupos**, selecione uma categoria e confira a quantidade na tabela. Valide a visão geral e a exportação para Excel. Ao manter cache externo de arquivos estáticos, inclua o novo arquivo de gráficos na política de atualização de recursos do painel.
+
 ### Depois de atualizar para a 3.0.3
 
 1. Confirme a versão em **Plugins**. Se a atualização automática estiver ativa, aguarde o ciclo do WordPress. O ZIP já inclui a busca e o motor de análise. Não instale Node.js, Rust ou um segundo plugin para usar esses recursos.

@@ -188,8 +188,8 @@ final class Installer {
 			if ( $rev < 14 ) {
 				self::adopt_new_default_roles();
 			}
-			if ( $rev < 16 ) {
-				// 3.0.3 splits public and workspace styles and updates the browser engine.
+			if ( $rev < 17 ) {
+				// 3.0.4 loads the typed chart renderer before the report workspace.
 				Page_Cache::schedule_purge();
 			}
 			update_option( 'j365tp_settings_rev', Settings::REVISION, false );

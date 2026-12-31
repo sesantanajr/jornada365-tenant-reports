@@ -4,7 +4,7 @@ Tags: microsoft 365, entra id, intune, microsoft graph, reports
 Requires at least: 6.4
 Tested up to: 7.2
 Requires PHP: 8.1
-Stable tag: 3.0.3
+Stable tag: 3.0.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
 
@@ -27,6 +27,20 @@ Soluções com a conta de quem clica (permissões delegadas, RBAC da Microsoft):
 O login usa o Microsoft Entra ID. Ao entrar, a organização fornece sua identidade à Microsoft e aprova as permissões do aplicativo do seu diretório. Ao gerar um relatório, o WordPress envia a consulta ao Microsoft Graph com a credencial delegada do usuário. Os dados consultados dependem do relatório escolhido. As ações de Intune e Exchange enviam à Microsoft a operação e os recursos selecionados quando o usuário a confirma. O catálogo de nomes de licenças pode consultar periodicamente a lista pública da Microsoft. Consulte a [política de privacidade da Microsoft](https://privacy.microsoft.com/pt-br/privacystatement) e os [termos dos produtos](https://www.microsoft.com/licensing/terms/).
 
 == Changelog ==
+= 3.0.4 =
+**Gráficos, filtros e relatórios**
+
+* Os anéis de Dispositivos compartilham a mesma linha, mesmo quando a quantidade de itens da legenda varia. Use a legenda ou o segmento correspondente para abrir um filtro disponível.
+* Em Grupos, as distribuições por tipo, origem e associação reúnem quantidade e percentual. Os filtros continuam disponíveis.
+* A Visão geral alinha as barras de contas e licenças. Para um produto com capacidade conhecida, compara atribuições com licenças habilitadas.
+* O portal usa componentes de gráficos em TypeScript e o motor Rust/WebAssembly 1.3.0 para filtros combinados em grandes inventários compatíveis. A alternativa em JavaScript continua disponível.
+* Esta versão mantém os escopos da 3.0.3 e a instalação em um único plugin. [Guia técnico](https://github.com/sesantanajr/jornada365-tenant-reports/blob/main/docs/avaliacao-3.0.4.md).
+
+**Charts and reports**
+
+* Device rings stay aligned across different legend sizes. Group breakdowns link directly to the underlying rows. The overview compares a single license product with its capacity when available.
+* Typed chart components and Rust/WebAssembly 1.3.0 for large, multi-filter tables. No new permissions or server requirements.
+
 = 3.0.3 =
 **Portal e relatórios**
 

@@ -111,20 +111,46 @@
   /* Groups */
   const groupCountFields = { members: 'Membros', users: 'Usuários', nestedGroups: 'Grupos aninhados', devices: 'Dispositivos', others: 'Outros (SP/contatos)', owners: 'Proprietários', composition: 'Composição' };
   const groupCountFilters = new Set(['nested', 'empty', 'users', 'devices', 'mixed', 'withobj', 'noowner']);
+  const groupCountText = (r, key) => {
+    if (key === 'owners' && r.ownersApplicable === false) return t('Não se aplica');
+    return key === 'composition' ? t(r[key]) : num(r[key]);
+  };
   function groupCountPanel(groupId) {
     return reportPanel('groups', { groupId }, 'Membros e proprietários', (p) => DataTable({
       rows: p.rows, name: 'grupo-contagens', sheet: 'Membros e proprietários', compact: true,
-      columns: [{ key: 'name', label: 'Grupo' }, ...Object.entries(groupCountFields).map(([key, label]) => ({ key, label, render: r => key === 'composition' ? t(r[key]) : num(r[key]) })), { key: 'id', label: 'Object ID', exportOnly: true }],
+      columns: [{ key: 'name', label: 'Grupo' }, ...Object.entries(groupCountFields).map(([key, label]) => ({ key, label, render: r => groupCountText(r, key) })), { key: 'id', label: 'Object ID', exportOnly: true }],
     }));
   }
   /* Codes of the groups, in words. */
   const GROUP_WORDS = { Public: 'Público', Private: 'Privado', HiddenMembership: 'Associação oculta', On: 'Ativa', Paused: 'Pausada' };
   const groupWord = (code) => GROUP_WORDS[code] || code;
+  // Only mutually exclusive categories belong in a strip. Its interactive legend doubles as
+  // the KPI list, so the workbook keeps both the individual figures and their distribution.
+  function groupDistribution(title, key, entries, total) {
+    const items = entries.filter(Boolean);
+    const strip = h('ul', { class: 'bars group-strip', 'aria-hidden': 'true' });
+    const legend = kpis(items.map((item) => ({ ...item, note: P.fmtPct(pctOf(item.value, total)) })));
+    const links = legend.querySelectorAll('.kpi');
+    const points = [];
+    items.forEach(({ label, value, onclick, tone }, index) => {
+      const shade = tone || String(index + 1);
+      const color = 'var(--viz-' + shade + ')';
+      links[index].style.setProperty('--group-color', color);
+      if (!(value > 0)) return;
+      const segment = h('li');
+      segment.style.setProperty('flex-grow', String(value));
+      segment.style.setProperty('background-color', color);
+      strip.append(segment);
+      points.push([label, value, onclick, shade]);
+    });
+    P.BAR_DATA.set(strip, { items: points, total, opts: { key } });
+    return vizCard(title, h('div', { class: 'group-distribution' }, strip, legend));
+  }
   function groupDetail(r, countsRequested) {
     const fields = [['Object ID', own(r.id)], ['Descrição', own(r.description)], ['Tipo', r.type], ['Origem', raw(t(r.source) + (r.onPremDomain ? ` (${r.onPremDomain})` : ''))], ['Associação', r.membership], ['Regra', own(r.rule)], ['Estado da regra', groupWord(r.ruleState)],
       ['Atribuível a função', yesNo(r.roleAssignable)], ['Team', yesNo(r.isTeam)], ['Visibilidade', groupWord(r.visibility)], ['E-mail', own(r.mail)], ['Criado', fmtDate(r.created)], ['Último sync AD', fmtDate(r.lastSync)], ['Expiração', fmtDate(r.expiration)]];
     const body = h('div');
-    if (countsRequested) fields.push(...Object.entries(groupCountFields).map(([key, label]) => [label, key === 'composition' ? r[key] : num(r[key])]));
+    if (countsRequested) fields.push(...Object.entries(groupCountFields).map(([key, label]) => [label, groupCountText(r, key)]));
     body.append(kv(fields));
     if (!countsRequested) {
       const details = h('div');
@@ -138,55 +164,66 @@
     const full = App.params.groupCounts === true;
     const switchMode = h('button', { class: 'btn sm glass', type: 'button', onclick: () => { App.params.groupCounts = !full; App.go('groups'); } }, full ? 'Voltar ao inventário' : 'Contar membros e proprietários de todos os grupos');
     return reportPanel('groups', full ? { counts: 'all' } : {}, 'Grupos', (p) => {
-    const s = p.summary, box = h('div');
+    const s = p.summary, box = h('div', { class: 'group-inventory' });
     const counts = p.countsRequested !== false;
     const cols = [
-      { key: 'name', label: 'Grupo', wrap: true }, { key: 'type', label: 'Tipo' }, { key: 'source', label: 'Origem', render: (r) => badge(r.source, r.source === 'Cloud-only' ? 'ok' : 'info') }, { key: 'membership', label: 'Associação' },
+      { key: 'name', label: 'Grupo', wrap: true }, { key: 'type', label: 'Tipo' }, { key: 'source', label: 'Origem', render: (r) => badge(r.source, r.source === 'Cloud-only' ? '' : 'info') }, { key: 'membership', label: 'Associação' },
       { key: 'members', label: 'Membros', render: (r) => num(r.members) }, { key: 'users', label: 'Usuários', render: (r) => num(r.users) }, { key: 'nestedGroups', label: 'Grupos aninhados', render: (r) => r.nestedGroups ? badge(num(r.nestedGroups), 'warn') : num(r.nestedGroups) }, { key: 'devices', label: 'Dispositivos', render: (r) => num(r.devices) }, { key: 'others', label: 'Outros (SP/contatos)', render: (r) => num(r.others) },
-      { key: 'composition', label: 'Composição', render: (r) => badge(r.composition, { 'Vazio': 'danger', 'Misto': 'warn', 'Desconhecido': '' }[r.composition] || 'info') }, { key: 'owners', label: 'Proprietários', render: (r) => r.owners === 0 && r.ownersApplicable !== false ? badge('0', 'danger') : num(r.owners) },
-      { key: 'mail', label: 'E-mail' }, { key: 'roleAssignable', label: 'Atribuível a função', render: (r) => r.roleAssignable ? badge('Sim', 'danger') : '—' }, { key: 'isTeam', label: 'Team', render: (r) => r.isTeam ? badge('Sim', 'info') : '—' }, { key: 'visibility', label: 'Visibilidade', value: (r) => groupWord(r.visibility) }, { key: 'created', label: 'Criado', render: (r) => fmtDay(r.created), export: (r) => r.created }, { key: 'rule', label: 'Regra dinâmica', wrap: true },
+      { key: 'composition', label: 'Composição', render: (r) => badge(r.composition, { 'Vazio': 'danger', 'Misto': 'warn', 'Desconhecido': '' }[r.composition] ?? 'info') }, { key: 'owners', label: 'Proprietários', render: (r) => r.owners === 0 && r.ownersApplicable !== false ? badge('0', 'danger') : groupCountText(r, 'owners') },
+      { key: 'mail', label: 'E-mail' }, { key: 'roleAssignable', label: 'Atribuível a função', render: (r) => r.roleAssignable ? badge('Sim', 'info') : yesNo(r.roleAssignable) }, { key: 'isTeam', label: 'Team', render: (r) => r.isTeam ? badge('Sim', 'info') : yesNo(r.isTeam) }, { key: 'visibility', label: 'Visibilidade', value: (r) => groupWord(r.visibility) }, { key: 'created', label: 'Criado', render: (r) => fmtDay(r.created), export: (r) => r.created }, { key: 'rule', label: 'Regra dinâmica', wrap: true },
       { key: 'description', label: 'Descrição', exportOnly: true }, { key: 'ruleState', label: 'Estado da regra', exportOnly: true, export: (r) => groupWord(r.ruleState) },
       { key: 'onPremDomain', label: 'Domínio do AD', exportOnly: true }, { key: 'lastSync', label: 'Último sync do AD', exportOnly: true, export: (r) => r.lastSync },
       { key: 'expiration', label: 'Expiração', exportOnly: true, export: (r) => r.expiration }, { key: 'id', label: 'Object ID', exportOnly: true },
     ];
     const table = DataTable({ rows: p.rows, columns: cols.filter(col => counts || !(col.key in groupCountFields)), name: 'grupos', onRowClick: (r) => groupDetail(r, counts), filters: [
-      { id: 'synced', label: 'AD sincronizados', fn: (r) => r.source !== 'Cloud-only' }, { id: 'cloud', label: 'Cloud-only', fn: (r) => r.source === 'Cloud-only' }, { id: 'nested', label: 'Com grupos aninhados', fn: (r) => r.isNested }, { id: 'empty', label: 'Vazios', fn: (r) => r.isEmpty },
+      { id: 'synced', label: 'AD sincronizados', fn: (r) => r.source === 'AD sincronizado' }, { id: 'cloud', label: 'Cloud-only', fn: (r) => r.source === 'Cloud-only' }, { id: 'nested', label: 'Com grupos aninhados', fn: (r) => r.isNested }, { id: 'empty', label: 'Vazios', fn: (r) => r.isEmpty },
       { id: 'users', label: 'Somente usuários', fn: (r) => r.composition === 'Somente usuários' }, { id: 'devices', label: 'Somente dispositivos', fn: (r) => r.composition === 'Somente dispositivos' }, { id: 'mixed', label: 'Mistos', fn: (r) => r.composition === 'Misto' }, { id: 'withobj', label: 'Com objetos', fn: (r) => r.members > 0 },
       { id: 'dynamic', label: 'Dinâmicos', fn: (r) => r.membership === 'Dinâmico' }, { id: 'assigned', label: 'Atribuídos', fn: (r) => r.membership === 'Atribuído' }, { id: 'm365', label: 'Microsoft 365', fn: (r) => r.type === 'Microsoft 365' }, { id: 'sec', label: 'Segurança', fn: (r) => r.type.startsWith('Segurança') }, { id: 'dist', label: 'Distribuição', fn: (r) => r.type === 'Distribuição' }, { id: 'noowner', label: 'Sem proprietário', fn: (r) => r.owners === 0 && r.ownersApplicable !== false }, { id: 'role', label: 'Atribuíveis a função', fn: (r) => r.roleAssignable }, { id: 'teams', label: 'Teams', fn: (r) => r.isTeam },
     ].filter(filter => counts || !groupCountFilters.has(filter.id)) });
-    if (counts && p.coverage && (p.coverage.composition < p.rows.length || p.coverage.owners < p.coverage.eligibleOwners)) {
+    if (counts && p.coverage && (p.coverage.composition < p.rows.length || p.coverage.nestedGroups < p.rows.length || p.coverage.owners < p.coverage.eligibleOwners)) {
       box.append(h('p', { class: 'alert warn' }, t('Composição conhecida em {a} de {b} grupos. Proprietários consultados em {c} de {d} grupos elegíveis. Totais incompletos aparecem como travessão.', {
         a: num(p.coverage.composition), b: num(p.rows.length), c: num(p.coverage.owners), d: num(p.coverage.eligibleOwners),
       })));
     }
-    const brief = ['synced', 'm365', 'sec', 'dist', 'teams', 'dynamic', 'role']; // with the total, what the executive file says of the groups
+    const brief = ['synced', 'm365', 'sec', 'dist', 'teams', 'dynamic', 'role'];
     const count = (label, value, id, some) => ({ label, value, some, brief: brief.includes(id), onclick: () => table.setFilter(id) });
-    box.append(kpiGroups(
-      ['Origem', 'globe', [{ label: 'Grupos', value: s.total, brief: true }, count('AD sincronizados', s.synced, 'synced'), count('Cloud-only', s.cloudOnly, 'cloud')]],
-      ['Tipo', 'users', [
-        count('Microsoft 365', s.m365, 'm365'), count('Segurança', s.security + s.mailSecurity, 'sec'), count('Distribuição', s.distribution, 'dist'),
-        // The types only add up to the total when the groups that are none of them are counted too.
-        s.other ? { label: 'Outros tipos', value: s.other, onclick: () => table.setMatch('type', 'Outro', () => t('Outro')) } : null,
-        count('Teams', s.teams, 'teams'),
-      ]],
-      ['Associação', 'key', [count('Dinâmicos', s.dynamic, 'dynamic'), count('Atribuídos', s.assigned, 'assigned'), count('Atribuíveis a função', s.roleAssignable, 'role')]],
-      counts ? ['Membros e proprietários', 'user', [
-        count('Só usuários', s.usersOnly, 'users'), count('Só dispositivos', s.devicesOnly, 'devices'), count('Mistos', s.mixed, 'mixed'),
-        count('Com aninhamento', s.nested, 'nested', 'warn'), count('Vazios', s.empty, 'empty', 'danger'), count('Sem proprietário', s.noOwner, 'noowner', 'warn'),
-      ]] : null));
-    if (p.rows.length) {
-      box.append(vizRow(
-        vizCard('Por tipo', donut(countBy(p.rows, (r) => r.type, { limit: 5, label: (k) => t(k) }).map(([l, v, k]) => [l, v, k && k !== '\u0000' ? () => table.setMatch('type', k, () => t(k)) : null]), { centerLabel: t('grupos'), key: 'type' })),
-        vizCard('Origem', donut([['AD sincronizado', s.synced, () => table.setFilter('synced')], ['Cloud-only', s.cloudOnly, () => table.setFilter('cloud')]], { centerLabel: t('grupos'), key: 'source' })),
-        counts ? vizCard('Composição', donut(countBy(p.rows, (r) => r.composition, { limit: 6, label: (k) => t(k) }).map(([l, v, k]) => [l, v, k && k !== '\u0000' ? () => table.setMatch('composition', k, () => t(k)) : null, k === 'Vazio' ? 'danger' : k === 'Misto' ? 'warn' : null]), { centerLabel: t('grupos'), key: 'composition' })) : null));
-    }
+    const total = { label: 'Grupos', value: s.total, brief: true };
+    if (!p.rows.length) { box.append(kpis([total]), table); return box; }
+    const security = count('Segurança', s.security + s.mailSecurity, 'sec');
+    const ownerless = p.coverage?.eligibleOwners === 0
+      ? { label: 'Sem proprietário', value: 'Não se aplica' }
+      : count('Sem proprietário', s.noOwner, 'noowner', 'warn');
+    // Teams and role assignment overlap the group types. Keep the combined security filter
+    // when there are two different types and let each type open its own exact selection.
+    box.append(kpis([
+      total, s.mailSecurity ? security : null, count('Teams', s.teams, 'teams'), count('Atribuíveis a função', s.roleAssignable, 'role'),
+      counts && count('Com aninhamento', s.nested, 'nested', 'warn'),
+      counts && count('Vazios', s.empty, 'empty', 'danger'),
+      counts && ownerless,
+    ]));
+    const exact = (label, value, key, code) => ({ label, value, onclick: () => table.setMatch(key, code, () => t(label)) });
+    const composition = counts && countBy(p.rows, (r) => r.composition, { limit: 6, label: (k) => k }).map(([label, value, code]) => ({
+      ...exact(label, value, 'composition', code),
+      tone: { Vazio: 'danger', Misto: 'warn', Desconhecido: 'muted' }[code],
+    }));
+    box.append(vizRow(
+      groupDistribution('Por tipo', 'type', [
+        count('Microsoft 365', s.m365, 'm365'),
+        s.mailSecurity ? exact('Segurança sem e-mail', s.security, 'type', 'Segurança') : security,
+        count('Distribuição', s.distribution, 'dist'),
+        s.mailSecurity && exact('Segurança habilitado para email', s.mailSecurity, 'type', 'Segurança habilitado para email'),
+        s.other && exact('Outros tipos', s.other, 'type', 'Outro'),
+      ], s.total),
+      groupDistribution('Origem', 'source', [count('AD sincronizados', s.synced, 'synced'), count('Cloud-only', s.cloudOnly, 'cloud')], s.total),
+      groupDistribution('Associação', 'membership', [count('Dinâmicos', s.dynamic, 'dynamic'), count('Atribuídos', s.assigned, 'assigned')], s.total),
+      counts && groupDistribution('Composição', 'composition', composition, s.total)));
     box.append(table);
     return box;
   }, { controls: switchMode, subtitle: full ? 'Compare o número de membros por grupo e encontre grupos vazios ou sem proprietário.' : 'Consulte tipo, origem e associação. Abra um grupo para contar seus membros e proprietários.', ring: (p) => {
     const app = p.rows.filter((r) => r.ownersApplicable !== false);
     if (p.countsRequested === false || !app.length || app.some(r => r.owners == null)) return null;
-    const pc = pctOf(app.filter((r) => r.owners > 0).length, app.length);
-    return { pct: pc, label: 'dos grupos com proprietário', caption: p.summary.empty == null ? '' : t('Vazios: {n}', { n: num(p.summary.empty) }), tone: toneFor(pc, 90, 75) };
+    const owned = app.filter((r) => r.owners > 0).length, pc = pctOf(owned, app.length);
+    return { pct: pc, label: 'dos grupos elegíveis com proprietário', caption: t('{a} de {b}', { a: num(owned), b: num(app.length) }), tone: toneFor(pc, 90, 75) };
   } });
   };
 

@@ -35,6 +35,14 @@ O portal, o diagnóstico e o MCP usam a versão do lançamento. O motor Rust tem
 | Entender onde ficam os dados | [Como funciona](Como-funciona) |
 | Descobrir por que um relatório falhou | [Diagnóstico](Diagnostico) |
 
+## Novidades da versão 3.0.4
+
+[Dispositivos](https://raw.githubusercontent.com/sesantanajr/jornada365-tenant-reports/main/docs/assets/devices-charts-pt-br.webp) agora alinha os anéis de plataforma e suporte. Uma legenda com mais linhas preserva o centro do gráfico. Quando a categoria permite filtrar os registros, use a legenda com o teclado ou selecione a faixa com o ponteiro.
+
+Em [Grupos](https://raw.githubusercontent.com/sesantanajr/jornada365-tenant-reports/main/docs/assets/report-groups-pt-br.webp), compare tipo, origem e associação. Cada coluna descreve o mesmo conjunto por um critério diferente. Na visão geral, a barra de um produto único com capacidade conhecida mostra a relação entre atribuições e licenças habilitadas.
+
+A edição inclui componentes de gráficos em TypeScript e filtros combinados no motor Rust 1.3.0. [Arquitetura e medições](https://github.com/sesantanajr/jornada365-tenant-reports/blob/main/docs/avaliacao-3.0.4.md)
+
 ## Novidades da versão 3.0.3
 
 - [A página de entrada](https://raw.githubusercontent.com/sesantanajr/jornada365-tenant-reports/main/docs/assets/public-entry-pt-br.webp) ganhou nova identidade, busca por siglas e uma opção para esquecer o e-mail salvo neste navegador.

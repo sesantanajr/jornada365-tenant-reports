@@ -16,7 +16,7 @@ const INSIDE = ['DataTable', 'views', 'App', 'Actions', 'buildWorkbook', 'follow
 /** The screens, in the order the page runs them (Shortcode::VIEWS). */
 const VIEWS = read('includes/class-shortcode.php').match(/const VIEWS = \[([^\]]+)\]/)[1].split(',').map((s) => 'views/' + s.trim().replace(/'/g, ''));
 /** A signed-in page: the Excel engine comes on demand, the tests bring it at once. */
-const PAGE = ['core', 'xlsx', ...VIEWS, 'portal'];
+const PAGE = ['core', 'xlsx', 'charts', ...VIEWS, 'portal'];
 
 const account = () => ({
   tenant: { id: '11111111-1111-4111-8111-111111111111', name: 'Contoso', domain: 'contoso.example', settings: { extra_users_count: 3, actions_scope: 'roles', extra_users: [
@@ -49,8 +49,9 @@ function boot({ lang = 'pt-BR', fetch, config = {}, scripts = PAGE, title = 'Por
     langs: [{ code: 'pt-BR', short: 'PT', label: 'Português' }, { code: 'es', short: 'ES', label: 'Español' }, { code: 'en', short: 'EN', label: 'English' }],
     ...config,
   };
-  for (const name of ['J365', 'J365Landing', 'J365Auth', 'J365Xlsx', 'J365Relang', 'J365Packs', '__inside']) delete globalThis[name];
-  for (const name of scripts) {
+  for (const name of ['J365', 'J365Landing', 'J365Auth', 'J365Xlsx', 'J365Charts', 'J365Relang', 'J365Packs', '__inside']) delete globalThis[name];
+  // Tests of boot sequences with an explicit subset still need the chart dependency of portal.js.
+  for (const name of scripts.includes('portal') && !scripts.includes('charts') ? ['charts', ...scripts] : scripts) {
     let code = read('assets/js/' + name + '.js');
     if (name === 'portal') {
       if (!globalThis.J365Landing) globalThis.J365Landing = { render(...args) { globalThis.landing = args; }, openConnect() {}, openSetup() {} };

@@ -1,5 +1,5 @@
-/* Tenant Jornada365 — the signed-in portal (vanilla JS, no build step): session, navigation, reports, tables and the workbook.
-   Requires core.js and landing.js. The screens come from views/*.js, which run before this file and are installed at its end. */
+/* Tenant Jornada365 — the signed-in portal (JavaScript with TypeScript chart components): session, navigation, reports, tables and the workbook.
+   Requires core.js, charts.js and landing.js. The screens come from views/*.js, which run before this file and are installed at its end. */
 (function () {
   'use strict';
   const J = window.J365;
@@ -1298,8 +1298,8 @@
       for (const [key, value] of selectedFacets) if (key !== except && facetValue(row, key) !== value) return false;
       return true;
     }
-    function current(pool = baseMatches()) {
-      let out = selectedFacets.size ? pool.filter((row) => matchesFacets(row)) : pool;
+    function current(pool = baseMatches(), matched = null) {
+      let out = matched ?? (selectedFacets.size ? pool.filter((row) => matchesFacets(row)) : pool);
       if (state.sort) {
         const col = columns.find((c) => c.key === state.sort);
         const val = (r) => {
@@ -1320,15 +1320,85 @@
       }
       return out;
     }
-    let lastFacetState = '';
+    // The dictionary stays in this table. WebAssembly only sees integer
+    // codes, including a real code for '' (different from no selection).
+    const facetKeys = new Set(facetInputs.map(f => f.key));
+    const multiFacet = facetInputs.length >= 2 && facetInputs.length <= 8 && facetKeys.size === facetInputs.length;
+    let facetIndex = null;
+    function indexFacets(pool) {
+      const cols = facetInputs.length;
+      const codes = new Uint16Array(pool.length * cols);
+      const labels = [], dictionaries = [];
+      for (let col = 0; col < cols; col++) {
+        const key = facetInputs[col].key, dictionary = new Map();
+        dictionaries.push(dictionary);
+        for (let row = 0; row < pool.length; row++) {
+          const value = facetValue(pool[row], key);
+          let id = dictionary.get(value);
+          if (!id) {
+            if (labels.length === 8192) return false;
+            id = labels.push({ col, value });
+            dictionary.set(value, id);
+          }
+          codes[row * cols + col] = id;
+        }
+      }
+      return { codes, labels, dictionaries };
+    }
+    function countFacets(pool) {
+      const x = Engine.module;
+      if (!multiFacet || !canOrder(pool.length) || !x?.j365_facets || (!selectedFacets.size && !facetIndex)) return null;
+      for (const key of selectedFacets.keys()) if (!facetKeys.has(key)) return null;
+      try {
+        if (new Uint8Array(new Uint16Array([1]).buffer)[0] !== 1) return null;
+        facetIndex ??= indexFacets(pool);
+        if (!facetIndex) return null;
+        const { codes, labels, dictionaries } = facetIndex;
+        const cols = facetInputs.length, values = labels.length;
+        // See engine/src/facets.rs. Selections, counts, encounter order and
+        // matching positions are u32. The read-only codes are u16.
+        const words = cols + 2 * values + pool.length;
+        const bytes = words * 4 + codes.byteLength;
+        const at = x.j365_alloc(bytes);
+        try {
+          const selected = new Uint32Array(x.memory.buffer, at, cols);
+          facetInputs.forEach(({ key }, i) => {
+            selected[i] = selectedFacets.has(key) ? dictionaries[i].get(selectedFacets.get(key)) ?? 0xffffffff : 0;
+          });
+          new Uint16Array(x.memory.buffer, at + words * 4, codes.length).set(codes);
+          const n = x.j365_facets(at, bytes, pool.length, cols, values);
+          if (!Number.isInteger(n) || n < 0 || n > pool.length) return null;
+          const output = new Uint32Array(x.memory.buffer, at, words);
+          const counts = facetInputs.map(() => new Map());
+          for (let i = 0; i < values; i++) {
+            const id = output[cols + values + i];
+            if (!id) break;
+            const { col, value } = labels[id - 1];
+            counts[col].set(value, output[cols + id - 1]);
+          }
+          const matched = new Array(n);
+          for (let i = 0; i < n; i++) {
+            const position = output[cols + 2 * values + i];
+            if (position >= pool.length) return null;
+            matched[i] = pool[position];
+          }
+          return { counts, matched };
+        } finally { x.j365_free(at, bytes); }
+      } catch { return null; }
+    }
+    let lastFacetState = '', facetScope = '';
     function drawFacets(pool) {
       if (!facetInputs.length) return;
-      const signature = JSON.stringify([state.q, state.seg, state.filter, state.match?.key, state.match?.value, [...selectedFacets]]);
+      const scope = JSON.stringify([state.q, state.seg, state.filter, state.match?.key, state.match?.value, pool.length]);
+      const signature = scope + JSON.stringify([...selectedFacets]);
       if (signature === lastFacetState) return;
+      if (!lastFacetState || scope !== facetScope) facetIndex = null;
+      facetScope = scope;
       lastFacetState = signature;
-      for (const { key, input } of facetInputs) {
-        const counts = new Map();
-        for (const row of pool) {
+      const result = countFacets(pool);
+      for (const [col, { key, input }] of facetInputs.entries()) {
+        const counts = result?.counts[col] ?? new Map();
+        if (!result) for (const row of pool) {
           if (!matchesFacets(row, key)) continue;
           const value = facetValue(row, key);
           counts.set(value, (counts.get(value) || 0) + 1);
@@ -1340,6 +1410,7 @@
           h('option', { value: '=' + v }, raw((v || t('Não informado')) + ' (' + num(counts.get(v)) + ')'))));
         input.value = active === undefined ? '' : '=' + active;
       }
+      return result?.matched;
     }
     function drawSegs() {
       if (!segBar) return;
@@ -1380,7 +1451,15 @@
         segments.onChange?.('all');
       }
     }
-    const open = () => { draw(); wrap.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+    const open = () => {
+      draw();
+      // A filter opened from a chart must stay visible below the sticky, sometimes two-line toolbar.
+      const header = wrap.closest('.app-main')?.querySelector('.app-header');
+      if (header && !wrap.closest('.dlg')) {
+        wrap.style.scrollMarginTop = 'calc(' + header.offsetHeight + 'px + var(--hdr-top, 12px) + .75rem)';
+      }
+      wrap.scrollIntoView({ behavior: J.RM ? 'instant' : 'smooth', block: 'start' });
+    };
     const drawn = (data) => { if (onDraw) { try { onDraw(data); } catch (e) { /* the caller's widget is gone */ } } };
     let paintSelection = () => {};
     /** A tick changes only the counters around the rows: the table stays where the reader left it. */
@@ -1391,12 +1470,16 @@
       select.onChange?.();
     }
     let lastData = null, prepared = false;
-    // Load only on interest in sorting a large table. The first click may
-    // precede the download, in which case the JS comparison above still runs.
+    // Load only on interest in sorting or refining a large table. The first
+    // interaction may precede the download, in which case JS still works.
     function prepareOrder() {
       if (prepared) return;
       prepared = true;
       Engine.load().catch(() => {});
+    }
+    if (multiFacet && canOrder(rows.length)) {
+      facetBar.addEventListener('pointerenter', prepareOrder, { once: true });
+      facetBar.addEventListener('focusin', prepareOrder, { once: true });
     }
     /** samePage: another page of the rows already filtered and sorted (a page turn does not search again). */
     function draw(updateOptions = true, samePage = false) {
@@ -1405,8 +1488,7 @@
         drawChips();
       }
       const pool = samePage && lastData ? null : baseMatches();
-      if (pool) drawFacets(pool);
-      const data = pool ? current(pool) : lastData;
+      const data = pool ? current(pool, drawFacets(pool)) : lastData;
       lastData = data;
       count.textContent = t('{a} de {b}', { a: num(data.length), b: num(rows.length) });
       onPaper.textContent = describe();
@@ -1640,28 +1722,6 @@
   const explain = (title, ...paragraphs) => h('details', { class: 'counting' }, h('summary', null, icon('info'), h('span', null, title)), ...paragraphs.filter(Boolean).map((text) => (text instanceof Node ? text : h('p', null, text))));
   const counting = (...paragraphs) => explain('Como estes números são contados', ...paragraphs);
 
-  /* Compact horizontal bars for distributions: [[label, count, onclick?, tone?], …]. Labels are translated.
-     A row that counted none is left out; `every` keeps it (a short list whose zeros say something), and the one
-     nobody could read as well, as a dash. */
-  function barList(entries, total, opts = {}) {
-    const read = ([, v]) => v !== null && v !== undefined && Number.isFinite(+v);
-    const rows = entries.filter((row) => (read(row) && +row[1] > 0) || opts.every).slice(0, opts.limit || 40);
-    if (!rows.length) return h('p', { class: 'muted small' }, 'Nenhum registro.');
-    const max = Math.max(0, ...rows.filter(read).map(([, v]) => +v));
-    const denominator = Number.isFinite(+total) && +total >= max ? +total : 0;
-    const ul = h('ul', { class: 'bars' });
-    BAR_DATA.set(ul, { items: rows.filter(read), total: denominator, opts });
-    for (const row of rows) {
-      const [label, value, , tone] = row, v = read(row) ? +value : null, onclick = v === null ? null : row[2];
-      const width = v ? (100 * v) / (opts.relativeToLargest ? max : denominator || max) : 0;
-      const li = h(onclick ? 'button' : 'li', { class: 'bar-row' + (onclick ? ' link' : ''), type: onclick ? 'button' : null, onclick: onclick || null },
-        h('span', { class: 'bl' }, label), h('span', { class: 'bt', 'aria-hidden': 'true' }, width ? h('i', { style: `width:${width}%` + (tone ? `;background:${tint(tone)}` : '') }) : null),
-        h('span', { class: 'bv' }, h('b', null, raw(opts.fmt && v !== null ? opts.fmt(v) : num(v))), denominator && v !== null ? h('small', null, raw(' · ' + fmtPct(100 * v / denominator))) : null));
-      ul.append(onclick ? h('li', null, li) : li);
-    }
-    return ul;
-  }
-
   /**
    * A new version of the portal reads more than the app of the tenant was granted. On arrival, once
    * for each set of missing permissions, the portal says what is new and why, and asks before
@@ -1723,12 +1783,6 @@
   }
 
   /* ------------------------------------------------------- executive visuals */
-  /* The colour of each part of a chart, by name (--viz-<name> in portal.css, one set of steps for each theme). A tone
-     says a state. Parts without one take the series in order, and past the last of them the grey of "Outros": the same
-     colour never means two things. The steps were measured, not guessed: neighbours stay apart in both themes, also for
-     who does not tell red from green. */
-  const tints = (items) => { let k = 0; return items.map(([, , , tone]) => tone || (++k <= XL.palette.length ? String(k) : 'muted')); };
-  const tint = (name) => `var(--viz-${name})`;
   const pctOf = (a, b) => (a !== null && a !== undefined && a !== '' && Number.isFinite(+a) && Number.isFinite(+b) && +b > 0 ? 100 * a / b : null);
   const fmtPct = (p) => {
     if (p === null || p === undefined || !Number.isFinite(+p)) return '—';
@@ -1738,87 +1792,11 @@
   };
   /** Tone of a share: higher is better (≥ ok → ok, ≥ warn → warn, else danger), or lower is better with invert. */
   const toneFor = (p, ok = 90, warn = 75, invert = false) => (p === null || p === undefined || !isFinite(p) ? 'info' : invert ? (p <= ok ? 'ok' : p <= warn ? 'warn' : 'danger') : (p >= ok ? 'ok' : p >= warn ? 'warn' : 'danger'));
-  /** A drawing is built node by node: no number or colour of a chart goes through markup. */
-  const svgNode = (tag, attrs, ...children) => {
-    const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
-    for (const [k, v] of Object.entries(attrs || {})) if (v !== null && v !== undefined && v !== false) el.setAttribute(k, v);
-    el.append(...children.flat().filter(Boolean));
-    return el;
-  };
-  /** Keep the exact localized value and scale its type within the gauge. */
-  function ring(spec) {
-    const pct = Number(spec.pct);
-    const C = 2 * Math.PI * 52, target = (C * (1 - Math.min(100, Math.max(0, pct)) / 100)).toFixed(2);
-    const pctText = spec.pctText || fmtPct(pct);
-    const el = h('div', { class: 'ring ' + (spec.tone || 'info'), role: 'img', 'aria-label': pctText + ' — ' + t(spec.label || '') });
-    el.style.setProperty('--label-length', Math.max(1, Array.from(pctText).length));
-    // Drawn in from empty, and already whole for who asked for less motion.
-    const value = svgNode('circle', { class: 'ring-val', cx: 60, cy: 60, r: 52, 'stroke-dasharray': C.toFixed(2), 'stroke-dashoffset': J.RM ? target : C.toFixed(2), transform: 'rotate(-90 60 60)' });
-    el.append(svgNode('svg', { viewBox: '0 0 120 120', 'aria-hidden': 'true' }, svgNode('circle', { class: 'ring-track', cx: 60, cy: 60, r: 52 }), value),
-      h('div', { class: 'ring-txt' }, h('b', null, raw(pctText))));
-    if (pct === 0) el.classList.add('ring-empty');
-    if (!J.RM) requestAnimationFrame(() => requestAnimationFrame(() => { value.style.strokeDashoffset = target; }));
-    return el;
-  }
-  /** Donut + legend for a distribution [[label, value, onclick?, tone?]] — read by the Excel export like bar lists. */
-  function donut(entries, { total = null, center = null, centerLabel = '', fmt = null, key = '', every = false } = {}) {
-    // The colours are named before the empty parts leave: a part keeps its own whichever the others are.
-    const names = tints(entries);
-    const items = entries.map(([label, v, onclick], i) => [label, v, onclick, names[i]]).filter(([, v]) => v !== null && Number.isFinite(+v) && (+v > 0 || every));
-    const sum = items.reduce((a, [, v]) => a + (+v || 0), 0);
-    const knownTotal = total !== null && Number.isFinite(+total) && +total >= 0;
-    // Overlapping counts cannot partition a circle. A partial partition includes its unclassified remainder.
-    if (knownTotal && sum > +total) return barList(entries, total, { fmt, key });
-    const base = knownTotal ? +total : sum;
-    if (base > sum) items.push([t('Sem classificação'), base - sum, null, 'muted']);
-    const wrap = h('div', { class: 'donut' });
-    BAR_DATA.set(wrap, { items, total: base, opts: { kind: 'donut', fmt, key } });
-    if (!base) { wrap.append(h('p', { class: 'muted small' }, 'Nenhum registro.')); return wrap; }
-    let off = 0;
-    const segs = items.map(([, value, , name]) => {
-      const len = 100 * value / base;
-      const segment = { off, len, color: tint(name) };
-      off += len;
-      return segment;
-    });
-    const centerText = center == null ? (fmt ? fmt(base) : num(base)) : String(center);
-    const chart = h('div', { class: 'd-chart' });
-    chart.style.setProperty('--label-length', Math.max(1, Array.from(centerText).length));
-    // A thin gap separates the parts; a part smaller than the gap is still drawn.
-    const gap = segs.filter((sg) => sg.len).length > 1 ? 0.7 : 0;
-    const dash = (sg) => { const drawn = Math.max(0.35, sg.len - gap); return `${drawn.toFixed(2)} ${(100 - drawn).toFixed(2)}`; };
-    const parts = segs.map((sg, i) => {
-      if (!sg.len) return null; // a line of the legend, with nothing of it in the ring
-      const part = svgNode('circle', { class: 'd-seg', cx: 21, cy: 21, r: 15.915, pathLength: 100, 'stroke-dasharray': J.RM ? dash(sg) : '0 100', 'stroke-dashoffset': (25 - sg.off).toFixed(2) });
-      part.style.setProperty('--i', i);
-      part.style.setProperty('stroke', sg.color);
-      return part;
-    });
-    // Pointer and keyboard are told apart: a part stays lit while either of them is on its line.
-    const lit = segs.map(() => ({ hover: false, focus: false }));
-    const light = (i, how, on) => {
-      if (!parts[i]) return;
-      lit[i][how] = on;
-      parts[i].classList.toggle('on', lit[i].hover || lit[i].focus);
-      chart.classList.toggle('focus', lit.some((line) => line.hover || line.focus));
-    };
-    chart.append(svgNode('svg', { viewBox: '0 0 42 42', 'aria-hidden': 'true' }, svgNode('circle', { class: 'd-track', cx: 21, cy: 21, r: 15.915 }), parts.filter(Boolean)),
-      h('div', { class: 'd-center' }, h('b', null, raw(centerText)), centerLabel ? h('span', null, centerLabel) : null));
-    const legend = h('ul', { class: 'd-legend' });
-    const share = new Intl.NumberFormat(CFG.intl || 'pt-BR', { style: 'percent', maximumFractionDigits: 1 });
-    items.forEach(([label, v, onclick], i) => {
-      const fraction = v / base;
-      const pct = fraction > 0 && fraction < .001 ? '<' + share.format(.001) : (fraction > .999 && fraction < 1 ? '>' + share.format(.999) : share.format(fraction));
-      legend.append(h('li', null, h(onclick ? 'button' : 'div', { class: 'd-row' + (onclick ? ' link' : ''), type: onclick ? 'button' : null, onclick: onclick || null,
-        onmouseenter: () => light(i, 'hover', true), onmouseleave: () => light(i, 'hover', false), onfocus: () => light(i, 'focus', true), onblur: () => light(i, 'focus', false) },
-        h('i', { class: 'd-sw', style: `background:${segs[i].color}` }), h('span', { class: 'dl' }, label), h('span', { class: 'dv' }, h('b', null, raw(fmt ? fmt(v) : num(v))), raw(' · ' + pct)))));
-    });
-    wrap.append(chart, legend);
-    if (!J.RM) {
-      requestAnimationFrame(() => requestAnimationFrame(() => parts.forEach((part, i) => { if (part) part.style.strokeDasharray = dash(segs[i]); })));
-    }
-    return wrap;
-  }
+  // Typed chart components and the Excel writer share the palette and the underlying measurements.
+  const { ring, donut, barList, tints } = window.J365Charts.create({
+    h, raw, t, num, fmtPct, paletteSize: XL.palette.length, registry: BAR_DATA,
+    locale: () => CFG.intl, reducedMotion: () => J.RM,
+  });
   /** Highlights / recommended actions [{ tone, text, act: [label, fn] }] — exported to Excel with their tone. */
   function insightList(items, title = 'Destaques') {
     const list = items.filter(Boolean);
@@ -1829,9 +1807,10 @@
   }
   /** The card of a chart: its title, the rule that reads it (`note`), and the chart. */
   const vizCard = (title, content, note) => h('div', { class: 'viz-card' }, h('div', { class: 'viz-head' }, h('h3', null, title), note ? h('p', null, note) : null), h('div', { class: 'viz-body' }, content));
-  /** Charts side by side. Next to a long list a donut takes the height it is given ("tall"), instead of leaving it blank. */
+  /** Long rankings beside distributions use the same plot baseline regardless of legend size. */
   const vizRow = (...cards) => {
     const row = h('div', { class: 'viz-row' }, ...cards.filter(Boolean));
+    row.classList.toggle('device-breakdown', [...row.querySelectorAll('ul.bars')].some(list => BAR_DATA.get(list)?.opts.key === 'osRelease'));
     row.classList.toggle('tall', [...row.querySelectorAll('ul.bars')].some((list) => list.children.length > 5));
     return row;
   };

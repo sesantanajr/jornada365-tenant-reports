@@ -297,7 +297,7 @@
         const supp = [['Suportado', by.supported || 0, null, 'ok'], ['Termina em breve', by.ending || 0, () => table.setFilter('ending'), 'warn'], ['Só Enterprise/Education', by.entOnly || 0, () => table.setFilter('entonly'), 'caution'], ['Fora de suporte', by.unsupported || 0, () => table.setFilter('unsup'), 'danger'], ['Não avaliado', by.unknown || 0, null, 'muted']];
         box.append(vizRow(
           vizCard('Por plataforma', donut(plat, { total: p.rows.length, centerLabel: t('dispositivos'), key: 'platform' })),
-          vizCard('Suporte do sistema', donut(supp, { centerLabel: t('dispositivos'), key: 'support' })),
+          vizCard('Suporte do sistema', donut(supp, { total: p.rows.length, centerLabel: t('dispositivos'), key: 'support' })),
           vizCard('Por versão do sistema', barList(rel, p.rows.length, { limit: 10, key: 'osRelease' }))));
         // Microsoft: a deleted Autopilot object cannot be provisioned again ("Manage stale devices in Microsoft Entra ID").
         if (p.rows.some((r) => r.stale && r.autopilot)) box.append(h('div', { class: 'alert info' }, 'Há dispositivos do Windows Autopilot entre os obsoletos. A Microsoft orienta a não excluir do Entra ID os objetos gerenciados pelo sistema, como os do Autopilot: depois de excluídos, eles não podem ser provisionados novamente.'));

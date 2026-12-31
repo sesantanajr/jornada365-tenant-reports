@@ -10,9 +10,9 @@ For changes to the 2.0 Overview, check the banner and paid-seat indicator on des
 
 To publish a new version, update the plugin version header, the runtime version constant, the WordPress readme's stable tag and its changelog. The diagnostics plugin and the MCP server use the same number (`diagnostics/package.json`, `diagnostics/mcp/src/config.js`, the plugin header and `diagnostics/CHANGELOG.md`); the package script refuses a different one. On the default branch, GitHub Actions checks the archive and publishes the versioned release.
 
-## Search in the portal
+## Search and report charts
 
-Edit `frontend/finder.ts`. From the root run `npm ci --prefix frontend --ignore-scripts` and `npm run build --prefix frontend`. Commit the generated `assets/js/finder.js` with the source. CI rebuilds and compares the shipped file. The compiler is only a development dependency.
+Edit `frontend/finder.ts` or `frontend/charts.ts`. From the root run `npm ci --prefix frontend --ignore-scripts` and `npm run build --prefix frontend`. Commit the generated JavaScript in `assets/js/` with the source. CI rebuilds and compares the shipped file. The compiler is only a development dependency.
 
 ## Português do Brasil
 
@@ -43,14 +43,14 @@ Ao alterar a Visão geral da 2.0, confira o banner e o indicador de licenças pa
 
 O código do projeto é distribuído sob a GPL-2.0-or-later. Ao incluir recursos de terceiros, preserve os créditos e a licença correspondente. [Licença do projeto](LICENSE)
 
-## Busca no catálogo e nos relatórios
+## Busca e gráficos dos relatórios
 
-A fonte do mecanismo de busca é `frontend/finder.ts`. Execute na raiz do projeto e inclua o JavaScript gerado no mesmo commit. A integração contínua compila novamente e confere o resultado.
+Os gráficos ficam em `frontend/charts.ts` e a busca em `frontend/finder.ts`. Execute na raiz do projeto e inclua o JavaScript gerado no mesmo commit. A integração contínua compila novamente e confere o resultado.
 
 ```sh
 npm ci --prefix frontend --ignore-scripts
 npm run build --prefix frontend
-git diff -- wordpress/jornada365-tenant-portal/assets/js/finder.js
+git diff -- wordpress/jornada365-tenant-portal/assets/js/finder.js wordpress/jornada365-tenant-portal/assets/js/charts.js
 ```
 
 ## Outras partes do repositório

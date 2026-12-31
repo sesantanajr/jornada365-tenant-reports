@@ -1,9 +1,9 @@
 [package]
 name = "j365-engine"
-version = "1.2.0"
+version = "1.3.0"
 edition = "2021"
 license = "GPL-2.0-or-later"
-description = "Local Microsoft 365 posture analysis and stable numeric and ISO date ordering for large reports. No dependencies."
+description = "Local Microsoft 365 posture analysis, faceted filtering and stable ordering for large reports. No dependencies."
 publish = false
 
 # The WebAssembly file is built with:
