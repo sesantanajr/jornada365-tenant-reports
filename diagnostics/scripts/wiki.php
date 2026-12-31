@@ -27,6 +27,7 @@ $explain = static fn( string $kind, array $codes ): array => array_combine( arra
 $all     = ( new \ReflectionClass( Hints::class ) )->getConstants();
 
 $sections = [
+	'leitura'    => $table( 'Código', array_intersect_key( $all['PORTAL'], array_flip( [ 'report_identity', 'report_reader', 'report_read_only' ] ) ) ),
 	'relatorios' => $table( 'Resultado', $explain( 'job', [ 'faltou memória' => 'interrompido memory', 'passou do tempo' => 'interrompido time', 'encerrado pelo servidor' => 'interrompido killed', 'erro interno' => 'TypeError' ] ) ),
 	'microsoft'  => $table( 'Resposta', $explain( 'microsoft', [ '401' => '401', '403' => '403', '403 …NonPremiumTenant…' => '403 Authentication_RequestFromNonPremiumTenantOrB2CTenant', '404' => '404', '429' => '429', '500, 502, 503, 504' => '503', 'outras, de 400 em diante' => '400' ] ) ),
 	'login'      => $table( 'Código', array_combine( array_map( static fn( $c ) => 'AADSTS' . $c, array_keys( $all['AADSTS'] ) ), $all['AADSTS'] ) ),

@@ -14,7 +14,7 @@ final class Scrubber {
 	/** Words of Microsoft's addresses that say which resource was asked for. */
 	private const WORDS = [
 		'v1.0', 'beta', '$batch', '$count', '$value', 'delta', 'me', 'content', 'logo',
-		'users', 'groups', 'devices', 'domains', 'organization', 'branding', 'localizations', 'applications', 'servicePrincipals', 'directory', 'subscriptions', 'subscribedSkus',
+		'users', 'groups', 'devices', 'domains', 'organization', 'branding', 'localizations', 'applications', 'servicePrincipals', 'directory', 'onPremisesSynchronization', 'subscriptions', 'subscribedSkus',
 		'directoryRoles', 'directoryRoleTemplates', 'directoryObjects', 'getByIds', 'administrativeUnits', 'recommendations', 'tenantSecureScores', 'impactedResources', 'deletedItems', 'deviceLocalCredentials',
 		'members', 'owners', 'memberOf', 'transitiveMembers', 'transitiveMemberOf', 'membersWithLicenseErrors', 'licenseDetails', 'assignLicense', 'manager',
 		'oauth2PermissionGrants', 'appRoleAssignments', 'appRoleAssignedTo', 'federatedIdentityCredentials', 'addPassword', 'removePassword', 'addKey', 'removeKey', 'synchronization',

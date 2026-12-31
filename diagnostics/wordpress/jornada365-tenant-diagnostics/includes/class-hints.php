@@ -44,6 +44,9 @@ final class Hints {
 	 * ("503 host_budget"). The number in front of them is not an answer of Microsoft.
 	 */
 	private const PORTAL = [
+		'report_identity'        => [ 'O portal não conseguiu autorizar o aplicativo de leitura da organização.', 'Confira a identidade cadastrada, a validade da credencial no servidor e as permissões de aplicação aprovadas no Microsoft Entra. Não envie chaves, tokens ou segredos ao suporte.' ],
+		'report_reader'          => [ 'A identidade de leitura mudou ou a conta perdeu a autorização para continuar a consulta.', 'Confira o perfil e a lista de leitores deste relatório. Se o acesso estiver correto, gere um novo relatório.' ],
+		'report_read_only'       => [ 'O portal recusou uma operação incompatível com o aplicativo de leitura.', 'Para ações administrativas, use o fluxo da conta conectada. Se ocorreu durante uma consulta, informe o relatório e o horário ao suporte. Mantenha a aplicação somente para leitura.' ],
 		'host_budget'            => [ 'O relatório não avançou dentro do tempo de processamento que a hospedagem dá a cada pedido.', 'Confira com a hospedagem os limites de processamento do plano (CPU e tempo de execução do PHP) e gere o relatório de novo.' ],
 		'read_retries_exhausted' => [ 'A Microsoft não atendeu às consultas depois de várias tentativas, e o portal encerrou o relatório.', 'Gere o relatório de novo mais tarde. Se o código começa com 429, evite gerar vários relatórios grandes do mesmo tenant ao mesmo tempo.' ],
 		'network'                => [ 'A conexão com a Microsoft falhou.', 'Se for frequente, peça à hospedagem que confira a rede de saída do servidor.' ],

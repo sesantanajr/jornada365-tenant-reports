@@ -19,6 +19,18 @@ São as mesmas explicações que aparecem na tela **Falhas**.
 | `erro interno` | O portal encontrou um erro interno. | Envie o pacote de evidências ao desenvolvedor do portal: ele traz o arquivo e a linha. |
 <!-- fim -->
 
+### Aplicativo de leitura do Microsoft Graph
+
+Estes códigos identificam verificações do portal. Consulte também o [guia de configuração por organização](https://github.com/sesantanajr/jornada365-tenant-reports/blob/main/docs/graph-aplicativo.md).
+
+<!-- leitura -->
+| Código | O que aconteceu | O que fazer |
+| --- | --- | --- |
+| `report_identity` | O portal não conseguiu autorizar o aplicativo de leitura da organização. | Confira a identidade cadastrada, a validade da credencial no servidor e as permissões de aplicação aprovadas no Microsoft Entra. Não envie chaves, tokens ou segredos ao suporte. |
+| `report_reader` | A identidade de leitura mudou ou a conta perdeu a autorização para continuar a consulta. | Confira o perfil e a lista de leitores deste relatório. Se o acesso estiver correto, gere um novo relatório. |
+| `report_read_only` | O portal recusou uma operação incompatível com o aplicativo de leitura. | Para ações administrativas, use o fluxo da conta conectada. Se ocorreu durante uma consulta, informe o relatório e o horário ao suporte. Mantenha a aplicação somente para leitura. |
+<!-- fim -->
+
 ## Respostas da Microsoft
 
 <!-- microsoft -->

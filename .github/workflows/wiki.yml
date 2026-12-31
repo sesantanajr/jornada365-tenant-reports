@@ -28,7 +28,9 @@ jobs:
             echo "::warning::The wiki has no pages yet. Open the Wiki tab, save a first page with any text, and run this workflow again."
             exit 0
           fi
-          rsync -a --delete --exclude .git wiki/ "$copy/"
+          # GitHub can check out both trees within the same second. Equal-size
+          # version bumps still need copying when the file contents changed.
+          rsync -ac --delete --exclude .git wiki/ "$copy/"
           cd "$copy"
           git add -A
           if git diff --cached --quiet; then
