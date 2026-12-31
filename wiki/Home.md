@@ -2,7 +2,7 @@
 
 Um portal de relatórios do Microsoft 365, do Microsoft Entra ID, do Intune e do Microsoft Defender XDR. Cada empresa conecta o próprio tenant e vê os próprios dados. É gratuito em [tenant.jornada365.cloud](https://tenant.jornada365.cloud/) e o código é aberto: quem preferir hospeda o portal no próprio WordPress.
 
-![Visão geral do portal, com os pontos de atenção e a entrada para as telas de segurança.](https://raw.githubusercontent.com/sesantanajr/jornada365-tenant-reports/main/docs/assets/overview-pt-br.webp)
+![Visão geral do portal, com os pontos de atenção e a entrada para as telas de segurança.](https://raw.githubusercontent.com/sesantanajr/jornada365-tenant-reports/main/docs/assets/wordpress-305.webp)
 
 *Todas as imagens desta wiki usam uma empresa fictícia.*
 
@@ -36,6 +36,8 @@ O portal, o diagnóstico e o MCP usam a versão do lançamento. O motor Rust tem
 | Descobrir por que um relatório falhou | [Diagnóstico](Diagnostico) |
 
 ## Novidades da versão 3.0.5
+
+Para hospedagem WordPress, use somente o [ZIP do plugin](https://github.com/sesantanajr/jornada365-tenant-reports/releases/download/v3.0.5/jornada365-tenant-portal.zip). A busca, os gráficos e o motor Rust/WebAssembly estão incluídos. Não é necessário adicionar um servidor .NET. [Ver como conferir o pacote, a atualização e os relatórios](https://github.com/sesantanajr/jornada365-tenant-reports/blob/main/docs/wordpress-3.0.5.md)
 
 A [edição independente](Edicao-independente) executa 23 relatórios de leitura com um servidor .NET 10, uma interface em React e TypeScript e o motor Rust no navegador. Acesse os dados de uma organização configurada ou experimente o modo local com dados fictícios.
 

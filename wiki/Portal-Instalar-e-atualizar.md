@@ -31,11 +31,15 @@ Depois disso, cada empresa conecta o próprio tenant pelo portal. Veja [Conectar
 
 Nos dois casos, configurações, tenants conectados e auditoria são mantidos.
 
+### Atualização automática
+
+Em **Plugins instalados**, o texto **Desativar atualizações automáticas** na linha de Tenant Jornada365 significa que o recurso já está ligado. A descoberta de uma nova versão depende do agendamento do WordPress e do cache do plugin. Confirme a troca pelo número da versão instalada, depois abra **Verificação dos relatórios** em uma sessão autorizada.
+
 ### Depois de atualizar para a 3.0.5
 
 O arquivo do WordPress continua sendo `jornada365-tenant-portal.zip`. O pacote `jornada365-standalone.zip` contém um servidor ASP.NET Core e deve ficar fora do diretório público do WordPress.
 
-O campo **Edição independente (.NET)** aceita uma associação por linha entre o ID do diretório e a origem HTTPS. A configuração inicia vazia. O usuário do tenant cadastrado encontra o link no menu lateral após entrar. A outra aplicação faz sua própria autenticação e validação de acesso.
+Se o portal continuar no WordPress, mantenha a opção de integração vazia. O campo **Edição independente (.NET)** aceita uma associação por linha entre o ID do diretório e a origem HTTPS. A configuração inicia vazia. O usuário do tenant cadastrado encontra o link no menu lateral após entrar. A outra aplicação faz sua própria autenticação e validação de acesso.
 
 [Instalação e migração em etapas](Edicao-independente)
 

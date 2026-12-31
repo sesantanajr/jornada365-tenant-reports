@@ -6,13 +6,21 @@
 
 **3.0.5** · Microsoft 365, Entra ID, Intune, Defender XDR & Copilot
 
-**Edição independente** · Explore 23 relatórios de leitura em um painel React e TypeScript servido por ASP.NET Core 10. O motor Rust roda no navegador por WebAssembly. O servidor atende um diretório Entra por instância e inclui uma demonstração local com dados fictícios. [Implantação, permissões e migração](docs/independente.md) · [Compilar e testar](standalone/README.md)
+**WordPress é a instalação principal.** O [plugin 3.0.5](https://github.com/sesantanajr/jornada365-tenant-reports/releases/download/v3.0.5/jornada365-tenant-portal.zip) mantém o login por organização, os perfis de acesso, os relatórios, o Excel executivo e as ações administrativas. A busca e os gráficos em TypeScript e o motor Rust/WebAssembly já vêm compilados no ZIP. Não é preciso instalar .NET, Rust ou Node.js na hospedagem. [Como implantar e validar no WordPress](docs/wordpress-3.0.5.md)
 
-**WordPress** · Use o [portal gratuito](https://tenant.jornada365.cloud/) ou instale o plugin em seu domínio. A edição WordPress mantém as conexões por organização, os perfis de acesso, as ações administrativas e o Excel executivo. O link para a edição independente é opcional e exige uma nova autenticação.
+[![Portal WordPress 3.0.5 com a empresa fictícia Northwind Traders e os indicadores do Microsoft 365](docs/assets/wordpress-305.webp)](docs/assets/wordpress-305.webp)
 
-[![Edição independente com uma organização fictícia, gráficos interativos e tabela de indicadores](docs/assets/standalone-305.webp)](docs/assets/standalone-305.webp)
+**WordPress is the primary installation.** Install the WordPress ZIP or use the hosted portal. The plugin includes prebuilt TypeScript charts, search and the Rust/WebAssembly engine. All screenshots show a fictional organization.
 
-**Standalone edition** · Run 23 read-only reports on ASP.NET Core 10 with React, TypeScript and Rust/WebAssembly. Each instance serves one Entra directory. The UI is in Brazilian Portuguese. Use `dotnet Jornada365.dll --demo` for a local tour with fictional data. The hosted portal and the WordPress plugin remain available in three languages. All screenshots use a fictional organization.
+<details>
+<summary>Servidor .NET opcional · Optional standalone server</summary>
+
+O [servidor separado](docs/independente.md) executa 23 relatórios de leitura para um diretório por instância. Sua interface React em português requer a aplicação ASP.NET Core 10. O plugin funciona normalmente com o campo de integração vazio. [Código e testes](standalone/README.md)
+
+The optional ASP.NET Core 10 server provides 23 read-only reports in Brazilian Portuguese. Run `dotnet Jornada365.dll --demo` for a local tour. It uses its own authentication and does not replace the WordPress installation.
+
+[![Edição independente com uma organização fictícia](docs/assets/standalone-305.webp)](docs/assets/standalone-305.webp)
+</details>
 
 | [Segurança de IA](#segurança-e-ia) | [Uso do Copilot](docs/assets/copilot-pt-br.webp) | [Alterações no Entra](docs/assets/changes-pt-br.webp) |
 | --- | --- | --- |
@@ -20,7 +28,9 @@
 
 ## English
 
-**New in 3.0.5** · [Download the standalone server](https://github.com/sesantanajr/jornada365-tenant-reports/releases/download/v3.0.5/jornada365-standalone.zip) and extract it on a machine with ASP.NET Core Runtime 10. Real connections require a dedicated HTTPS origin, a separate Entra Web registration, an explicit reader list and delegated permissions. The WordPress plugin can link each organization to its own instance without forwarding tokens. The report descriptions below refer to WordPress.
+**WordPress 3.0.5** · Automatic updates use the same plugin archive. Leave the optional instance mapping empty to keep all reports in WordPress.
+
+**Optional hosting** · [Download the standalone server](https://github.com/sesantanajr/jornada365-tenant-reports/releases/download/v3.0.5/jornada365-standalone.zip) and extract it on a machine with ASP.NET Core Runtime 10. Real connections require a dedicated HTTPS origin, a separate Entra Web registration, an explicit reader list and delegated permissions. The WordPress plugin can link each organization to its own instance without forwarding tokens. The report descriptions below refer to WordPress.
 
 **WordPress charts** · Aligned device charts, filterable group distributions and a [tenant overview](docs/assets/overview-en.webp) that shows actual license utilization when one product is available. The new TypeScript charts share data with Excel. Rust 1.3.0 accelerates multi-filter changes in large inventories. [How it works](docs/avaliacao-3.0.4.md)
 
@@ -162,7 +172,9 @@ The bundled Fluent icons have an MIT notice, and the fonts have SIL Open Font Li
 
 ## Português do Brasil
 
-**Novidades da 3.0.5** · A [edição independente](docs/independente.md) permite testar a [entrada](docs/assets/standalone-entrada-305.webp), filtrar o [inventário do Intune](docs/assets/standalone-dispositivos-305.webp), consultar a [adoção do Copilot](docs/assets/standalone-copilot-305.webp) e exportar a seleção em CSV. O servidor funciona sem PHP. Para conectar dados reais, configure o domínio HTTPS, o registro Web no Entra e os leitores autorizados. As seções seguintes descrevem a edição WordPress.
+**WordPress 3.0.5** · A atualização preserva o portal atual. O administrador pode associar um endereço HTTPS a uma organização caso já tenha uma instância independente disponível. [Instalação e verificação](docs/wordpress-3.0.5.md)
+
+**Hospedagem opcional** · A [edição independente](docs/independente.md) permite testar a [entrada](docs/assets/standalone-entrada-305.webp), filtrar o [inventário do Intune](docs/assets/standalone-dispositivos-305.webp), consultar a [adoção do Copilot](docs/assets/standalone-copilot-305.webp) e exportar a seleção em CSV. O servidor funciona sem PHP. Para conectar dados reais, configure o domínio HTTPS, o registro Web no Entra e os leitores autorizados. As seções seguintes descrevem a edição WordPress.
 
 **Gráficos do WordPress** · Os gráficos de Dispositivos estão alinhados, as legendas de Grupos abrem filtros e a [visão geral](docs/assets/overview-pt-br.webp) compara as atribuições do produto único com sua capacidade. Os gráficos em TypeScript usam os mesmos dados do Excel. O motor Rust 1.3.0 acelera a combinação de filtros em grandes inventários. [Arquitetura e medições](docs/avaliacao-3.0.4.md)
 

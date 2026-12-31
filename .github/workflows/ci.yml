@@ -193,6 +193,7 @@ jobs:
         run: |
           set -euo pipefail
           archive=$(python3 scripts/package.py)
+          python3 -B scripts/verify-wordpress.py "$archive"
           slug=jornada365-tenant-portal
           # Every file of screens in the repository must be inside the installer: a missing one is a blank screen.
           mapfile -t screens < <(cd wordpress && ls "$slug"/assets/js/views/*.js)
