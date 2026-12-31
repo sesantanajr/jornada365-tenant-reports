@@ -2,13 +2,17 @@
 
 # Jornada 365 Tenant Reports
 
-[**Abrir o portal**](https://tenant.jornada365.cloud/) · [Português do Brasil](#português-do-brasil) · [English](#english) · [Wiki](https://github.com/sesantanajr/jornada365-tenant-reports/wiki) · [WordPress ZIP](https://github.com/sesantanajr/jornada365-tenant-reports/releases/latest/download/jornada365-tenant-portal.zip) · [Releases](https://github.com/sesantanajr/jornada365-tenant-reports/releases)
+[**Abrir o portal**](https://tenant.jornada365.cloud/) · [Português do Brasil](#português-do-brasil) · [English](#english) · [Wiki](https://github.com/sesantanajr/jornada365-tenant-reports/wiki) · [WordPress ZIP](https://github.com/sesantanajr/jornada365-tenant-reports/releases/latest/download/jornada365-tenant-portal.zip) · [.NET 10 ZIP](https://github.com/sesantanajr/jornada365-tenant-reports/releases/latest/download/jornada365-standalone.zip) · [Releases](https://github.com/sesantanajr/jornada365-tenant-reports/releases)
 
-**3.0.4** · Microsoft 365, Entra ID, Intune, Defender XDR & Copilot
+**3.0.5** · Microsoft 365, Entra ID, Intune, Defender XDR & Copilot
 
-Review access, licensing, device compliance and AI permissions in a single portal. Use the free hosted service or deploy the WordPress plugin on your own domain. Each organization connects its own Entra directory. All screenshots use a fictional organization.
+**Edição independente** · Explore 23 relatórios de leitura em um painel React e TypeScript servido por ASP.NET Core 10. O motor Rust roda no navegador por WebAssembly. O servidor atende um diretório Entra por instância e inclui uma demonstração local com dados fictícios. [Implantação, permissões e migração](docs/independente.md) · [Compilar e testar](standalone/README.md)
 
-Confira quem tem acesso, quais licenças estão em uso e quais aplicativos receberam permissões de IA. O portal é gratuito e pode ser hospedado no seu WordPress. Todas as imagens usam dados fictícios.
+**WordPress** · Use o [portal gratuito](https://tenant.jornada365.cloud/) ou instale o plugin em seu domínio. A edição WordPress mantém as conexões por organização, os perfis de acesso, as ações administrativas e o Excel executivo. O link para a edição independente é opcional e exige uma nova autenticação.
+
+[![Edição independente com uma organização fictícia, gráficos interativos e tabela de indicadores](docs/assets/standalone-305.webp)](docs/assets/standalone-305.webp)
+
+**Standalone edition** · Run 23 read-only reports on ASP.NET Core 10 with React, TypeScript and Rust/WebAssembly. Each instance serves one Entra directory. The UI is in Brazilian Portuguese. Use `dotnet Jornada365.dll --demo` for a local tour with fictional data. The hosted portal and the WordPress plugin remain available in three languages. All screenshots use a fictional organization.
 
 | [Segurança de IA](#segurança-e-ia) | [Uso do Copilot](docs/assets/copilot-pt-br.webp) | [Alterações no Entra](docs/assets/changes-pt-br.webp) |
 | --- | --- | --- |
@@ -16,7 +20,9 @@ Confira quem tem acesso, quais licenças estão em uso e quais aplicativos receb
 
 ## English
 
-**New in 3.0.4** · Aligned device charts, filterable group distributions and a [tenant overview](docs/assets/overview-en.webp) that shows actual license utilization when one product is available. The new TypeScript charts share data with Excel. Rust 1.3.0 accelerates multi-filter changes in large inventories. [How it works](docs/avaliacao-3.0.4.md)
+**New in 3.0.5** · [Download the standalone server](https://github.com/sesantanajr/jornada365-tenant-reports/releases/download/v3.0.5/jornada365-standalone.zip) and extract it on a machine with ASP.NET Core Runtime 10. Real connections require a dedicated HTTPS origin, a separate Entra Web registration, an explicit reader list and delegated permissions. The WordPress plugin can link each organization to its own instance without forwarding tokens. The report descriptions below refer to WordPress.
+
+**WordPress charts** · Aligned device charts, filterable group distributions and a [tenant overview](docs/assets/overview-en.webp) that shows actual license utilization when one product is available. The new TypeScript charts share data with Excel. Rust 1.3.0 accelerates multi-filter changes in large inventories. [How it works](docs/avaliacao-3.0.4.md)
 
 ![Aligned device charts with platform, operating system support and version breakdowns](docs/assets/devices-charts-en.webp)
 
@@ -74,7 +80,7 @@ People with an accepted Microsoft Entra role sign in with full access. For anyon
 
 ### New permissions are asked inside the portal
 
-Version 3.0.4 keeps existing permissions by default. Only the optional Entra agent identity module adds `AgentIdentity.Read.All` for administrator review. Version 3.0.0 reads eight more signals than the versions before it, all read-only. The app that already exists in a connected tenant does not change by itself. After sign-in, a dialog lists each new permission and what it unlocks. An administrator selects **Apply now**; anyone else sees who can apply and can copy a link for that person. Until then, everything that worked keeps working, and nobody is stopped at sign-in. [Every permission and its purpose](https://github.com/sesantanajr/jornada365-tenant-reports/wiki/Permissoes)
+Version 3.0.5 of the WordPress plugin keeps existing permissions by default. Only the optional Entra agent identity module adds `AgentIdentity.Read.All` for administrator review. Version 3.0.0 reads eight more signals than the versions before it, all read-only. The app that already exists in a connected tenant does not change by itself. After sign-in, a dialog lists each new permission and what it unlocks. An administrator selects **Apply now**; anyone else sees who can apply and can copy a link for that person. Until then, everything that worked keeps working, and nobody is stopped at sign-in. [Every permission and its purpose](https://github.com/sesantanajr/jornada365-tenant-reports/wiki/Permissoes)
 
 ![Example of the permissions requested for the enabled modules, what each one unlocks and the Apply now button.](docs/assets/permissions-en.webp)
 
@@ -137,6 +143,7 @@ Two optional pieces for whoever hosts the portal live in [`diagnostics/`](diagno
 | `engine/` | The analysis engine, in Rust, compiled to the `.wasm` file inside the plugin |
 | `diagnostics/` | The diagnostics plugin and the MCP server |
 | `wiki/` | The pages of the [wiki](https://github.com/sesantanajr/jornada365-tenant-reports/wiki), published from here |
+| [`standalone/`](standalone/README.md) | Independent .NET service, Graph collectors, React UI and tests |
 | `tests/`, `scripts/`, `docs/` | Tests, build scripts, guides and the assessments behind versions [3.0.4](docs/avaliacao-3.0.4.md), [3.0.3](docs/avaliacao-3.0.3.md), [3.0.2](docs/avaliacao-3.0.2.md), [3.0.1](docs/avaliacao-3.0.1.md) and [3.0.0](docs/avaliacao-3.0.md) |
 
 ### Host and customize it for your company
@@ -155,7 +162,9 @@ The bundled Fluent icons have an MIT notice, and the fonts have SIL Open Font Li
 
 ## Português do Brasil
 
-**Novidades da 3.0.4** · Os gráficos de Dispositivos estão alinhados, as legendas de Grupos abrem filtros e a [visão geral](docs/assets/overview-pt-br.webp) compara as atribuições do produto único com sua capacidade. Os gráficos em TypeScript usam os mesmos dados do Excel. O motor Rust 1.3.0 acelera a combinação de filtros em grandes inventários. [Arquitetura e medições](docs/avaliacao-3.0.4.md)
+**Novidades da 3.0.5** · A [edição independente](docs/independente.md) permite testar a [entrada](docs/assets/standalone-entrada-305.webp), filtrar o [inventário do Intune](docs/assets/standalone-dispositivos-305.webp), consultar a [adoção do Copilot](docs/assets/standalone-copilot-305.webp) e exportar a seleção em CSV. O servidor funciona sem PHP. Para conectar dados reais, configure o domínio HTTPS, o registro Web no Entra e os leitores autorizados. As seções seguintes descrevem a edição WordPress.
+
+**Gráficos do WordPress** · Os gráficos de Dispositivos estão alinhados, as legendas de Grupos abrem filtros e a [visão geral](docs/assets/overview-pt-br.webp) compara as atribuições do produto único com sua capacidade. Os gráficos em TypeScript usam os mesmos dados do Excel. O motor Rust 1.3.0 acelera a combinação de filtros em grandes inventários. [Arquitetura e medições](docs/avaliacao-3.0.4.md)
 
 ![Dispositivos por plataforma, suporte e versão do sistema](docs/assets/devices-charts-pt-br.webp)
 
@@ -220,7 +229,7 @@ Quem tem uma função aceita no Microsoft Entra entra com acesso completo. Para 
 
 ### Novas permissões são pedidas dentro do portal
 
-A versão 3.0.4 mantém as permissões padrão. Somente o módulo opcional de identidades de agentes acrescenta `AgentIdentity.Read.All` para análise do administrador. A versão 3.0.0 lê oito sinais a mais que as anteriores, todos somente leitura. O aplicativo que já existe em um tenant conectado não muda sozinho. Depois da entrada, uma janela lista cada permissão nova e o que ela libera. Um administrador seleciona **Aplicar agora**. As outras pessoas veem quem pode aplicar e copiam um link para essa pessoa. Até lá, tudo o que funcionava continua funcionando, e ninguém é barrado na entrada. [Todas as permissões e para que servem](https://github.com/sesantanajr/jornada365-tenant-reports/wiki/Permissoes)
+A versão 3.0.5 do plugin WordPress mantém as permissões padrão. Somente o módulo opcional de identidades de agentes acrescenta `AgentIdentity.Read.All` para análise do administrador. A versão 3.0.0 lê oito sinais a mais que as anteriores, todos somente leitura. O aplicativo que já existe em um tenant conectado não muda sozinho. Depois da entrada, uma janela lista cada permissão nova e o que ela libera. Um administrador seleciona **Aplicar agora**. As outras pessoas veem quem pode aplicar e copiam um link para essa pessoa. Até lá, tudo o que funcionava continua funcionando, e ninguém é barrado na entrada. [Todas as permissões e para que servem](https://github.com/sesantanajr/jornada365-tenant-reports/wiki/Permissoes)
 
 ![Janela que lista as permissões dos módulos habilitados por módulo, o que cada uma libera e o botão Aplicar agora.](docs/assets/permissions-pt-br.webp)
 
@@ -283,6 +292,7 @@ Duas peças opcionais para quem hospeda o portal ficam em [`diagnostics/`](diagn
 | `engine/` | O motor de análise, em Rust, compilado para o arquivo `.wasm` que vai dentro do plugin |
 | `diagnostics/` | O plugin de diagnóstico e o servidor MCP |
 | `wiki/` | As páginas da [wiki](https://github.com/sesantanajr/jornada365-tenant-reports/wiki), publicadas a partir daqui |
+| [`standalone/`](standalone/README.md) | Serviço .NET independente, coletores do Graph, interface React e testes |
 | `tests/`, `scripts/`, `docs/` | Testes, scripts de compilação, guias e as avaliações que levaram às versões [3.0.4](docs/avaliacao-3.0.4.md), [3.0.3](docs/avaliacao-3.0.3.md), [3.0.2](docs/avaliacao-3.0.2.md), [3.0.1](docs/avaliacao-3.0.1.md) e [3.0.0](docs/avaliacao-3.0.md) |
 
 ### Hospedar e personalizar para sua empresa

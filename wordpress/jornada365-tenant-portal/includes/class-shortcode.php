@@ -165,6 +165,7 @@ final class Shortcode {
 			'support'          => (string) Settings::get( 'support_email' ),
 			'configured'       => $configured,
 			'authenticated'    => (bool) $session,
+			'standalone'       => $session ? Settings::standalone_link( $session['tenant_id'] ) : null,
 			'permissionGroups' => Settings::permission_groups(),
 			'modules'          => Settings::enabled_modules(), // the public home shows the reports this portal has
 			'logo'             => [ 'light' => Brand::wordmark_url(), 'dark' => Brand::wordmark_dark_url() ],

@@ -3932,5 +3932,8 @@
  "Atribuições em relação às licenças habilitadas.": "Asignaciones respecto a las licencias habilitadas.",
  "Padrões de segurança": "Valores predeterminados de seguridad",
  "Segurança sem e-mail": "Seguridad sin correo",
- "dos grupos elegíveis com proprietário": "de los grupos aptos con propietario"
+ "dos grupos elegíveis com proprietário": "de los grupos aptos con propietario",
+ "Edição independente": "Edición independiente",
+ "Abre em outra aba com login próprio.": "Se abre en otra pestaña con inicio de sesión propio.",
+ "Abrir a edição independente em {host} em outra aba, com login próprio.": "Abrir la edición independiente en {host} en otra pestaña con inicio de sesión propio."
 }

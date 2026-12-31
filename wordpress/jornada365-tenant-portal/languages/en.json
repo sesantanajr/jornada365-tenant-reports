@@ -4101,5 +4101,8 @@
  "Atribuições em relação às licenças habilitadas.": "Assignments as a share of enabled licenses.",
  "Padrões de segurança": "Security defaults",
  "Segurança sem e-mail": "Security without email",
- "dos grupos elegíveis com proprietário": "of eligible groups with an owner"
+ "dos grupos elegíveis com proprietário": "of eligible groups with an owner",
+ "Edição independente": "Standalone edition",
+ "Abre em outra aba com login próprio.": "Opens in a new tab with a separate sign-in.",
+ "Abrir a edição independente em {host} em outra aba, com login próprio.": "Open the standalone edition at {host} in a new tab with a separate sign-in."
 }

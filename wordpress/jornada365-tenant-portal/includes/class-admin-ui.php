@@ -153,6 +153,13 @@ final class Admin_Ui {
 					<tr><th scope="row">Rede</th>
 						<td><label><input type="checkbox" name="<?php echo esc_attr( Settings::OPTION ); ?>[trust_cloudflare]" value="1" <?php checked( $s['trust_cloudflare'] ); ?>> Site atrás do Cloudflare (usar <code>CF-Connecting-IP</code> apenas quando o IP de origem pertencer aos ranges do Cloudflare).</label>
 							<p class="description">A lista de redes do Cloudflare vem com o plugin. Se ela mudar antes da próxima versão, corrija-a com o filtro <code>j365tp_trusted_proxies</code> (exemplo no manual, em “Preparar o WordPress”).</p></td></tr>
+					<tr><th scope="row"><label for="j365-standalone">Edição independente (.NET)</label></th>
+						<td><textarea id="j365-standalone" name="<?php echo esc_attr( Settings::OPTION ); ?>[standalone_origins]" class="large-text code" rows="3" spellcheck="false" aria-describedby="j365-standalone-help"><?php echo esc_textarea( $s['standalone_origins'] ); ?></textarea>
+							<div id="j365-standalone-help" class="description">
+								<p>Opcional. Para exibir o atalho no menu após o login, informe o ID de diretório do Microsoft Entra e o domínio da instalação correspondente. Use uma linha por tenant, como <code>11111111-1111-4111-8111-111111111111=https://relatorios.exemplo.com</code>.</p>
+								<p>Use apenas domínios HTTPS de confiança, sem credenciais, porta, caminho, consulta ou fragmento. O atalho abre outra aba com login próprio. O WordPress não envia dados do relatório nem tokens. Deixe em branco para desativar.</p>
+								<p><a href="https://github.com/sesantanajr/jornada365-tenant-reports/blob/main/docs/independente.md" target="_blank" rel="noopener noreferrer">Como instalar e configurar a edição independente</a></p>
+							</div></td></tr>
 					<tr><th scope="row">Identidade visual</th>
 						<td><input type="text" name="<?php echo esc_attr( Settings::OPTION ); ?>[brand_name]" value="<?php echo esc_attr( $s['brand_name'] ); ?>" class="regular-text" placeholder="Nome exibido"> &nbsp;
 							<input type="email" name="<?php echo esc_attr( Settings::OPTION ); ?>[support_email]" value="<?php echo esc_attr( $s['support_email'] ); ?>" class="regular-text" placeholder="E-mail de suporte"> &nbsp;

@@ -2042,6 +2042,25 @@
     img.src = 'data:' + logo.mime + ';base64,' + logo.data;
   }
 
+  // The PHP page and /me can belong to different sessions after an account
+  // switch. Never reuse a link across directories or build a URL from /me.
+  function standaloneLink(tenantId) {
+    const link = CFG.standalone;
+    if (!CFG.authenticated || typeof tenantId !== 'string' || !tenantId ||
+        link?.tenantId !== tenantId.toLowerCase() || typeof link.origin !== 'string') return null;
+    let url;
+    try { url = new URL(link.origin); } catch { return null; }
+    // Only the canonical HTTPS origin produced by Settings. No path, port,
+    // credentials, query string, fragment or navigation until the user clicks.
+    if (url.protocol !== 'https:' || url.origin !== link.origin || url.port ||
+        !/\.[a-z][a-z0-9-]*$/.test(url.hostname) ||
+        !url.hostname.split('.').every(part => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(part))) return null;
+    return h('a', { class: 'side-standalone', href: url.origin, target: '_blank', rel: 'noopener noreferrer',
+      referrerpolicy: 'no-referrer', title: 'Abre em outra aba com login próprio.',
+      'aria-label': t('Abrir a edição independente em {host} em outra aba, com login próprio.', { host: url.hostname }) },
+      h('strong', null, 'Edição independente'), h('span', { 'aria-hidden': 'true' }, raw('↗')), h('small', null, raw(url.hostname)));
+  }
+
   async function renderShell(reuse = false) {
     App.onReportSettled = null;
     App.detachMenu?.();
@@ -2139,6 +2158,7 @@
     const creator = window.J365Landing && window.J365Landing.creatorChip ? window.J365Landing.creatorChip('side-creator') : null;
     navEl.append(noMatch);
     side.append(h('label', { class: 'nav-search' }, icon('search'), navSearch), navEl, h('div', { class: 'side-foot' },
+      standaloneLink(ten.id),
       (() => { const ls = langSwitch(); ls.classList.add('side-lang'); return ls; })(),
       creator,
       h('span', { class: 'side-ver' }, raw('v' + CFG.version))));

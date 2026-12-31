@@ -4,7 +4,7 @@ Tags: microsoft 365, entra id, intune, microsoft graph, reports
 Requires at least: 6.4
 Tested up to: 7.2
 Requires PHP: 8.1
-Stable tag: 3.0.4
+Stable tag: 3.0.5
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
 
@@ -27,6 +27,19 @@ Soluções com a conta de quem clica (permissões delegadas, RBAC da Microsoft):
 O login usa o Microsoft Entra ID. Ao entrar, a organização fornece sua identidade à Microsoft e aprova as permissões do aplicativo do seu diretório. Ao gerar um relatório, o WordPress envia a consulta ao Microsoft Graph com a credencial delegada do usuário. Os dados consultados dependem do relatório escolhido. As ações de Intune e Exchange enviam à Microsoft a operação e os recursos selecionados quando o usuário a confirma. O catálogo de nomes de licenças pode consultar periodicamente a lista pública da Microsoft. Consulte a [política de privacidade da Microsoft](https://privacy.microsoft.com/pt-br/privacystatement) e os [termos dos produtos](https://www.microsoft.com/licensing/terms/).
 
 == Changelog ==
+= 3.0.5 =
+**Edição independente e WordPress**
+
+* Novo servidor ASP.NET Core 10 com aplicação React e TypeScript, motor Rust/WebAssembly, catálogo de 23 relatórios de leitura e exportação CSV. Funciona também sem WordPress.
+* O administrador pode associar um domínio HTTPS a cada organização nas configurações do plugin. A edição independente usa login próprio e não recebe a sessão do WordPress.
+* A atualização do plugin preserva as funções atuais. Instale o ZIP do portal no WordPress. O arquivo jornada365-standalone.zip é uma aplicação separada para um servidor .NET 10.
+* [Guia de implantação, escopos e limites](https://github.com/sesantanajr/jornada365-tenant-reports/blob/main/docs/independente.md).
+
+**Standalone edition and WordPress**
+
+* New ASP.NET Core 10 service with React, TypeScript and local Rust/WebAssembly processing. Read-only Graph reports, CSV export and an offline demo.
+* Optional, tenant-specific link from WordPress. Existing users and permissions stay in place. The standalone ZIP requires a separate runtime and a dedicated Entra web registration for live access.
+
 = 3.0.4 =
 **Gráficos, filtros e relatórios**
 

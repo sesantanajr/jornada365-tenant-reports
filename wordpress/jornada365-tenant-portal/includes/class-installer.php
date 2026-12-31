@@ -188,8 +188,8 @@ final class Installer {
 			if ( $rev < 14 ) {
 				self::adopt_new_default_roles();
 			}
-			if ( $rev < 17 ) {
-				// 3.0.4 loads the typed chart renderer before the report workspace.
+			if ( $rev < 18 ) {
+				// 3.0.5 adds an optional per-tenant link to the independent service.
 				Page_Cache::schedule_purge();
 			}
 			update_option( 'j365tp_settings_rev', Settings::REVISION, false );

@@ -35,6 +35,12 @@ O portal, o diagnóstico e o MCP usam a versão do lançamento. O motor Rust tem
 | Entender onde ficam os dados | [Como funciona](Como-funciona) |
 | Descobrir por que um relatório falhou | [Diagnóstico](Diagnostico) |
 
+## Novidades da versão 3.0.5
+
+A [edição independente](Edicao-independente) executa 23 relatórios de leitura com um servidor .NET 10, uma interface em React e TypeScript e o motor Rust no navegador. Acesse os dados de uma organização configurada ou experimente o modo local com dados fictícios.
+
+O plugin WordPress recebe a atualização normalmente e continua funcionando com os fluxos existentes. O administrador pode ativar um link por organização somente depois de testar a outra instalação.
+
 ## Novidades da versão 3.0.4
 
 [Dispositivos](https://raw.githubusercontent.com/sesantanajr/jornada365-tenant-reports/main/docs/assets/devices-charts-pt-br.webp) agora alinha os anéis de plataforma e suporte. Uma legenda com mais linhas preserva o centro do gráfico. Quando a categoria permite filtrar os registros, use a legenda com o teclado ou selecione a faixa com o ponteiro.

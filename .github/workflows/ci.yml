@@ -142,9 +142,44 @@ jobs:
         if: failure()
         run: tail -n 100 /tmp/wordpress-debug.log || true
 
+  standalone:
+    name: Standalone service (.NET 10, React, TypeScript and Rust)
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - name: Verify locked dependencies and collectors
+        run: |
+          dotnet restore standalone/Tests/Tests.csproj --locked-mode
+          dotnet run --project standalone/Tests/Tests.csproj -c Release --no-restore
+      - name: Build the client and test its WebAssembly integration
+        run: |
+          npm ci --prefix standalone/UI --ignore-scripts --no-fund
+          npm run build --prefix standalone/UI
+          npm test --prefix standalone/UI
+          node --experimental-strip-types --test standalone/Tests/engine.test.mjs
+      - name: Test the published archive without WordPress
+        run: |
+          python3 scripts/standalone.py
+          python3 standalone/Tests/verify.py dist/jornada365-standalone-*.zip
+          cp dist/jornada365-standalone-*.zip dist/jornada365-standalone.zip
+      - uses: actions/upload-artifact@v7
+        with:
+          name: standalone
+          path: dist/jornada365-standalone.zip
+          if-no-files-found: error
+
   package:
     name: Packages
-    needs: [test, engine, diagnostics]
+    needs: [test, engine, diagnostics, standalone]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -171,7 +206,7 @@ jobs:
             "$slug/assets/img/strata-1984.webp" \
             "$slug/assets/img/strata-900.webp" \
             "$slug/assets/js/finder.js" \
-              "$slug/assets/js/charts.js" \
+            "$slug/assets/js/charts.js" \
             "$slug/assets/css/intelligence.css" \
             "$slug/assets/js/core.js" \
             "$slug/assets/js/portal.js" \
@@ -213,6 +248,10 @@ jobs:
         with:
           name: diagnostics
           path: diagnostics/dist
+      - uses: actions/download-artifact@v8
+        with:
+          name: standalone
+          path: release-standalone
       - name: Check the version and prepare the files
         id: package
         env:
@@ -235,6 +274,7 @@ jobs:
           fi
           # The assets keep stable names for the latest-release links and for the updates in WordPress.
           cp "$zip" "dist/$slug.zip"
+          test -s release-standalone/jornada365-standalone.zip
           for file in jornada365-tenant-diagnostics.zip jornada365-tenant-mcp.mcpb jornada365-tenant-mcp.mjs; do
             test -s "diagnostics/dist/$file"
           done
@@ -248,7 +288,7 @@ jobs:
           set -euo pipefail
           slug=jornada365-tenant-portal
           if gh release view "$TAG" --json assets,isDraft > "$RUNNER_TEMP/release.json"; then
-            jq -e --arg name "$slug.zip" '(.isDraft == false) and any(.assets[]; .name == $name)' "$RUNNER_TEMP/release.json" >/dev/null
+            jq -e --arg name "$slug.zip" '(.isDraft == false) and any(.assets[]; .name == $name) and any(.assets[]; .name == "jornada365-standalone.zip")' "$RUNNER_TEMP/release.json" >/dev/null
             echo "Release $TAG already has its installer."
             exit 0
           fi
@@ -259,6 +299,7 @@ jobs:
           awk -v header="= ${TAG#v} =" '{ sub(/\r$/, "") } $0 == header { found=1; next } found && /^=/ { exit } found { print }' "wordpress/$slug/readme.txt" > "$notes"
           test -s "$notes"
           gh release create "$TAG" "dist/$slug.zip" \
+            release-standalone/jornada365-standalone.zip \
             diagnostics/dist/jornada365-tenant-diagnostics.zip \
             diagnostics/dist/jornada365-tenant-mcp.mcpb \
             diagnostics/dist/jornada365-tenant-mcp.mjs \

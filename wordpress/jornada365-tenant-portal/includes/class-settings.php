@@ -19,7 +19,7 @@ final class Settings {
 	public const LOGO_SOURCE = '';
 
 	/** Settings revision for one-off migrations. */
-	public const REVISION = 17;
+	public const REVISION = 18;
 	private const GUID = '/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/';
 
 	/**
@@ -364,6 +364,7 @@ final class Settings {
 			'stale_device_days'    => 90,
 			'trust_cloudflare'     => 1,
 			'allowed_tenants'      => '',
+			'standalone_origins'   => '',
 			'company_tenant_id'    => '',
 			'company_login_label'  => '',
 			'brand_name'           => self::APP_NAME,
@@ -432,6 +433,39 @@ final class Settings {
 	public static function tenant_allowed( string $tenant_id ): bool {
 		$allowed = self::allowed_tenants();
 		return ! $allowed || in_array( strtolower( $tenant_id ), $allowed, true );
+	}
+
+	/** One tenant per line. Validate the complete mapping before using any entry.
+	 * DNS names only, with an optional trailing slash. Never resolve or fetch them.
+	 */
+	private static function standalone_origins( $value ): ?array {
+		if ( ! is_string( $value ) ) {
+			return null;
+		}
+		$origins = [];
+		foreach ( preg_split( '/[\r\n]+/', strtolower( $value ) ) as $line ) {
+			$line = trim( $line, " \t" );
+			if ( '' === $line ) {
+				continue;
+			}
+			[ $id, $url ] = array_pad( explode( '=', $line, 2 ), 2, '' );
+			$id = rtrim( $id, " \t" );
+			if ( ! preg_match( self::GUID, $id ) || isset( $origins[ $id ] )
+				|| in_array( $id, [ '9188040d-6c67-4c5b-b112-36a304b66dad', '00000000-0000-0000-0000-000000000000' ], true )
+				|| ! preg_match( '~\Ahttps://([a-z0-9.-]+\.[a-z][a-z0-9-]*)/?\z~', ltrim( $url, " \t" ), $match )
+				|| ! filter_var( $match[1], FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME ) ) {
+				return null;
+			}
+			$origins[ $id ] = 'https://' . $match[1];
+		}
+		return $origins;
+	}
+
+	/** Expose only the destination for the authenticated directory, never the mapping. */
+	public static function standalone_link( string $tenant_id ): ?array {
+		$id     = strtolower( $tenant_id );
+		$origin = self::standalone_origins( self::get( 'standalone_origins' ) )[ $id ] ?? '';
+		return '' === $origin ? null : [ 'tenantId' => $id, 'origin' => $origin ];
 	}
 
 	/**
@@ -520,6 +554,19 @@ final class Settings {
 		} else {
 			// An empty list accepts any tenant, so a typing mistake must never empty it.
 			add_settings_error( 'j365tp', 'allowed_tenants', 'Restringir a tenants aceita só IDs de diretório (GUID), um por linha. O valor anterior foi mantido.' );
+		}
+
+		if ( array_key_exists( 'standalone_origins', $input ) ) {
+			$origins = self::standalone_origins( $input['standalone_origins'] );
+			if ( null === $origins ) {
+				add_settings_error( 'j365tp', 'standalone_origins', 'Edição independente: use uma linha por tenant no formato GUID=https://relatorios.exemplo.com, sem repetir o GUID. O cadastro anterior foi mantido.' );
+			} else {
+				$lines = [];
+				foreach ( $origins as $id => $origin ) {
+					$lines[] = $id . '=' . $origin;
+				}
+				$out['standalone_origins'] = implode( "\n", $lines );
+			}
 		}
 
 		if ( array_key_exists( 'company_tenant_id', $input ) ) {
